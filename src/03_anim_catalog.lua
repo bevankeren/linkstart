@@ -1,0 +1,718 @@
+-- ============================================================================
+-- FLUFFY (LINK START) — 03 UNIVERSAL ANIMATION CATALOG, AUTO-LEARN & TELEMETRY
+-- ============================================================================
+-- Indexes ALL game timing sources:
+--   1. ReplicatedStorage.Shared.AnimData (28 verified clips with start/finish/hits)
+--   2. ReplicatedStorage.Shared.SkillData (35 weapon skills with windup/motion/hits)
+--   3. ReplicatedStorage.Shared.CombatConfig (Combos, Moves, Block, Dodge, Tells)
+--   4. ReplicatedStorage.Shared.MobData (77 mobs / 287 attacks with telegraph/tell/feint/geometry)
+--   5. ReplicatedStorage.Shared.MobClips (251 procedural mob clips with windup/impact/length)
+--   6. ReplicatedStorage.Animations & KeyframeSequence markers
+--   7. Universal AnimationPlayed hook + Runtime Auto-Learn for ANY unseen AnimationId
+do
+	local S  = ClientCtx.S
+	local LS = ClientCtx.LS
+	local isAliveEpoch = ClientCtx.isAliveEpoch
+	local regConn      = ClientCtx.regConn
+	local regCleanup   = ClientCtx.regCleanup
+
+	local CAL_PATH = "Fluffy/linkstart/parry_cal_v1.json"
+	local LOG_PATH = "Fluffy/linkstart/parry_log_latest.json"
+	local MAX_LOGS = 200
+
+	local PE = {
+		animDb        = {}, -- [animIdDigits] = { id, name, category, hits={...}, start, finish, range, width, unblockable, verified }
+		passiveIds    = {}, -- [animIdDigits] = true
+		skillById     = {}, -- [skillId] = normalized skill timing entry
+		mobAttackDb   = {}, -- [mobId][attackId] = normalized mob attack entry
+		mobClipDb     = {}, -- [mobId][clipName] = { windup, impact, length }
+		learned       = {}, -- [animIdDigits] = { samples, avgAtFrac, biasSec, hits, parries, lastSeen }
+		catalogCount  = 0,
+		mobAtkCount   = 0,
+		mobClipCount  = 0,
+		learnedCount  = 0,
+		catalogReady  = false,
+		calDirty      = false,
+		lastCalSaveAt = 0,
+		activeTracks  = setmetatable({}, { __mode = "k" }),
+		boundAnimators= setmetatable({}, { __mode = "k" }),
+		logs          = {},
+		logSeq        = 0,
+		logDirty      = true,
+		hudDirty      = true,
+		records       = {},
+		recordSeq     = 0,
+		lastPingMs    = 0,
+		lastActionText= "Idle",
+		lastHitboxInfo= "",
+		totalBlocks   = 0,
+		perfectBlocks = 0,
+		totalDodges   = 0,
+		perfectDodges = 0,
+		totalMisses   = 0,
+		stats = {
+			parry = 0, evade = 0, block = 0, hit = 0,
+			defBlock = 0, defDodge = 0, skip = 0,
+			deltaSumMs = 0, deltaCount = 0,
+		},
+		onAnimPlay = nil, -- wired by 04_timing_runtime.lua
+	}
+	ClientCtx.PE = PE
+	S._parryEngine = PE
+
+	local function extractAnimDigits(raw)
+		return tostring(raw or ""):match("%d+")
+	end
+	PE.extractAnimDigits = extractAnimDigits
+
+	local function shortName(model)
+		if type(model) == "string" then return model end
+		if typeof(model) == "Instance" then
+			local d = model:GetAttribute("DisplayName") or model:GetAttribute("MobId")
+			if type(d) == "string" and d ~= "" then return d end
+			return model.Name
+		end
+		return "Threat"
+	end
+
+	-- ========================================================================
+	-- 1. TELEMETRY & LOGGING
+	-- ========================================================================
+	function PE.pushLog(evType, attacker, source, info)
+		if type(info) == "string" then info = { note = info } end
+		if evType == "SKIP" and not (S.parry.logSkips or S.parry.verboseLog) then return end
+
+		PE.logSeq = PE.logSeq + 1
+		local st = PE.stats
+		if evType == "PARRY" or evType == "PERFECT_BLOCK" then st.parry = st.parry + 1
+		elseif evType == "EVADE" or evType == "PERFECT_DODGE" then st.evade = st.evade + 1
+		elseif evType == "BLOCK" then st.block = st.block + 1
+		elseif evType == "HIT" or evType == "GUARD_BREAK" then st.hit = st.hit + 1
+		elseif evType == "DEF_BLK" then st.defBlock = st.defBlock + 1
+		elseif evType == "DEF_DDG" then st.defDodge = st.defDodge + 1
+		elseif evType == "SKIP" then st.skip = st.skip + 1
+		end
+
+		local dMs = info and info.deltaMs or nil
+		if type(dMs) == "number" and (
+			evType == "PARRY" or evType == "PERFECT_BLOCK" or evType == "PERFECT_DODGE"
+			or evType == "BLOCK" or evType == "HIT"
+		) then
+			st.deltaSumMs = st.deltaSumMs + dMs
+			st.deltaCount = st.deltaCount + 1
+		end
+
+		local rec = {
+			seq    = PE.logSeq,
+			ts     = os.date("%H:%M:%S"),
+			clk    = math.floor(os.clock() * 1000) / 1000,
+			ev     = evType,
+			kind   = evType,
+			att    = shortName(attacker),
+			src    = tostring(source or "-"),
+			animId = info and info.animId or "-",
+			deltaMs= dMs,
+			dist   = info and info.dist or nil,
+			hb     = info and info.hb or "-",
+			ping   = PE.lastPingMs,
+			note   = info and info.note or nil,
+		}
+		table.insert(PE.logs, rec)
+		if #PE.logs > MAX_LOGS then table.remove(PE.logs, 1) end
+		PE.logDirty = true
+		PE.hudDirty = true
+	end
+
+	function PE.formatLogLine(e)
+		if not e then return "" end
+		local dStr = type(e.deltaMs) == "number" and string.format(" %+dms", math.round(e.deltaMs)) or ""
+		local distStr = type(e.dist) == "number" and string.format(" %.1fm", e.dist) or ""
+		local noteStr = e.note and (" [" .. tostring(e.note) .. "]") or ""
+		return string.format("[%s] %-9s | %-16s | %-16s%s%s%s",
+			tostring(e.ts or ""),
+			tostring(e.ev or ""),
+			tostring(e.att or "?"):sub(1, 16),
+			tostring(e.src or "-"):sub(1, 16),
+			dStr, distStr, noteStr
+		)
+	end
+
+	function PE.clearLogs()
+		table.clear(PE.logs)
+		PE.logSeq = 0
+		for k in pairs(PE.stats) do PE.stats[k] = 0 end
+		PE.totalBlocks, PE.perfectBlocks, PE.totalDodges, PE.perfectDodges, PE.totalMisses = 0, 0, 0, 0, 0
+		PE.logDirty = true
+		PE.hudDirty = true
+	end
+
+	function PE.exportLogsJSON()
+		local payload = {
+			game         = "LinkStartBeta",
+			placeId      = game.PlaceId,
+			placeVersion = game.PlaceVersion,
+			exportedAt   = os.date("%Y-%m-%d %H:%M:%S"),
+			pingMs       = PE.lastPingMs,
+			catalogCount = PE.catalogCount,
+			mobAtkCount  = PE.mobAtkCount,
+			learnedCount = PE.learnedCount,
+			stats        = PE.stats,
+			learned      = PE.learned,
+			logs         = PE.logs,
+		}
+		local ok, encoded = pcall(HttpService.JSONEncode, HttpService, payload)
+		return ok and encoded or "{}"
+	end
+
+	function PE.saveLogsToFile()
+		if type(writefile) ~= "function" then return false, "writefile unavailable" end
+		local json = PE.exportLogsJSON()
+		local ok, err = pcall(function()
+			if type(makefolder) == "function" and type(isfolder) == "function" then
+				if not isfolder("Fluffy") then makefolder("Fluffy") end
+				if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
+			end
+			writefile(LOG_PATH, json)
+		end)
+		return ok, ok and LOG_PATH or tostring(err)
+	end
+
+	-- ========================================================================
+	-- 2. AUTO-LEARN CALIBRATION PERSISTENCE
+	-- ========================================================================
+	function PE.loadCalibrations()
+		if type(isfile) ~= "function" or type(readfile) ~= "function" then return end
+		if not isfile(CAL_PATH) then return end
+		local ok, raw = pcall(readfile, CAL_PATH)
+		if not ok or type(raw) ~= "string" or #raw < 2 then return end
+		local okJ, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if okJ and type(decoded) == "table" and type(decoded.learned) == "table" then
+			local cnt = 0
+			for id, v in pairs(decoded.learned) do
+				if type(id) == "string" and type(v) == "table" then
+					PE.learned[id] = v
+					cnt = cnt + 1
+				end
+			end
+			PE.learnedCount = cnt
+		end
+	end
+
+	function PE.flushCalibrations(force)
+		if not PE.calDirty then return end
+		if not force and (os.clock() - PE.lastCalSaveAt) < 8 then return end
+		if type(writefile) ~= "function" then return end
+		PE.calDirty = false
+		PE.lastCalSaveAt = os.clock()
+		pcall(function()
+			if type(makefolder) == "function" and type(isfolder) == "function" then
+				if not isfolder("Fluffy") then makefolder("Fluffy") end
+				if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
+			end
+			writefile(CAL_PATH, HttpService:JSONEncode({
+				version = 1,
+				placeVersion = game.PlaceVersion,
+				learned = PE.learned,
+			}))
+		end)
+	end
+
+	function PE.resetCalibrations()
+		table.clear(PE.learned)
+		PE.learnedCount = 0
+		PE.calDirty = true
+		PE.flushCalibrations(true)
+		PE.hudDirty = true
+		ClientCtx.notify("Parry Calibration", "Cleared learned animation offsets.", 2.5)
+	end
+
+	-- Record hit outcome & refine unknown or drifted AnimationId timing
+	function PE.recordOutcome(animId, outcome, deltaSec, trackLen)
+		if not animId or animId == "-" or animId == "" then return end
+		local id = extractAnimDigits(animId) or tostring(animId)
+		local rec = PE.learned[id]
+		if not rec then
+			rec = { samples = 0, biasSec = 0, hits = 0, parries = 0, dodges = 0, lastLen = trackLen }
+			PE.learned[id] = rec
+			PE.learnedCount = PE.learnedCount + 1
+		end
+		rec.samples = rec.samples + 1
+		rec.lastSeen = os.time()
+		if type(trackLen) == "number" and trackLen > 0.1 then rec.lastLen = trackLen end
+		if outcome == "PARRY" or outcome == "PERFECT_BLOCK" then
+			rec.parries = rec.parries + 1
+		elseif outcome == "DODGE" or outcome == "PERFECT_DODGE" then
+			rec.dodges = rec.dodges + 1
+		elseif outcome == "HIT" then
+			rec.hits = rec.hits + 1
+		end
+		-- If we took a hit or blocked late/early, nudge bias smoothly when S.parry.autoLearn is on
+		if S.parry.autoLearn and type(deltaSec) == "number" and math.abs(deltaSec) < 0.6 then
+			local step = math.clamp(deltaSec * 0.35, -0.06, 0.06)
+			rec.biasSec = math.clamp((rec.biasSec or 0) + step, -0.25, 0.25)
+			PE.calDirty = true
+		end
+	end
+
+	-- ========================================================================
+	-- 3. PASSIVE / OFFENSIVE CLASSIFICATION & NAME PROFILES (UNIVERSAL FALLBACK)
+	-- ========================================================================
+	local STRICT_PASSIVE_WORDS = {
+		"idle", "walk", "run", "sprint", "jump", "fall", "climb", "swim", "sit",
+		"stance", "death", "fidget", "equip", "unequip", "sheathe", "unsheathe",
+		"reload", "stagger", "hitreact", "hit_react", "sleep", "dormant", "flinch",
+		"emote", "dance", "craft", "ragdoll", "knockdown", "getup", "respawn",
+		"guardbreak", "guard_break", "roll", "dashforwards", "dashleft", "dashright",
+		"dashback", "swordblock", "swordidle", "swordwalk", "swordsprint", "sheathedsprint",
+	}
+
+	local OFFENSIVE_KEYWORDS = {
+		"attack", "slash", "strike", "smash", "crush", "bash", "stab", "thrust",
+		"shot", "shoot", "toss", "sweep", "cleave", "slam", "bite", "claw", "punch",
+		"kick", "stomp", "barrage", "burst", "beam", "rain", "spray", "breath",
+		"gust", "lunge", "pounce", "charge", "combo", "skill", "critical", "crit",
+		"aerial", "tornado", "counter", "fatal", "uppercut", "shatter", "volley",
+		"blast", "reap", "clamp", "dive", "spit", "swing", "pierce", "whirl",
+		"quake", "flurry", "grab", "execute", "headbutt", "jab", "hit", "leap",
+		"cut", "edge", "arc", "rush", "tempest", "eclipse", "starburst",
+	}
+
+	local function isPassiveAnimName(name)
+		local lower = tostring(name or ""):lower()
+		if lower == "" then return false end
+		for _, w in ipairs(STRICT_PASSIVE_WORDS) do
+			if lower:find(w, 1, true) then return true end
+		end
+		for _, w in ipairs(OFFENSIVE_KEYWORDS) do
+			if lower:find(w, 1, true) then return false end
+		end
+		if lower:find("block", 1, true) or lower:find("clash", 1, true) then
+			return true
+		end
+		return false
+	end
+	PE.isPassiveAnimName = isPassiveAnimName
+
+	local SKILL_NAME_PROFILES = {
+		{ words = { "barrage", "flurry", "stream", "eclipse", "octave", "rapid", "multi", "combo" }, atFracs = { 0.25, 0.50, 0.75 }, range = 9.5, width = 9, multiHit = true },
+		{ words = { "leap", "jump", "slam", "drop", "smash", "breaker", "heavy" }, atFracs = { 0.52 }, range = 13, width = 11, unblockable = false },
+		{ words = { "crit", "decapitat", "fatal", "vorpal", "execution", "pierc" }, atFracs = { 0.48 }, range = 11, width = 7, unblockable = false },
+		{ words = { "thrust", "lunge", "rush", "dash", "sting", "linear", "spike" }, atFracs = { 0.40 }, range = 12, width = 6 },
+		{ words = { "cleave", "sweep", "horizontal", "cyclone", "whirl", "tempest", "arc" }, atFracs = { 0.44 }, range = 10, width = 12 },
+		{ words = { "shot", "shoot", "arrow", "throw", "dart" }, atFracs = { 0.36 }, range = 36, width = 5, isProjectile = true },
+	}
+
+	-- ========================================================================
+	-- 4. CATALOG BUILDER (LIVE GAME DATA + ANIMATIONS + MOBCLIPS + MOBDATA)
+	-- ========================================================================
+	local function registerAnimId(rawId, name, category, data)
+		local id = extractAnimDigits(rawId)
+		if not id or id == "0" then return nil end
+
+		local cleanName = tostring(name or "Anim_" .. id)
+		local hits = data and data.hits or {}
+		local hasHits = type(hits) == "table" and #hits > 0
+		if not hasHits and isPassiveAnimName(cleanName) then
+			PE.passiveIds[id] = true
+			return nil
+		end
+
+		local existing = PE.animDb[id]
+		if existing then
+			if hasHits and not existing.verified then
+				existing.hits = hits
+				existing.start = data.start or existing.start
+				existing.finish = data.finish or existing.finish
+				existing.verified = true
+			end
+			return existing
+		end
+
+		local entry = {
+			id          = id,
+			name        = cleanName,
+			category    = category or "Anim",
+			start       = (data and data.start) or 0,
+			finish      = (data and data.finish) or 0,
+			hits        = hasHits and hits or {},
+			range       = (data and data.range) or 9.5,
+			width       = (data and data.width) or 8.5,
+			unblockable = (data and data.unblockable) == true,
+			verified    = hasHits,
+		}
+		PE.animDb[id] = entry
+		PE.catalogCount = PE.catalogCount + 1
+		return entry
+	end
+
+	function PE.buildCatalog()
+		PE.loadCalibrations()
+
+		-- A. ReplicatedStorage.Shared.AnimData (28 verified clips)
+		local animData = LS.shared("AnimData")
+		if type(animData) == "table" then
+			for clipName, clip in pairs(animData) do
+				if type(clip) == "table" and clip.id then
+					registerAnimId(clip.id, clipName, "AnimData", {
+						start  = tonumber(clip.start) or 0,
+						finish = tonumber(clip.finish) or 0,
+						hits   = type(clip.hits) == "table" and clip.hits or {},
+					})
+				end
+			end
+		end
+
+		-- B. ReplicatedStorage.Shared.SkillData (35 weapon skills)
+		local skillData = LS.shared("SkillData")
+		if type(skillData) == "table" then
+			for skillKey, sk in pairs(skillData) do
+				if type(sk) == "table" then
+					local sid = tostring(sk.id or skillKey)
+					local wu = tonumber(sk.windup) or 0.5
+					local mot = tonumber(sk.motion) or 0.3
+					local hitList = {}
+					local maxRng, maxWid = 8, 8
+					if type(sk.hits) == "table" then
+						for _, h in ipairs(sk.hits) do
+							if type(h) == "table" and type(h.at) == "number" then
+								maxRng = math.max(maxRng, tonumber(h.range) or 8)
+								maxWid = math.max(maxWid, tonumber(h.width) or 8)
+								hitList[#hitList + 1] = {
+									at    = h.at,
+									range = tonumber(h.range) or 8,
+									width = tonumber(h.width) or 8,
+									area  = tonumber(h.area),
+									cutAt = tonumber(h.cutAt),
+								}
+							end
+						end
+					end
+					if #hitList == 0 then
+						hitList[1] = { at = math.max(mot * 0.5, 0.1), range = maxRng, width = maxWid }
+					end
+					PE.skillById[sid] = {
+						id          = sid,
+						name        = tostring(sk.name or sid),
+						weapon      = sk.weapon,
+						windup      = wu,
+						motion      = mot,
+						postDelay   = tonumber(sk.postDelay) or 0.4,
+						hits        = hitList,
+						range       = maxRng,
+						width       = maxWid,
+						leap        = sk.leap ~= nil,
+						unblockable = sk.unblockable == true or sk.tell == "unblockable",
+						tell        = sk.tell,
+					}
+					-- Also register any Animation objects / anim keys inside SkillData
+					if type(sk.anims) == "table" and type(animData) == "table" then
+						for _, aName in ipairs(sk.anims) do
+							local ad = animData[aName]
+							if type(ad) == "table" and ad.id then
+								registerAnimId(ad.id, sid .. ":" .. tostring(aName), "Skill", {
+									start  = ad.start,
+									finish = ad.finish,
+									hits   = ad.hits,
+									range  = maxRng,
+									width  = maxWid,
+									unblockable = PE.skillById[sid].unblockable,
+								})
+							end
+						end
+					end
+				end
+			end
+		end
+
+		-- C. ReplicatedStorage.Animations & KeyframeSequences
+		local animFolder = ReplicatedStorage:FindFirstChild("Animations")
+		if animFolder then
+			for _, desc in ipairs(animFolder:GetDescendants()) do
+				if desc:IsA("Animation") then
+					registerAnimId(desc.AnimationId, desc.Name, "RS_Animations", nil)
+				end
+			end
+		end
+
+		-- D. ReplicatedStorage.Shared.MobClips (251 procedural clips across 32+ templates)
+		local mobClips = LS.shared("MobClips")
+		if type(mobClips) == "table" and type(mobClips.templates) == "table" then
+			for mobId, tmpl in pairs(mobClips.templates) do
+				if type(tmpl) == "table" and type(tmpl.clips) == "table" then
+					local map = {}
+					for clipName, c in pairs(tmpl.clips) do
+						if type(c) == "table" then
+							map[clipName] = {
+								windup = tonumber(c.windup) or 0,
+								impact = type(c.impact) == "table" and c.impact or nil,
+								length = tonumber(c.length) or 1.5,
+							}
+							PE.mobClipCount = PE.mobClipCount + 1
+						end
+					end
+					PE.mobClipDb[mobId] = map
+				end
+			end
+		end
+
+		-- E. ReplicatedStorage.Shared.MobData (77 mobs / 287 attacks)
+		local mobData = LS.shared("MobData")
+		if type(mobData) == "table" then
+			for mobId, m in pairs(mobData) do
+				if type(m) == "table" then
+					local atks = {}
+					local function ingestList(tbl)
+						if type(tbl) ~= "table" then return end
+						for _, a in pairs(tbl) do
+							if type(a) == "table" and type(a.id) == "string" then
+								local tell = a.tell
+								local isUnblockable = (tell == "unblockable" or tell == "deathblow" or a.unblockable == true or a.parryable == false)
+								local kind = tostring(a.kind or "melee")
+								local rng = tonumber(a.range) or tonumber(a.maxRange) or tonumber(a.radius) or 10
+								local wid = tonumber(a.width) or (tonumber(a.radius) and tonumber(a.radius) * 2) or 8
+								local rad = tonumber(a.radius)
+								local hitCount = type(a.hits) == "number" and a.hits or (type(a.hits) == "table" and #a.hits) or 1
+								local dmg = tonumber(a.damage) or 0
+								local nonDamaging = (dmg <= 0 and a.bind == nil and a.feint == nil) or (kind == "call" or kind == "stalks")
+								atks[a.id] = {
+									id          = a.id,
+									kind        = kind,
+									damage      = dmg,
+									nonDamaging = nonDamaging,
+									telegraph   = tonumber(a.telegraph) or 0.7,
+									duration    = tonumber(a.duration) or 0,
+									interval    = tonumber(a.interval) or 0.3,
+									speed       = tonumber(a.speed) or 0,
+									hits        = hitCount,
+									hitsTable   = type(a.hits) == "table" and a.hits or nil,
+									blows       = type(a.blows) == "table" and a.blows or nil,
+									tell        = tell,
+									unblockable = isUnblockable,
+									relentless  = a.relentless == true,
+									noAutoParry = a.noAutoParry == true,
+									feint       = a.feint ~= nil,
+									feintTarget = type(a.feint) == "string" and a.feint or nil,
+									range       = rng,
+									width       = wid,
+									radius      = rad,
+									clipAs      = a.clipAs,
+									autoParry   = a.autoParry,
+									lateGrace   = tonumber(a.lateGrace) or 0,
+									atLeft      = (type(a.at) == "table" and tonumber(a.at.left)) or 0,
+									atAhead     = (type(a.at) == "table" and tonumber(a.at.ahead)) or 0,
+									blowAt      = type(a.at) == "number" and a.at or nil,
+									whirl       = type(a.whirl) == "table" and a.whirl or nil,
+									vines       = type(a.vines) == "table" and a.vines or nil,
+									hammer      = type(a.hammer) == "table" and a.hammer or nil,
+									tempest     = type(a.tempest) == "table" and a.tempest or nil,
+									rings       = type(a.rings) == "table" and a.rings or nil,
+									snore       = type(a.snore) == "table" and a.snore or nil,
+								}
+								PE.mobAtkCount = PE.mobAtkCount + 1
+							end
+						end
+					end
+					ingestList(m.attacks)
+					if type(m.phase) == "table" then ingestList(m.phase.attacks) end
+					if type(m.boss) == "table" and type(m.boss.finalPhase) == "table" then
+						ingestList(m.boss.finalPhase.attacks)
+					end
+					PE.mobAttackDb[mobId] = atks
+				end
+			end
+		end
+
+		PE.catalogReady = true
+	end
+
+	-- ========================================================================
+	-- 5. UNIVERSAL ANIMATION ID TIMING RESOLVER (KNOWN + LEARNED + ANY UNSEEN ID)
+	-- ========================================================================
+	function PE.resolveAnimTrack(track, actor)
+		if not track or not track.Animation then return nil end
+		local rawId = track.Animation.AnimationId
+		local id = extractAnimDigits(rawId)
+		if not id or id == "0" then return nil end
+		if PE.passiveIds[id] then return nil end
+
+		local animName = (track.Name ~= "" and track.Name ~= "Animation") and track.Name or track.Animation.Name
+		local entry = PE.animDb[id]
+
+		-- Filter out locomotion/idle/looped animations unless explicitly verified in AnimData
+		if not entry or not entry.verified then
+			if track.Looped == true then return nil end
+			local prio = track.Priority
+			if prio == Enum.AnimationPriority.Core
+				or prio == Enum.AnimationPriority.Idle
+				or prio == Enum.AnimationPriority.Movement
+			then
+				return nil
+			end
+		end
+
+		-- If not in verified AnimData, filter passive names
+		if not entry and isPassiveAnimName(animName) then
+			PE.passiveIds[id] = true
+			return nil
+		end
+
+		local speed = math.max(math.abs(tonumber(track.Speed) or 1), 0.25)
+		local len = tonumber(track.Length) or 0
+		if len <= 0.05 and entry and entry.finish > 0 then
+			len = entry.finish
+		end
+		if len <= 0.05 then
+			local lRec = PE.learned[id]
+			len = (lRec and lRec.lastLen) or 1.0
+		end
+
+		local pos = tonumber(track.TimePosition) or 0
+		local bias = 0
+		local lRec = PE.learned[id]
+		if lRec and type(lRec.biasSec) == "number" then
+			bias = lRec.biasSec
+		end
+
+		local hitTimes = {}
+		local range, width, unblockable, sourceKind = 9.5, 8.5, false, "UNIVERSAL_DYNAMIC"
+
+		if entry and entry.verified and #entry.hits > 0 then
+			sourceKind = "ANIMDATA_VERIFIED"
+			range = entry.range or 9.5
+			width = entry.width or 8.5
+			unblockable = entry.unblockable == true
+			for _, hAt in ipairs(entry.hits) do
+				local rem = (hAt - pos) / speed + bias
+				if rem > -0.05 then
+					hitTimes[#hitTimes + 1] = math.max(rem, 0.01)
+				end
+			end
+		else
+			-- Try name profile match for unseen IDs
+			local lower = tostring(animName or ""):lower()
+			local matchedProf = nil
+			for _, prof in ipairs(SKILL_NAME_PROFILES) do
+				for _, w in ipairs(prof.words) do
+					if lower:find(w, 1, true) then
+						matchedProf = prof
+						break
+					end
+				end
+				if matchedProf then break end
+			end
+
+			if matchedProf then
+				sourceKind = "NAME_PROFILE"
+				range = matchedProf.range or 10
+				width = matchedProf.width or 8.5
+				unblockable = matchedProf.unblockable == true
+				for _, frac in ipairs(matchedProf.atFracs) do
+					local hAt = len * frac
+					local rem = (hAt - pos) / speed + bias
+					if rem > -0.05 then
+						hitTimes[#hitTimes + 1] = math.max(rem, 0.01)
+					end
+				end
+			elseif S.parry.supportAllAnims then
+				-- Universal fallback for ANY unknown AnimationId
+				sourceKind = lRec and "LEARNED_ANIM" or "UNIVERSAL_FALLBACK"
+				local targetFrac = 0.42
+				local hAt = math.clamp(len * targetFrac, 0.14, 1.45)
+				local rem = (hAt - pos) / speed + bias
+				if rem > -0.05 then
+					hitTimes[1] = math.max(rem, 0.01)
+				end
+			end
+		end
+
+		if #hitTimes == 0 then return nil end
+
+		return {
+			animId      = id,
+			animName    = tostring(animName or ("Anim_" .. id)),
+			sourceKind  = sourceKind,
+			hitETAs     = hitTimes,
+			length      = len,
+			speed       = speed,
+			range       = range,
+			width       = width,
+			unblockable = unblockable,
+		}
+	end
+
+	-- ========================================================================
+	-- 6. UNIVERSAL ANIMATOR HOOK (PLAYERS, FIGHTERS, CLIENTMOBS, WORKSPACE)
+	-- ========================================================================
+	local function bindAnimator(animator, actor)
+		if not animator or PE.boundAnimators[animator] then return end
+		PE.boundAnimators[animator] = true
+		regConn(animator.AnimationPlayed:Connect(function(track)
+			if not isAliveEpoch() or not S.parry.enabled or not S.parry.supportAllAnims then return end
+			if not actor or not actor.Parent then return end
+			if actor == ClientCtx.getChar() then return end
+			if type(PE.onAnimPlay) == "function" then
+				pcall(PE.onAnimPlay, track, actor)
+			end
+		end))
+	end
+
+	local function watchActorModel(model)
+		if not model or not model:IsA("Model") then return end
+		if model == ClientCtx.getChar() then return end
+		local hum = model:FindFirstChildOfClass("Humanoid")
+		local anim = (hum and hum:FindFirstChildOfClass("Animator")) or model:FindFirstChildOfClass("Animator")
+		if anim then
+			bindAnimator(anim, model)
+		end
+		regConn(model.DescendantAdded:Connect(function(desc)
+			if not isAliveEpoch() then return end
+			if desc:IsA("Animator") then
+				bindAnimator(desc, model)
+			end
+		end))
+	end
+
+	function PE.initAnimatorWatchers()
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= game:GetService("Players").LocalPlayer then
+				if p.Character then watchActorModel(p.Character) end
+				regConn(p.CharacterAdded:Connect(function(ch)
+					if isAliveEpoch() then watchActorModel(ch) end
+				end))
+			end
+		end
+		regConn(Players.PlayerAdded:Connect(function(p)
+			if p ~= game:GetService("Players").LocalPlayer then
+				regConn(p.CharacterAdded:Connect(function(ch)
+					if isAliveEpoch() then watchActorModel(ch) end
+				end))
+			end
+		end))
+
+		for _, folderName in ipairs({ "Fighters", "ClientMobs" }) do
+			local f = game:GetService("Workspace"):FindFirstChild(folderName)
+			if f then
+				for _, ch in ipairs(f:GetChildren()) do
+					watchActorModel(ch)
+				end
+				regConn(f.ChildAdded:Connect(function(ch)
+					if isAliveEpoch() then watchActorModel(ch) end
+				end))
+			end
+		end
+
+		-- Catch any other Humanoid/Animator spawned directly in Workspace
+		regConn(game:GetService("Workspace").ChildAdded:Connect(function(ch)
+			if not isAliveEpoch() then return end
+			if ch:IsA("Model") and ch:FindFirstChildOfClass("Humanoid") then
+				watchActorModel(ch)
+			end
+		end))
+	end
+
+	PE.buildCatalog()
+	PE.initAnimatorWatchers()
+	regCleanup(function()
+		PE.flushCalibrations(true)
+	end)
+end

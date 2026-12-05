@@ -1,0 +1,1640 @@
+-- ============================================================================
+-- FLUFFY (LINK START) — 04 TIMING RUNTIME, ALL BOSS/PVP MOVES, CLASH & 3D HITBOX
+-- ============================================================================
+do
+	local Players           = game:GetService("Players")
+	local RunService        = game:GetService("RunService")
+	local Workspace         = game:GetService("Workspace")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local UserInputService  = game:GetService("UserInputService")
+	local CollectionService = game:GetService("CollectionService")
+	local CoreGui           = game:GetService("CoreGui")
+	local LocalPlayer       = Players.LocalPlayer
+
+	local S, LS, PE         = ClientCtx.S, ClientCtx.LS, ClientCtx.PE
+	local isAliveEpoch      = ClientCtx.isAliveEpoch
+	local regConn           = ClientCtx.regConn
+	local regCleanup        = ClientCtx.regCleanup
+	local spawnLoop         = ClientCtx.spawnLoop
+	local getChar           = ClientCtx.getChar
+	local getHRP            = ClientCtx.getHRP
+	local getHum            = ClientCtx.getHum
+	local isLocalAlive      = ClientCtx.isLocalAlive
+	local getPingSec        = ClientCtx.getPingSec
+	local getMobCF          = ClientCtx.getMobCF
+	local resolveMobHandle  = ClientCtx.resolveMobHandle
+	local resolveMobModel   = ClientCtx.resolveMobModel
+	local getMobDisplayName = ClientCtx.getMobDisplayName
+	local notify            = ClientCtx.notify
+
+	-- Authoritative CombatConfig constants (PlaceVersion 3520)
+	local function getCombatConsts()
+		local cc = LS.shared("CombatConfig") or {}
+		local blk = type(cc.Block) == "table" and cc.Block or {}
+		local ddg = type(cc.Dodge) == "table" and cc.Dodge or {}
+		local dgr = type(cc.DefenceGrace) == "table" and cc.DefenceGrace or {}
+		return {
+			parryWindow   = tonumber(blk.parryWindow) or 0.20,
+			tapBlock      = tonumber(blk.tapBlock) or 0.25,
+			parryCooldown = tonumber(blk.parryCooldown) or 1.20,
+			stunnedCd     = tonumber(blk.stunnedCooldown) or 1.00,
+			autoParry     = tonumber(blk.autoParry) or 0.45,
+			relentless    = tonumber(blk.relentlessFree) or 0.60,
+			dodgeIFrames  = tonumber(ddg.iFrames) or 0.30,
+			dodgePerfect  = tonumber(ddg.perfectWindow) or 0.15,
+			dodgeDuration = tonumber(ddg.duration) or 0.25,
+			dodgeCooldown = tonumber(ddg.cooldown) or 1.80,
+			parryGrace    = tonumber(dgr.parry) or 0.10,
+			dodgeGrace    = tonumber(dgr.dodge) or 0.05,
+			hitboxHeight  = tonumber(cc.HitboxHeight) or 7.0,
+			lagPadding    = tonumber(cc.HitboxLagPadding) or 2.0,
+		}
+	end
+
+	-- Runtime defense & tracking state
+	local queue = {}
+	local nextSeq = 0
+	local nextParryAt = 0
+	local nextDodgeAt = 0
+	local nextDefense = 0
+	local relentlessUntil = 0
+	local blockingActive = false
+	local blockReleaseAt = 0
+	local lastParryAt = -10
+	local lastParryAttacker = nil
+	local lastDefendedAnimId = nil
+	local blockSeqToken = 0
+	local lastTelegraphByAttacker = setmetatable({}, { __mode = "k" })
+	local lastHandledByAttacker   = setmetatable({}, { __mode = "k" })
+	local activeProjectiles = {}
+	local activeCharges = {}    -- [handle] = { handle, width, speed, endsAt, unblockable, source, hitFired }
+	local activeWhirls = {}     -- [handle] = { handle, radius, again, nextTickAt, endsAt, source }
+	local activePin = false
+	local activeClash = false
+	local lastPinPulse = 0
+	local lastNotifyAt = -10
+	local lastNotifyText = ""
+
+	PE.defendingUntil = 0
+
+	-- ========================================================================
+	-- 1. FILTERING, PING, OFFSET HITBOX GEOMETRY & VELOCITY PREDICTION
+	-- ========================================================================
+	local function isFriendlyOrDead(actor)
+		if not actor or not actor.Parent then return true end
+		local myChar = getChar()
+		if actor == myChar then return true end
+
+		local h = resolveMobHandle(actor) or actor
+		if h:GetAttribute("Dead") == true then return true end
+		local hp = h:GetAttribute("Health")
+		if type(hp) == "number" and hp <= 0 then return true end
+
+		local m = resolveMobModel(actor) or (actor:IsA("Model") and actor or nil)
+		if m then
+			local hum = m:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health <= 0 then return true end
+			if CollectionService:HasTag(m, "TownNPC") then return true end
+			local fs = LS.shared("FighterStanding")
+			if fs then
+				if type(fs.passesThrough) == "function" then
+					local ok, ally = pcall(fs.passesThrough, m, LocalPlayer)
+					if ok and ally == true then return true end
+				end
+				if type(fs.immortal) == "function" then
+					local ok2, imm = pcall(fs.immortal, m, LocalPlayer)
+					if ok2 and imm == true then return true end
+				end
+			end
+		end
+		return false
+	end
+
+	local function actorAllowed(actor)
+		if not actor or not actor.Parent then return false end
+		if isFriendlyOrDead(actor) then return false end
+		local isMob = actor:IsA("CFrameValue") or resolveMobHandle(actor) ~= nil
+		if isMob then
+			return S.parry.parryMobs == true
+		end
+		local po = LS.shared("PlayerOf")
+		local p = po and type(po.character) == "function" and po.character(actor) or Players:GetPlayerFromCharacter(actor)
+		if p then
+			return S.parry.parryPlayers == true
+		end
+		return S.parry.parryFighters == true
+	end
+
+	local function getActorCF(actor)
+		if not actor then return nil end
+		local cf = getMobCF(actor)
+		if cf then return cf end
+		if typeof(actor) == "Instance" and actor:IsA("PVInstance") then
+			return actor:GetPivot()
+		end
+		return nil
+	end
+
+	local function getActorVel(actor)
+		if not actor then return Vector3.zero end
+		local ms = LS.ps("MobState")
+		if ms and type(ms.velocityOf) == "function" then
+			local ok, v = pcall(ms.velocityOf, actor)
+			if ok and typeof(v) == "Vector3" then return v end
+		end
+		if typeof(actor) == "Instance" and actor:IsA("Model") then
+			local hrp = actor:FindFirstChild("HumanoidRootPart") or actor.PrimaryPart
+			if hrp and hrp:IsA("BasePart") then return hrp.AssemblyLinearVelocity end
+		end
+		return Vector3.zero
+	end
+
+	local function effectivePingComp()
+		local p = getPingSec()
+		PE.lastPingMs = math.round(p * 1000)
+		if not S.parry.pingComp then return 0 end
+		return math.clamp(p * (tonumber(S.parry.pingWeight) or 0.90), 0, 0.32)
+	end
+
+	-- Apply MobData at={left, ahead} offset in attacker's local space (-X = Left, -Z = Ahead)
+	local function applyGeoOffsetCF(originCF, geo)
+		if not originCF or not geo then return originCF end
+		local left = tonumber(geo.atLeft) or 0
+		local ahead = tonumber(geo.atAhead) or 0
+		if left ~= 0 or ahead ~= 0 then
+			return originCF * CFrame.new(-left, 0, -ahead)
+		end
+		return originCF
+	end
+
+	local function isPointInThreatGeo(playerPos, originCF, geo, extraPad)
+		if not playerPos or not originCF or not geo then return false end
+		local pad = (tonumber(extraPad) or 0) + (tonumber(S.parry.extraRange) or 3.5)
+		local shape = geo.shape or "cone"
+		local rng = (tonumber(geo.range) or 10) + pad
+		local off = tonumber(geo.offset) or 0
+
+		local refCF = applyGeoOffsetCF(originCF, geo)
+		local localPt = refCF:PointToObjectSpace(playerPos)
+		local horizDist = Vector3.new(localPt.X, 0, localPt.Z).Magnitude
+		local halfH = (tonumber(geo.height) or getCombatConsts().hitboxHeight) * 0.5 + 3.5
+		if math.abs(localPt.Y) > halfH then return false end
+
+		if shape == "circle" or shape == "sphere" or shape == "aoe" then
+			local centerZ = -off
+			local d = Vector2.new(localPt.X, localPt.Z - centerZ).Magnitude
+			return d <= rng
+		elseif shape == "ring" then
+			local innerR = math.max((tonumber(geo.innerRadius) or 0) - pad, 0)
+			local outerR = (tonumber(geo.outerRadius) or rng) + pad
+			return horizDist >= innerR and horizDist <= outerR
+		elseif shape == "lane" or shape == "box" then
+			local wid = (tonumber(geo.width) or 8) + pad * 1.4
+			local zMin = -rng - off
+			local zMax = 2.5 + pad * 0.5 - off
+			return math.abs(localPt.X) <= wid * 0.5 and localPt.Z >= zMin and localPt.Z <= zMax
+		else -- "cone"
+			if horizDist > rng then return false end
+			if horizDist <= 3.5 then return true end
+			local ang = tonumber(geo.angle) or 150
+			local halfRad = math.rad(math.clamp(ang, 20, 360) * 0.5)
+			local fwd = refCF.LookVector
+			local flatFwd = Vector3.new(fwd.X, 0, fwd.Z)
+			local toPlayer = refCF:VectorToWorldSpace(Vector3.new(localPt.X, 0, localPt.Z))
+			local flatTo = Vector3.new(toPlayer.X, 0, toPlayer.Z)
+			if flatFwd.Magnitude < 0.01 or flatTo.Magnitude < 0.01 then return true end
+			local dot = math.clamp(flatFwd.Unit:Dot(flatTo.Unit), -1, 1)
+			return math.acos(dot) <= halfRad
+		end
+	end
+	PE.isPointInThreatGeo = isPointInThreatGeo
+
+	local function threatInside(item, eta)
+		if not S.parry.hitboxCheck then return true end
+		local hrp = getHRP()
+		if not hrp then return false end
+		local myPos = hrp.Position
+		local leadT = math.clamp(eta or 0, 0, 0.55)
+		if S.parry.predictVel then
+			myPos = myPos + hrp.AssemblyLinearVelocity * (leadT * 0.65)
+		end
+
+		local originCF = item.fixedOriginCF
+		if not originCF then
+			local acf = getActorCF(item.attacker)
+			if not acf then return false end
+			if S.parry.predictVel then
+				local vel = getActorVel(item.attacker)
+				acf = acf + vel * (leadT * 0.65)
+			end
+			originCF = acf
+		end
+
+		if item.geo and item.geo.shape == "ring" and item.ringSpeed and item.ringStartAt then
+			local elapsed = math.max((os.clock() + leadT) - item.ringStartAt, 0)
+			local rNow = elapsed * item.ringSpeed
+			local band = (item.ringBand or 5) * 0.5 + (tonumber(S.parry.extraRange) or 3.5)
+			local d = (Vector3.new(myPos.X, 0, myPos.Z) - Vector3.new(originCF.Position.X, 0, originCF.Position.Z)).Magnitude
+			return math.abs(d - rNow) <= band
+		end
+
+		return isPointInThreatGeo(myPos, originCF, item.geo, 0)
+	end
+
+	-- ========================================================================
+	-- 2. ANALYTICAL PROJECTILE & SWEPT-CHARGE TTC
+	-- ========================================================================
+	local function computeProjectileTTC(p0, vp, projRad, m0, vm, playerRad, maxHorizon)
+		local r = (p0 - m0)
+		local v = (vp - vm)
+		local R = (projRad or 1.5) + (playerRad or 2.6)
+		local a = v:Dot(v)
+		local b = 2 * r:Dot(v)
+		local c = r:Dot(r) - R * R
+		if c <= 0 then return 0 end
+		if a < 1e-4 then return nil end
+		local disc = b * b - 4 * a * c
+		if disc < 0 then return nil end
+		local sq = math.sqrt(disc)
+		local t1 = (-b - sq) / (2 * a)
+		local t2 = (-b + sq) / (2 * a)
+		local t = (t1 >= 0 and t1) or (t2 >= 0 and t2) or nil
+		if t and t <= (maxHorizon or 2.5) then
+			return t
+		end
+		return nil
+	end
+	PE.computeProjectileTTC = computeProjectileTTC
+
+	-- ========================================================================
+	-- 3. DEFENSE EXECUTION (Block true / "parry" / false & Dodge)
+	-- ========================================================================
+	local function notifyAP(kind, attackerName, moveName, etaSec, extra)
+		if not S.parry.notifyResponse then return end
+		local now = os.clock()
+		local msg = string.format("%s: %s (%s)%s",
+			kind,
+			tostring(attackerName or "Threat"),
+			tostring(moveName or "Attack"),
+			(type(etaSec) == "number" and etaSec >= 0 and etaSec < 10) and string.format(" · %.2fs", etaSec) or ""
+		)
+		if extra then msg = msg .. " [" .. tostring(extra) .. "]" end
+		if msg == lastNotifyText and (now - lastNotifyAt) < 0.30 then return end
+		if (now - lastNotifyAt) < 0.20 then return end
+		lastNotifyAt = now
+		lastNotifyText = msg
+		PE.lastActionText = msg
+		PE.hudDirty = true
+		notify("Auto Parry", msg, 1.8)
+	end
+
+	local function releaseBlock()
+		if not blockingActive then return end
+		blockingActive = false
+		blockSeqToken = blockSeqToken + 1
+		local rem = LS.getRemotes()
+		local cr = rem and rem.CombatRequest
+		if cr and cr:IsA("RemoteEvent") then
+			pcall(cr.FireServer, cr, "Block", false)
+		end
+	end
+
+	local function canParryNow(char, now)
+		if not S.parry.parryEnabled then return false end
+		if char:GetAttribute("Sheathed") == true then return false end
+		if typeof(LocalPlayer:GetAttribute("WeaponId")) ~= "string" then return false end
+		if now < nextParryAt and now >= relentlessUntil then return false end
+		return true
+	end
+
+	local function canDodgeNow(char, now)
+		if not S.parry.dodgeEnabled then return false end
+		if now < nextDodgeAt then return false end
+		if char:GetAttribute("Flying") == true or LocalPlayer:GetAttribute("Flying") == true then return false end
+		return true
+	end
+
+	local function computeDodgeDir(char, attacker, fixedOriginCF)
+		local hrp = getHRP(char)
+		if not hrp then return Vector3.new(0, 0, -1) end
+		local threatPos = (fixedOriginCF and fixedOriginCF.Position) or (attacker and getActorCF(attacker) and getActorCF(attacker).Position)
+		if threatPos then
+			local away = Vector3.new(hrp.Position.X - threatPos.X, 0, hrp.Position.Z - threatPos.Z)
+			if away.Magnitude > 0.1 then
+				local side = Vector3.new(-away.Z, 0, away.X).Unit
+				return (away.Unit * 0.55 + side * 0.83).Unit
+			end
+		end
+		local look = hrp.CFrame.LookVector
+		local flat = Vector3.new(-look.Z, 0, look.X)
+		return flat.Magnitude > 0.05 and flat.Unit or Vector3.new(1, 0, 0)
+	end
+
+	local function executeDefense(item, now)
+		local char = getChar()
+		local hrp = getHRP(char)
+		local hum = getHum(char)
+		if not char or not hrp or not hum or hum.Health <= 0 then return false end
+		if char:GetAttribute("Ragdolled") == true then return false end
+		local srvNow = Workspace:GetServerTimeNow()
+		local par = char:GetAttribute("ParalysedUntil")
+		local bnd = char:GetAttribute("BoundUntil")
+		if (type(par) == "number" and srvNow < par) or (type(bnd) == "number" and srvNow < bnd) then
+			return false
+		end
+		if now < nextDefense then return false end
+
+		local rem = LS.getRemotes()
+		local cr = rem and rem.CombatRequest
+		if not cr or not cr:IsA("RemoteEvent") then return false end
+
+		local cc = getCombatConsts()
+		local isUnblockable = (item.forceDodge == true or item.unblockable == true) and S.parry.dodgeUnblockables
+		local action = "Block"
+
+		if S.parry.mode == "Dodge Only" or isUnblockable then
+			action = "Dodge"
+		elseif S.parry.mode == "Parry Only" then
+			action = "Block"
+		elseif S.parry.mode == "Block Then Dodge" then
+			if blockingActive and item.hitAt > blockReleaseAt then
+				action = "Dodge"
+			else
+				action = "Block"
+			end
+		else -- "Smart (Parry+Dodge)"
+			if canParryNow(char, now) then
+				action = "Block"
+			elseif canDodgeNow(char, now) then
+				action = "Dodge"
+			else
+				return false
+			end
+		end
+
+		if action == "Block" and not canParryNow(char, now) then
+			if char:GetAttribute("Sheathed") == true and S.farm.autoUnsheathe then
+				pcall(cr.FireServer, cr, "Sheathe", false)
+			end
+			if S.parry.mode ~= "Parry Only" and canDodgeNow(char, now) then
+				action = "Dodge"
+			else
+				return false
+			end
+		end
+
+		if action == "Dodge" and not canDodgeNow(char, now) then
+			if not isUnblockable and S.parry.mode ~= "Dodge Only" and canParryNow(char, now) then
+				action = "Block"
+			else
+				return false
+			end
+		end
+
+		if S.parry.faceAttacker and action == "Block" then
+			local acf = item.fixedOriginCF or getActorCF(item.attacker)
+			if acf then
+				local toAtt = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
+				if toAtt.Magnitude > 0.2 then
+					char:PivotTo(CFrame.lookAt(hrp.Position, hrp.Position + toAtt.Unit))
+				end
+			end
+		end
+
+		local etaLeft = math.max(0, (item.hitAt or now) - now)
+		local attLabel = getMobDisplayName(item.attacker)
+
+		if action == "Dodge" then
+			releaseBlock()
+			local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF)
+			local ok = pcall(cr.FireServer, cr, "Dodge", dDir)
+			if not ok then return false end
+			nextDodgeAt = now + cc.dodgeCooldown
+			nextDefense = now + 0.20
+			PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
+			lastDefendedAnimId = (item.animId and item.animId ~= "-") and item.animId or nil
+			if item.attacker and typeof(item.attacker) == "Instance" then
+				lastHandledByAttacker[item.attacker] = now
+			end
+			PE.totalDodges = PE.totalDodges + 1
+			PE.pushLog("DEF_DDG", attLabel, item.source, {
+				animId = item.animId,
+				hb = item.geoSource,
+				dist = item.dist,
+				note = isUnblockable and "Unblockable" or "Dodge",
+			})
+			notifyAP("Dodge", attLabel, item.source, etaLeft, isUnblockable and "Unblockable" or nil)
+			return true
+		else
+			-- Extend existing guard if inside autoParry / relentless chain (unless noAutoParry requires fresh parry)
+			if blockingActive and not item.noAutoParry then
+				local sameChain = item.attacker and lastParryAttacker == item.attacker and (now - lastParryAt) <= cc.autoParry
+				if (sameChain or item.isMulti) and item.hitAt <= (lastParryAt + cc.autoParry + 0.1) then
+					blockReleaseAt = math.max(blockReleaseAt, item.hitAt + 0.08)
+					PE.defendingUntil = math.max(PE.defendingUntil or 0, blockReleaseAt)
+					return true
+				end
+				if item.hitAt <= blockReleaseAt then
+					return true
+				end
+				return false
+			elseif blockingActive and item.noAutoParry then
+				-- Fresh parry required (e.g. VenomTempest)
+				releaseBlock()
+			end
+
+			local stunAttr = char:GetAttribute("StunnedUntil")
+			local isStunned = type(stunAttr) == "number" and srvNow < stunAttr
+			local blockArg = isStunned and "parry" or true
+			local ok = pcall(cr.FireServer, cr, "Block", blockArg)
+			if not ok then return false end
+
+			local holdSec = math.clamp((tonumber(S.parry.holdMs) or 210) / 1000, 0.14, cc.parryWindow + cc.tapBlock)
+			blockingActive = true
+			lastParryAt = now
+			lastParryAttacker = item.attacker
+			lastDefendedAnimId = (item.animId and item.animId ~= "-") and item.animId or nil
+			if item.attacker and typeof(item.attacker) == "Instance" then
+				lastHandledByAttacker[item.attacker] = now
+			end
+			blockReleaseAt = math.max(now + holdSec, (item.hitAt or now) + 0.08)
+			PE.defendingUntil = math.max(PE.defendingUntil or 0, blockReleaseAt)
+			nextParryAt = (now <= relentlessUntil or item.relentless) and now or (now + (isStunned and cc.stunnedCd or cc.parryCooldown))
+			nextDefense = now + 0.12
+			blockSeqToken = blockSeqToken + 1
+			local myTok = blockSeqToken
+
+			PE.totalBlocks = PE.totalBlocks + 1
+			PE.pushLog("DEF_BLK", attLabel, item.source, {
+				animId = item.animId,
+				hb = item.geoSource,
+				dist = item.dist,
+				note = item.isMulti and "MultiParry" or (isStunned and "StunParry" or "Parry"),
+			})
+			notifyAP("Parry", attLabel, item.source, etaLeft)
+
+			task.delay(math.max(blockReleaseAt - now, 0.14), function()
+				if isAliveEpoch() and blockSeqToken == myTok then
+					releaseBlock()
+				end
+			end)
+			return true
+		end
+	end
+
+	-- ========================================================================
+	-- 4. PRIORITY THREAT QUEUE & INGESTION
+	-- ========================================================================
+	local function enqueueThreat(spec)
+		if not S.parry.enabled or not isAliveEpoch() or not isLocalAlive() then return nil end
+		local now = os.clock()
+		local hitAt = tonumber(spec.hitAt)
+		if not hitAt or hitAt < (now - 0.04) then return nil end
+
+		local hrp = getHRP()
+		local originPos = (spec.fixedOriginCF and spec.fixedOriginCF.Position) or (spec.attacker and getActorCF(spec.attacker) and getActorCF(spec.attacker).Position)
+		local dist = (hrp and originPos) and (hrp.Position - originPos).Magnitude or 0
+		if dist > (tonumber(S.parry.range) or 95) + 45 then return nil end
+
+		-- Deduplicate same attacker + source within 0.08s
+		for _, q in ipairs(queue) do
+			if q.attacker == spec.attacker and q.source == spec.source and math.abs(q.hitAt - hitAt) < 0.08 then
+				return q
+			end
+		end
+
+		nextSeq = nextSeq + 1
+		local item = {
+			seq           = nextSeq,
+			attacker      = spec.attacker,
+			source        = spec.source or "Attack",
+			animId        = spec.animId or "-",
+			geoSource     = spec.geoSource or "DEFAULT",
+			geo           = spec.geo or { shape = "cone", range = 10, angle = 150, offset = 0 },
+			fixedOriginCF = spec.fixedOriginCF,
+			ringSpeed     = spec.ringSpeed,
+			ringBand      = spec.ringBand,
+			ringStartAt   = spec.ringStartAt,
+			hitAt         = hitAt,
+			createdAt     = now,
+			forceDodge    = spec.forceDodge == true,
+			unblockable   = spec.unblockable == true,
+			relentless    = spec.relentless == true,
+			noAutoParry   = spec.noAutoParry == true,
+			isMulti       = spec.isMulti == true,
+			dist          = dist,
+			handled       = false,
+		}
+		table.insert(queue, item)
+		if #queue > 64 then
+			table.sort(queue, function(a, b) return a.hitAt < b.hitAt end)
+			table.remove(queue, #queue)
+		end
+		return item
+	end
+	PE.enqueueThreat = enqueueThreat
+
+	local function cancelAttackerThreats(attacker, reason, onlyGeoSource)
+		if not attacker then return end
+		local removed = 0
+		for i = #queue, 1, -1 do
+			if queue[i].attacker == attacker and (not onlyGeoSource or queue[i].geoSource == onlyGeoSource) then
+				table.remove(queue, i)
+				removed = removed + 1
+			end
+		end
+		if not onlyGeoSource then
+			activeCharges[attacker] = nil
+			activeWhirls[attacker] = nil
+		end
+		if removed > 0 and reason then
+			PE.pushLog("SKIP", attacker, reason, { note = "Cancelled (" .. removed .. ")" })
+		end
+	end
+
+	-- Wire Universal AnimationTrack callback from 03_anim_catalog.lua
+	PE.onAnimPlay = function(track, actor)
+		if not actorAllowed(actor) then return end
+		local resolved = PE.resolveAnimTrack(track, actor)
+		if not resolved then return end
+
+		local now = os.clock()
+		for idx, eta in ipairs(resolved.hitETAs) do
+			enqueueThreat({
+				attacker    = actor,
+				source      = resolved.animName,
+				animId      = resolved.animId,
+				geoSource   = resolved.sourceKind,
+				geo         = { shape = "cone", range = resolved.range, angle = 150, offset = 0 },
+				hitAt       = now + eta,
+				unblockable = resolved.unblockable,
+				forceDodge  = resolved.unblockable,
+				isMulti     = #resolved.hitETAs > 1 or idx > 1,
+			})
+		end
+	end
+
+	-- ========================================================================
+	-- 5. LIVE GAME REMOTE THREAT LISTENERS (ALL 18 MOB/BOSS KINDS + FULL PVP + CLASH/PIN)
+	-- ========================================================================
+	local function handleCombatEvent(evName, ...)
+		if not isAliveEpoch() then return end
+		local now = os.clock()
+		local rem = LS.getRemotes()
+		local cr = rem and rem.CombatRequest
+		local args = { ... }
+
+		-- A. Auto Clash & Auto Pin (Bosses & PvP)
+		if evName == "ClashStart" then
+			local char = getChar()
+			local a1, a2 = args[1], args[2]
+			if char and (a1 == char or a2 == char) then
+				activeClash = true
+				if S.parry.enabled and S.parry.autoClash and cr then
+					local beats = args[6]
+					if type(beats) == "table" then
+						for _, bTime in ipairs(beats) do
+							if type(bTime) == "number" then
+								local d = math.max(bTime - Workspace:GetServerTimeNow(), 0.02)
+								task.delay(d, function()
+									if isAliveEpoch() and activeClash and S.parry.autoClash then
+										pcall(cr.FireServer, cr, "ClashPress", Workspace:GetServerTimeNow())
+									end
+								end)
+							end
+						end
+					end
+					PE.pushLog("CLASH", a1 == char and a2 or a1, "ClashStart", { note = "AutoClash" })
+				end
+			end
+			return
+		end
+		if evName == "ClashMark" then
+			if activeClash and S.parry.enabled and S.parry.autoClash and cr then
+				local beatTime = args[3]
+				if type(beatTime) == "number" then
+					local d = math.max(beatTime - Workspace:GetServerTimeNow(), 0.01)
+					task.delay(d, function()
+						if isAliveEpoch() and activeClash and S.parry.autoClash then
+							pcall(cr.FireServer, cr, "ClashPress", Workspace:GetServerTimeNow())
+						end
+					end)
+				end
+			end
+			return
+		end
+		if evName == "ClashEnd" then
+			activeClash = false
+			return
+		end
+		if evName == "PinStart" then
+			local char = getChar()
+			if char and args[1] == char then
+				activePin = true
+				if S.parry.enabled and S.parry.autoPin then
+					PE.pushLog("PIN", args[2], "PinStart", { note = "AutoPin" })
+				end
+			end
+			return
+		end
+		if evName == "PinEnd" then
+			local char = getChar()
+			if char and args[2] == char then activePin = false end
+			return
+		end
+
+		-- B. Hit Outcomes (Parry cooldown reset, auto-release, auto-counter & auto-learn)
+		if evName == "Hit" then
+			local info = args[1]
+			if type(info) ~= "table" then return end
+			local char = getChar()
+			if not char or info.target ~= char then return end
+
+			local res = tostring(info.result or "")
+			local att = info.attacker
+			local attLabel = getMobDisplayName(att)
+			local deltaMs = (lastParryAt > 0) and math.round((now - lastParryAt) * 1000) or nil
+
+			if res == "parried" then
+				PE.perfectBlocks = PE.perfectBlocks + 1
+				nextParryAt = 0
+				local cc = getCombatConsts()
+				local rel = type(info.relentless) == "number" and info.relentless or cc.relentless
+				if info.relentless then
+					relentlessUntil = now + rel
+				end
+				local hasChain = false
+				for _, q in ipairs(queue) do
+					if not q.handled and not q.noAutoParry and q.hitAt > now and (q.hitAt - now) <= cc.autoParry then
+						hasChain = true; break
+					end
+				end
+				if not hasChain then
+					releaseBlock()
+				end
+				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "PARRY", 0) end
+				PE.pushLog("PARRY", att, info.skill or "Melee", { deltaMs = deltaMs })
+
+				if S.parry.enabled and S.parry.autoCounter and not isFriendlyOrDead(att) and cr then
+					local hrp = getHRP(char)
+					local acf = getActorCF(att)
+					if hrp and acf and (acf.Position - hrp.Position).Magnitude <= 14 then
+						local dir = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
+						if dir.Magnitude > 0.1 then
+							task.defer(function()
+								pcall(cr.FireServer, cr, "Attack", "Combo1", dir.Unit, 9001 + (nextSeq % 900))
+							end)
+						end
+					end
+				end
+			elseif res == "dodged" then
+				if info.perfect then
+					PE.perfectDodges = PE.perfectDodges + 1
+					PE.pushLog("PERFECT_DODGE", att, info.skill or "Dodge", { deltaMs = deltaMs })
+				else
+					PE.pushLog("EVADE", att, info.skill or "Dodge", { deltaMs = deltaMs })
+				end
+				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "DODGE", 0) end
+			elseif res == "blocked" then
+				PE.pushLog("BLOCK", att, info.skill or "Block", { deltaMs = deltaMs })
+			elseif res == "hit" then
+				PE.totalMisses = PE.totalMisses + 1
+				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "HIT", -0.04) end
+				PE.pushLog("HIT", att, info.skill or "Hit", { deltaMs = deltaMs, note = info.guardBreak and "GuardBreak" or nil })
+			end
+			return
+		end
+
+		if not S.parry.enabled or not isLocalAlive() then return end
+
+		if evName == "NPCFeint" or evName == "Feint" or evName == "Cancel" then
+			local actor = resolveMobHandle(args[1]) or args[1]
+			if S.parry.skipFeints then
+				cancelAttackerThreats(actor, evName)
+			end
+			return
+		end
+
+		if evName == "Stagger" or evName == "Break" or evName == "Shatter" then
+			local actor = resolveMobHandle(args[1]) or args[1]
+			cancelAttackerThreats(actor, evName)
+			return
+		end
+
+		-- C. Mob, Boss & Dummy Telegraph: ("Telegraph", mobHandle, windupSec, tellStr, extraHoldSec, attackIdOrAimVec)
+		if evName == "Telegraph" then
+			local rawMob, windup, tellArg, extraHold, attackIdOrAim = args[1], args[2], args[3], args[4], args[5]
+			local handle = resolveMobHandle(rawMob) or rawMob
+			if not actorAllowed(handle) or type(windup) ~= "number" then return end
+
+			local attackId  = (type(attackIdOrAim) == "string" and attackIdOrAim ~= "") and attackIdOrAim or nil
+			local tellStr   = (type(tellArg) == "string" and tellArg ~= "") and tellArg or nil
+			local mobId     = handle:GetAttribute("MobId")
+			local atkMap    = type(mobId) == "string" and PE.mobAttackDb[mobId] or nil
+			local atk       = (atkMap and attackId) and atkMap[attackId] or nil
+			local moveLabel = attackId or (typeof(attackIdOrAim) == "Vector3" and "DummyStrike") or "MobAttack"
+
+			-- Skip feints and non-damaging roars/summons (call, stalks, damage=0)
+			if S.parry.skipFeints and atk and atk.feint then
+				PE.pushLog("SKIP", handle, moveLabel, { note = "Feint" })
+				return
+			end
+			if S.parry.skipZeroDamage and atk and atk.nonDamaging then
+				PE.pushLog("SKIP", handle, moveLabel, { note = "ZeroDmg" })
+				return
+			end
+
+			local totalWindup = windup + (type(extraHold) == "number" and extraHold or 0)
+			if typeof(handle) == "Instance" then
+				lastTelegraphByAttacker[handle] = now + totalWindup
+			end
+
+			local isUnblockable = (atk and atk.unblockable)
+				or (tellStr == "unblockable" or tellStr == "deathblow")
+				or (attackId == "deathblow" or attackId == "unblockable")
+			local scale = tonumber(handle:GetAttribute("Scale")) or 1
+			local atLeft  = (atk and atk.atLeft or 0) * scale
+			local atAhead = (atk and atk.atAhead or 0) * scale
+			local isRelentless = atk and atk.relentless or false
+			local noAutoP = atk and atk.noAutoParry or false
+
+			-- 1. Tempest multi-step boss choreography (VenomTempest / SwordTempest)
+			if atk and atk.kind == "tempest" and type(atk.tempest) == "table" then
+				local tp = atk.tempest
+				if type(tp.crash) == "table" and type(tp.crash.at) == "number" then
+					enqueueThreat({
+						attacker    = handle,
+						source      = moveLabel .. ":Crash",
+						geoSource   = "BOSS_TEMPEST",
+						geo         = { shape = "circle", range = (tonumber(tp.crash.radius) or 16) * scale, offset = 0 },
+						hitAt       = now + tp.crash.at,
+						relentless  = true,
+						noAutoParry = noAutoP,
+					})
+				end
+				for sIdx, step in ipairs(tp.steps or {}) do
+					local baseAt = tonumber(step.at) or 0
+					for bIdx, bl in ipairs(step.blows or {}) do
+						local tOff = tonumber(bl.t) or 0.2
+						local stepGeo = bl.land
+							and { shape = "circle", range = (step.leap and tonumber(step.leap.radius) or 16) * scale, offset = 0 }
+							or  { shape = "lane", range = (atk.range or 24) * scale, width = (atk.width or 28) * scale, offset = 0 }
+						enqueueThreat({
+							attacker    = handle,
+							source      = moveLabel .. "#" .. sIdx,
+							geoSource   = "BOSS_TEMPEST",
+							geo         = stepGeo,
+							hitAt       = now + baseAt + tOff,
+							relentless  = true,
+							noAutoParry = noAutoP,
+							isMulti     = true,
+						})
+					end
+				end
+				return
+			end
+
+			-- 2. Continuous Charge / LogRoll (register for real-time swept-capsule TTC!)
+			if atk and (atk.kind == "charge" or atk.kind == "logroll") then
+				local dur = (atk.duration and atk.duration > 0) and atk.duration or (atk.roll and atk.roll.time) or 0.8
+				local spd = (atk.speed and atk.speed > 0) and atk.speed or 42
+				local wid = (atk.width or 7) * scale
+				activeCharges[handle] = {
+					handle      = handle,
+					source      = moveLabel,
+					width       = wid,
+					speed       = spd,
+					startsAt    = now + totalWindup,
+					endsAt      = now + totalWindup + dur + 0.15,
+					unblockable = isUnblockable,
+					hitFired    = false,
+				}
+				-- Also enqueue initial telegraph if already point-blank
+				enqueueThreat({
+					attacker    = handle,
+					source      = moveLabel,
+					geoSource   = "MOBDATA_CHARGE",
+					geo         = { shape = "lane", range = math.min((atk.range or 18) * scale, 16), width = wid, offset = 0 },
+					hitAt       = now + totalWindup,
+					forceDodge  = isUnblockable,
+					unblockable = isUnblockable,
+				})
+				return
+			end
+
+			-- 3. Whirl / VineSpin continuous multi-parry aura
+			if atk and (atk.kind == "whirl" or atk.kind == "vinespin") then
+				local rad = (atk.whirl and atk.whirl.radius) or (atk.vines and atk.vines.ahead) or 16
+				local again = (atk.whirl and atk.whirl.again) or (atk.vines and atk.vines.again) or 0.55
+				local dur = (atk.whirl and atk.whirl.time) or (atk.vines and atk.vines.spin) or 7.0
+				activeWhirls[handle] = {
+					handle     = handle,
+					source     = moveLabel,
+					radius     = rad * scale,
+					again      = again,
+					nextTickAt = now + totalWindup,
+					endsAt     = now + totalWindup + dur,
+				}
+				enqueueThreat({
+					attacker   = handle,
+					source     = moveLabel,
+					geoSource  = "BOSS_WHIRL",
+					geo        = { shape = "circle", range = rad * scale, offset = 0 },
+					hitAt      = now + totalWindup,
+					relentless = true,
+					isMulti    = true,
+				})
+				return
+			end
+
+			-- 4. Leap (telegraph + airborne duration + offset landing radius)
+			if atk and atk.kind == "leap" then
+				local dur = (atk.duration and atk.duration > 0) and atk.duration or 0.6
+				enqueueThreat({
+					attacker    = handle,
+					source      = moveLabel,
+					geoSource   = "MOBDATA_LEAP",
+					geo         = { shape = "circle", range = (atk.radius or atk.range or 14) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0 },
+					hitAt       = now + totalWindup + dur,
+					forceDodge  = isUnblockable,
+					unblockable = isUnblockable,
+				})
+				return
+			end
+
+			-- 5. Volley (ElderTreant RootSpikes, etc.)
+			if atk and atk.kind == "volley" and type(atk.blows) == "table" then
+				for bIdx, b in ipairs(atk.blows) do
+					local tOff = tonumber(b.t) or ((bIdx - 1) * 0.08)
+					local ahead = (tonumber(b.ahead) or 18) * scale
+					local r = (tonumber(b.r) or 5) * scale
+					enqueueThreat({
+						attacker    = handle,
+						source      = moveLabel .. "#" .. bIdx,
+						geoSource   = "MOBDATA_VOLLEY",
+						geo         = { shape = "circle", range = r, atAhead = ahead, offset = 0 },
+						hitAt       = now + totalWindup + tOff,
+						forceDodge  = isUnblockable or true,
+						unblockable = true,
+						isMulti     = bIdx > 1,
+					})
+				end
+				return
+			end
+
+			-- 6. HammerThrow / Throw / Growth / Snore / Ensnare / AoE / Melee (with exact atLeft/atAhead!)
+			local geo
+			if atk then
+				if atk.kind == "aoe" or atk.kind == "snore" or atk.kind == "ensnare" then
+					local r = (atk.snore and atk.snore.radius) or atk.radius or atk.range or 14
+					geo = { shape = "circle", range = r * scale, atLeft = atLeft, atAhead = atAhead, offset = 0 }
+				elseif atk.kind == "hammerThrow" or atk.kind == "throw" or atk.kind == "growth" then
+					geo = { shape = "lane", range = (atk.range or 30) * scale, width = (atk.width or 9) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0 }
+				else
+					geo = { shape = "lane", range = (atk.range or 10) * scale, width = (atk.width or 9) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0 }
+				end
+			else
+				geo = { shape = "cone", range = 12 * scale, angle = 155, offset = 0 }
+			end
+
+			local clipMap = type(mobId) == "string" and PE.mobClipDb[mobId] or nil
+			local clipName = atk and (atk.clipAs or atk.id) or attackId
+			local clip = (clipMap and type(clipName) == "string") and clipMap[clipName] or nil
+
+			if clip and type(clip.impact) == "table" and #clip.impact > 1 then
+				local wu = clip.windup > 0 and clip.windup or totalWindup
+				for hIdx, impT in ipairs(clip.impact) do
+					local delta = math.max(impT - wu, 0)
+					enqueueThreat({
+						attacker    = handle,
+						source      = moveLabel .. "#" .. hIdx,
+						geoSource   = "MOBCLIP_MULTI",
+						geo         = geo,
+						hitAt       = now + totalWindup + delta,
+						forceDodge  = isUnblockable,
+						unblockable = isUnblockable,
+						relentless  = isRelentless,
+						noAutoParry = noAutoP,
+						isMulti     = hIdx > 1,
+					})
+				end
+			elseif atk and atk.hits > 1 then
+				local intv = atk.interval or 0.30
+				for hIdx = 1, math.min(atk.hits, 8) do
+					enqueueThreat({
+						attacker    = handle,
+						source      = moveLabel .. "#" .. hIdx,
+						geoSource   = "MOBDATA_MULTI",
+						geo         = geo,
+						hitAt       = now + totalWindup + (hIdx - 1) * intv,
+						forceDodge  = isUnblockable,
+						unblockable = isUnblockable,
+						relentless  = isRelentless,
+						noAutoParry = noAutoP,
+						isMulti     = hIdx > 1,
+					})
+				end
+			else
+				enqueueThreat({
+					attacker    = handle,
+					source      = moveLabel,
+					geoSource   = atk and "MOBDATA" or "TELEGRAPH_GENERIC",
+					geo         = geo,
+					hitAt       = now + totalWindup,
+					forceDodge  = isUnblockable,
+					unblockable = isUnblockable,
+					relentless  = isRelentless,
+					noAutoParry = noAutoP,
+				})
+			end
+			return
+		end
+
+		if evName == "NPCCharge" then
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local dur = tonumber(args[2]) or 0.8
+			if not actorAllowed(handle) then return end
+			local existing = activeCharges[handle]
+			if existing then
+				existing.startsAt = now
+				existing.endsAt = now + dur + 0.1
+			else
+				activeCharges[handle] = {
+					handle = handle, source = "Charge", width = 8, speed = 42,
+					startsAt = now, endsAt = now + dur + 0.1, unblockable = false, hitFired = false,
+				}
+			end
+			return
+		end
+
+		if evName == "WhirlpoolEnd" then
+			local handle = resolveMobHandle(args[1]) or args[1]
+			if handle then activeWhirls[handle] = nil end
+			return
+		end
+
+		if evName == "NPCSwing" or evName == "LungeDash" then
+			local handle = resolveMobHandle(args[1]) or args[1]
+			if not actorAllowed(handle) then return end
+			if typeof(handle) == "Instance" then
+				local lastH = lastHandledByAttacker[handle]
+				if lastH and (now - lastH) < 0.85 then return end
+				local lastT = lastTelegraphByAttacker[handle]
+				if lastT and math.abs(now - lastT) < 0.55 then return end
+			end
+			for _, q in ipairs(queue) do
+				if q.attacker == handle and (q.hitAt - now) < 0.45 then return end
+			end
+			enqueueThreat({
+				attacker  = handle,
+				source    = evName,
+				geoSource = "REACTIVE_SWING",
+				geo       = { shape = "cone", range = 11, angle = 155, offset = 0 },
+				hitAt     = now + 0.06,
+			})
+			return
+		end
+
+		if evName == "AoE" and S.parry.parryAoE then
+			local pos, radius, duration, tell, srcMob = args[1], args[2], args[3], args[4], args[5]
+			if typeof(pos) == "Vector3" and type(radius) == "number" and type(duration) == "number" then
+				local isUnblock = (tell == "unblockable" or tell == "deathblow")
+				enqueueThreat({
+					attacker      = srcMob or "AoE",
+					source        = "AoE Zone",
+					geoSource     = "SERVER_AOE",
+					fixedOriginCF = CFrame.new(pos),
+					geo           = { shape = "circle", range = radius, offset = 0 },
+					hitAt         = now + math.max(duration, 0.05),
+					forceDodge    = isUnblock,
+					unblockable   = isUnblock,
+				})
+			end
+			return
+		end
+
+		if evName == "QuakeRing" and S.parry.parryAoE then
+			local srcMob, pos, speed, band, maxReach = args[1], args[2], args[3], args[4], args[5]
+			if typeof(pos) == "Vector3" and type(speed) == "number" and speed > 1 then
+				local hrp = getHRP()
+				if hrp then
+					local d = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude
+					if d <= (tonumber(maxReach) or 200) then
+						enqueueThreat({
+							attacker      = srcMob or "Quake",
+							source        = "QuakeRing",
+							geoSource     = "QUAKE_RING",
+							fixedOriginCF = CFrame.new(pos),
+							geo           = { shape = "ring", range = maxReach or 200 },
+							ringSpeed     = speed,
+							ringBand      = tonumber(band) or 5,
+							ringStartAt   = now,
+							hitAt         = now + math.max(d / speed, 0.03),
+							forceDodge    = true,
+							unblockable   = true,
+						})
+					end
+				end
+			end
+			return
+		end
+
+		-- D. Player PvP Special Events (HammerThrow, DragonLeap, HammerSplash, SkillMotion, Action)
+		if evName == "HammerThrow" or evName == "NPCHammerThrow" then
+			local actor, fromPos, toPos = args[1], args[2], args[3]
+			if actorAllowed(actor) and typeof(fromPos) == "Vector3" and typeof(toPos) == "Vector3" then
+				local delta = toPos - fromPos
+				local dist = delta.Magnitude
+				local spd = (evName == "NPCHammerThrow") and 170 or 120
+				if dist > 1 then
+					activeProjectiles["ham_" .. tostring(nextSeq + 1)] = {
+						shooter = actor, weaponId = "HammerThrow", origin = fromPos,
+						vel = delta.Unit * spd, gravity = 0, bornAt = now,
+						expiresAt = now + (dist / spd) + 0.6,
+						unblockable = (evName == "NPCHammerThrow"),
+					}
+				end
+			end
+			return
+		end
+
+		if evName == "HammerSplash" and S.parry.parryAoE then
+			local pos = args[1]
+			if typeof(pos) == "Vector3" then
+				enqueueThreat({
+					attacker      = "HammerSplash",
+					source        = "HammerSplash",
+					geoSource     = "PVP_SPLASH",
+					fixedOriginCF = CFrame.new(pos),
+					geo           = { shape = "circle", range = 10, offset = 0 },
+					hitAt         = now + 0.12,
+				})
+			end
+			return
+		end
+
+		-- Exact zero-latency Player SkillMotion (replaces windup estimate, feint-proof!)
+		if evName == "SkillMotion" then
+			local rawActor, skillId = args[1], args[2]
+			if not actorAllowed(rawActor) or type(skillId) ~= "string" then return end
+			cancelAttackerThreats(rawActor, nil, "SKILL_WINDUP")
+			local sk = PE.skillById[skillId]
+			if sk then
+				for idx, h in ipairs(sk.hits) do
+					local geo = h.area
+						and { shape = "circle", range = h.area, atAhead = math.max((h.range or 8) - h.area, 0), offset = 0 }
+						or  { shape = "lane", range = h.range or sk.range, width = h.width or sk.width, offset = 0 }
+					enqueueThreat({
+						attacker    = rawActor,
+						source      = sk.name,
+						geoSource   = "PVP_SKILLMOTION",
+						geo         = geo,
+						hitAt       = now + (h.at or 0.08),
+						forceDodge  = sk.unblockable,
+						unblockable = sk.unblockable,
+						isMulti     = idx > 1,
+					})
+				end
+			end
+			return
+		end
+
+		-- Full PvP Player & Bot Actions ("Action", actor, subKind, weaponType, moveKey, speedTag)
+		if evName == "Action" then
+			local rawActor, subKind, weaponType, moveKey, speedTag = args[1], args[2], args[3], args[4], args[5]
+			if not actorAllowed(rawActor) then return end
+			local cc = LS.shared("CombatConfig")
+			local po = LS.shared("PlayerOf")
+			local hs = LS.shared("HolySword")
+			local pl = po and type(po.character) == "function" and po.character(rawActor) or Players:GetPlayerFromCharacter(rawActor)
+			local wpId = pl and pl:GetAttribute("WeaponId") or nil
+			local haste = (cc and type(cc.hasteOf) == "function") and cc.hasteOf(pl) or nil
+			local shield = (cc and type(cc.shieldOf) == "function") and cc.shieldOf(pl) or false
+			local holy = (hs and type(hs.active) == "function") and hs.active(pl) or false
+
+			if subKind == "Skill" and type(moveKey) == "string" then
+				local sk = PE.skillById[moveKey]
+				if sk then
+					for idx, h in ipairs(sk.hits) do
+						enqueueThreat({
+							attacker    = rawActor,
+							source      = sk.name,
+							geoSource   = "SKILL_WINDUP",
+							geo         = { shape = "lane", range = h.range or sk.range, width = h.width or sk.width, offset = 0 },
+							hitAt       = now + sk.windup + (h.at or 0.1),
+							forceDodge  = sk.unblockable,
+							unblockable = sk.unblockable,
+							isMulti     = idx > 1,
+						})
+					end
+				end
+			elseif subKind == "Combo" and cc then
+				local okC, comboTbl = pcall(function()
+					if type(speedTag) == "string" and not pl and type(cc.comboTimedAs) == "function" then
+						return cc.comboTimedAs(weaponType, speedTag)
+					elseif type(cc.comboFor) == "function" then
+						return cc.comboFor(weaponType, wpId, haste, shield)
+					end
+					return cc.Combos and cc.Combos[weaponType]
+				end)
+				local mv = okC and type(comboTbl) == "table" and comboTbl[moveKey] or nil
+				if type(mv) == "table" then
+					local wu = tonumber(mv.windup) or 0.35
+					for idx, h in ipairs(mv.hits or { { at = 0.05, range = 8.5, width = 8.5 } }) do
+						enqueueThreat({
+							attacker  = rawActor,
+							source    = tostring(weaponType) .. ":C" .. tostring(moveKey),
+							geoSource = "PVP_COMBO",
+							geo       = { shape = "lane", range = tonumber(h.range) or 8.5, width = tonumber(h.width) or 8.5, offset = 0 },
+							hitAt     = now + wu + (tonumber(h.at) or 0.05),
+							isMulti   = idx > 1,
+						})
+					end
+				end
+			elseif subKind == "Move" and cc then
+				local okM, moveTbl = pcall(function()
+					if type(cc.movesFor) == "function" then
+						return cc.movesFor(weaponType, wpId, holy, shield)
+					end
+					return cc.Moves and cc.Moves[weaponType]
+				end)
+				local mv = okM and type(moveTbl) == "table" and moveTbl[moveKey] or nil
+				if type(mv) == "table" then
+					local wu = tonumber(mv.windup) or 0.35
+					local isCharged = (type(cc.isCharged) == "function" and cc.isCharged(moveKey)) or moveKey == "Charged" or moveKey == "ChargedAlt"
+					for idx, h in ipairs(mv.hits or { { at = 0.10, range = 9.5, width = 10 } }) do
+						local geo = h.area
+							and { shape = "circle", range = h.area, atAhead = math.max((h.range or 10) - h.area, 0), offset = 0 }
+							or  { shape = "lane", range = tonumber(h.range) or 9.5, width = tonumber(h.width) or 10, offset = 0 }
+						enqueueThreat({
+							attacker    = rawActor,
+							source      = tostring(weaponType) .. ":" .. tostring(moveKey),
+							geoSource   = isCharged and "PVP_CHARGED" or "PVP_MOVE",
+							geo         = geo,
+							hitAt       = now + wu + (tonumber(h.at) or 0.10),
+							forceDodge  = false, -- Heavy & Charged are parryable in Link Start!
+							unblockable = false,
+							isMulti     = idx > 1,
+						})
+					end
+				end
+			end
+			return
+		end
+	end
+
+	-- Bind CombatEvent & RangedEvent
+	task.spawn(function()
+		local rem = LS.getRemotes()
+		if not rem then return end
+		if rem.CombatEvent and rem.CombatEvent:IsA("RemoteEvent") then
+			regConn(rem.CombatEvent.OnClientEvent:Connect(function(evName, ...)
+				pcall(handleCombatEvent, evName, ...)
+			end))
+		end
+		if rem.RangedEvent and rem.RangedEvent:IsA("RemoteEvent") then
+			regConn(rem.RangedEvent.OnClientEvent:Connect(function(evName, shotId, shooter, weaponId, origin, dir, speed, range, startedAt, gravity)
+				if not isAliveEpoch() then return end
+				if evName == "Land" then
+					activeProjectiles[shotId] = nil
+					return
+				end
+				if evName ~= "Shot" or not S.parry.enabled or not S.parry.parryProjectiles then return end
+				if shooter == getChar() or not actorAllowed(shooter) then return end
+				if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return end
+				local rd = LS.shared("RangedData")
+				local def = rd and type(rd.of) == "function" and rd.of(weaponId) or nil
+				local spd = tonumber(speed) or (def and def.speed) or 140
+				activeProjectiles[shotId] = {
+					id        = shotId,
+					shooter   = shooter,
+					weaponId  = tostring(weaponId or "Projectile"),
+					origin    = origin,
+					vel       = dir.Unit * spd,
+					gravity   = tonumber(gravity) or 0,
+					bornAt    = os.clock(),
+					expiresAt = os.clock() + ((tonumber(range) or 220) / math.max(spd, 20)) + 0.5,
+				}
+			end))
+		end
+	end)
+
+	-- ========================================================================
+	-- 6. ULTRA-RESPONSIVE COLOR-CODED 3D HITBOX VISUALIZER
+	-- ========================================================================
+	local hitboxParts = {}
+	local hitboxHolder = nil
+	local function ensureHitboxHolder()
+		if hitboxHolder and hitboxHolder.Parent then return hitboxHolder end
+		local f = Instance.new("Folder")
+		f.Name = "FluffyHitboxPreview"
+		f.Parent = Workspace
+		hitboxHolder = f
+		return f
+	end
+	local function clearHitboxes()
+		for _, p in pairs(hitboxParts) do
+			if p.part then pcall(function() p.part:Destroy() end) end
+		end
+		table.clear(hitboxParts)
+		if hitboxHolder then pcall(function() hitboxHolder:Destroy() end); hitboxHolder = nil end
+	end
+	regCleanup(clearHitboxes)
+
+	local COL_SAFE    = Color3.fromRGB(52, 211, 153)
+	local COL_INSIDE  = Color3.fromRGB(251, 191, 36)
+	local COL_ARMED   = Color3.fromRGB(56, 189, 248)
+	local COL_DODGE   = Color3.fromRGB(244, 63, 94)
+
+	local function updateHitboxVisuals(now, parryWin)
+		if not S.parry.showHitboxes or not S.parry.enabled then
+			if next(hitboxParts) or hitboxHolder then clearHitboxes() end
+			return
+		end
+		local holder = ensureHitboxHolder()
+		local seen = {}
+		for _, item in ipairs(queue) do
+			if not item.handled and item.hitAt >= now - 0.05 and item.hitAt <= now + 3.0 then
+				local baseCF = item.fixedOriginCF or getActorCF(item.attacker)
+				if baseCF then
+					local cf = applyGeoOffsetCF(baseCF, item.geo)
+					seen[item.seq] = true
+					local eta = math.max(item.hitAt - now, 0)
+					local inside = threatInside(item, eta)
+					local col = item.forceDodge and COL_DODGE
+						or (inside and eta <= (parryWin + 0.08) and COL_ARMED)
+						or (inside and COL_INSIDE)
+						or COL_SAFE
+
+					local entry = hitboxParts[item.seq]
+					if not entry then
+						local p = Instance.new("Part")
+						p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+						p.Material = Enum.Material.ForceField
+						p.Transparency = 0.62
+						local g = item.geo or {}
+						if g.shape == "circle" or g.shape == "sphere" or g.shape == "ring" then
+							p.Shape = Enum.PartType.Cylinder
+							local r = tonumber(g.range) or 10
+							p.Size = Vector3.new(2.2, r * 2, r * 2)
+						else
+							local rng = tonumber(g.range) or 10
+							local wid = tonumber(g.width) or 8
+							p.Size = Vector3.new(wid, 5, rng)
+						end
+						local lbl = nil
+						if S.parry.hitboxShowLabels then
+							local bb = Instance.new("BillboardGui")
+							bb.Size = UDim2.fromOffset(160, 26)
+							bb.StudsOffset = Vector3.new(0, 4.2, 0)
+							bb.AlwaysOnTop = true
+							bb.Parent = p
+							lbl = Instance.new("TextLabel")
+							lbl.Size = UDim2.fromScale(1, 1)
+							lbl.BackgroundTransparency = 1
+							lbl.Font = Enum.Font.GothamBold
+							lbl.TextSize = 12
+							lbl.TextStrokeTransparency = 0.25
+							lbl.Parent = bb
+						end
+						p.Parent = holder
+						entry = { part = p, label = lbl }
+						hitboxParts[item.seq] = entry
+					end
+
+					entry.part.Color = col
+					entry.part.Transparency = inside and 0.45 or 0.75
+					local g = item.geo or {}
+					if g.shape == "ring" and item.ringSpeed and item.ringStartAt then
+						local rNow = math.max((now - item.ringStartAt) * item.ringSpeed, 2)
+						entry.part.Size = Vector3.new(2.2, rNow * 2, rNow * 2)
+						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
+					elseif g.shape == "circle" or g.shape == "sphere" then
+						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
+					else
+						local rng = tonumber(g.range) or 10
+						entry.part.CFrame = cf * CFrame.new(0, 0, -rng * 0.5 - (g.offset or 0))
+					end
+					if entry.label then
+						entry.label.TextColor3 = col
+						entry.label.Text = string.format("%s · %.2fs [%s]", tostring(item.source), eta, item.forceDodge and "DODGE" or (inside and "IN" or "OUT"))
+					end
+				end
+			end
+		end
+		for seq, entry in pairs(hitboxParts) do
+			if not seen[seq] then
+				if entry.part then pcall(function() entry.part:Destroy() end) end
+				hitboxParts[seq] = nil
+			end
+		end
+	end
+
+	-- ========================================================================
+	-- 7. HIGH-RESPONSIVENESS PRIORITY SCHEDULER (RenderStepped)
+	-- ========================================================================
+	regConn(RunService.RenderStepped:Connect(function()
+		if not isAliveEpoch() then return end
+		local now = os.clock()
+
+		if blockingActive and now >= blockReleaseAt then
+			releaseBlock()
+		end
+
+		-- Auto Pin masher
+		if activePin and S.parry.enabled and S.parry.autoPin and (now - lastPinPulse) >= 0.09 then
+			lastPinPulse = now
+			local rem = LS.getRemotes()
+			if rem and rem.CombatRequest then
+				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "ClashPress")
+			end
+		end
+
+		if not S.parry.enabled or not isLocalAlive() then
+			if next(hitboxParts) then clearHitboxes() end
+			return
+		end
+
+		local hrp = getHRP()
+		if not hrp then return end
+
+		-- Swept-capsule TTC for active charging mobs (Boar, Bear, Illfang Rush, SkullReaper Charge)
+		for handle, ch in pairs(activeCharges) do
+			if now >= ch.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
+				activeCharges[handle] = nil
+			elseif now >= ch.startsAt - 0.05 and not ch.hitFired then
+				local acf = getActorCF(handle)
+				if acf then
+					local vel = getActorVel(handle)
+					if vel.Magnitude < 5 then vel = acf.LookVector * ch.speed end
+					local ttc = computeProjectileTTC(acf.Position, vel, ch.width * 0.5, hrp.Position, hrp.AssemblyLinearVelocity, 2.6, 0.9)
+					if ttc then
+						ch.hitFired = true
+						enqueueThreat({
+							attacker    = handle,
+							source      = ch.source,
+							geoSource   = "SWEPT_CHARGE_TTC",
+							geo         = { shape = "circle", range = ch.width + 6, offset = 0 },
+							hitAt       = now + ttc,
+							forceDodge  = ch.unblockable,
+							unblockable = ch.unblockable,
+						})
+					end
+				end
+			end
+		end
+
+		-- Continuous multi-parry ticks for active Whirl / VineSpin boss auras
+		for handle, wh in pairs(activeWhirls) do
+			if now >= wh.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
+				activeWhirls[handle] = nil
+			elseif now >= wh.nextTickAt then
+				wh.nextTickAt = now + wh.again
+				enqueueThreat({
+					attacker   = handle,
+					source     = wh.source,
+					geoSource  = "BOSS_WHIRL_TICK",
+					geo        = { shape = "circle", range = wh.radius, offset = 0 },
+					hitAt      = now + 0.12,
+					relentless = true,
+					isMulti    = true,
+				})
+			end
+		end
+
+		-- Active ranged projectiles & hammer throws via analytical TTC
+		for id, proj in pairs(activeProjectiles) do
+			if now >= proj.expiresAt then
+				activeProjectiles[id] = nil
+			else
+				local elapsed = now - proj.bornAt
+				local pNow = proj.origin + proj.vel * elapsed + Vector3.new(0, -0.5 * proj.gravity * elapsed * elapsed, 0)
+				local ttc = computeProjectileTTC(pNow, proj.vel, 2.0, hrp.Position, hrp.AssemblyLinearVelocity, 2.6, 1.8)
+				if ttc then
+					enqueueThreat({
+						attacker      = proj.shooter,
+						source        = proj.weaponId,
+						geoSource     = "PROJECTILE_TTC",
+						fixedOriginCF = CFrame.new(hrp.Position),
+						geo           = { shape = "circle", range = 12, offset = 0 },
+						hitAt         = now + ttc,
+						forceDodge    = proj.unblockable == true,
+						unblockable   = proj.unblockable == true,
+					})
+					activeProjectiles[id] = nil
+				end
+			end
+		end
+
+		-- Prune expired queue entries
+		for i = #queue, 1, -1 do
+			if queue[i].handled or queue[i].hitAt < (now - 0.12) then
+				table.remove(queue, i)
+			end
+		end
+
+		table.sort(queue, function(a, b) return a.hitAt < b.hitAt end)
+
+		local pingComp = effectivePingComp()
+		local leadSec = (tonumber(S.parry.leadMs) or 10) / 1000
+		local minReact = (tonumber(S.parry.minReactMs) or 15) / 1000
+		local cc = getCombatConsts()
+		local parryOpenWindow = math.clamp((cc.parryWindow * 0.42) + leadSec + pingComp, 0.08, cc.parryWindow + 0.04)
+		local dodgeOpenWindow = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp, 0.08, cc.dodgeIFrames)
+
+		for _, item in ipairs(queue) do
+			local eta = item.hitAt - now
+			local triggerWin = item.forceDodge and dodgeOpenWindow or parryOpenWindow
+			if eta <= triggerWin and eta >= -0.05 then
+				if threatInside(item, math.max(eta, 0)) then
+					if eta >= -0.04 or eta <= minReact then
+						local fired = executeDefense(item, now)
+						if fired then
+							item.handled = true
+							break
+						end
+					end
+				end
+			end
+		end
+
+		updateHitboxVisuals(now, parryOpenWindow)
+	end))
+
+	-- ========================================================================
+	-- 8. LIVE PARRY TELEMETRY HUD
+	-- ========================================================================
+	local parryHudGui, statsLbl, rowLabels = nil, nil, {}
+	local function ensureParryHud()
+		if parryHudGui and parryHudGui.Parent then return parryHudGui end
+		local parent = nil
+		if type(gethui) == "function" then
+			local okH, hui = pcall(gethui)
+			if okH and hui then parent = hui end
+		end
+		if not parent then
+			parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
+		end
+		if not parent then return nil end
+
+		local sg = Instance.new("ScreenGui")
+		sg.Name = "ClientParryHud"
+		sg.ResetOnSpawn = false
+		sg.IgnoreGuiInset = true
+		sg.DisplayOrder = 110
+		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
+		sg.Parent = parent
+
+		local frame = Instance.new("Frame")
+		frame.Size = UDim2.fromOffset(485, 265)
+		frame.Position = UDim2.new(0, 18, 0.5, -130)
+		frame.BackgroundColor3 = Color3.fromRGB(16, 17, 20)
+		frame.BorderSizePixel = 0
+		frame.Parent = sg
+		Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+		local stroke = Instance.new("UIStroke", frame)
+		stroke.Color = Color3.fromRGB(48, 52, 62)
+
+		local topBar = Instance.new("Frame")
+		topBar.Size = UDim2.new(1, 0, 0, 28)
+		topBar.BackgroundColor3 = Color3.fromRGB(23, 25, 30)
+		topBar.BorderSizePixel = 0
+		topBar.Parent = frame
+		Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 8)
+
+		local title = Instance.new("TextLabel")
+		title.Position = UDim2.fromOffset(10, 0)
+		title.Size = UDim2.new(1, -155, 1, 0)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.GothamBold
+		title.Text = "FLUFFY · AP TELEMETRY"
+		title.TextSize = 11
+		title.TextColor3 = Color3.fromRGB(235, 238, 246)
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.Parent = topBar
+
+		local function mkBtn(txt, xOff, w, cb)
+			local b = Instance.new("TextButton")
+			b.Size = UDim2.fromOffset(w, 20)
+			b.Position = UDim2.new(1, xOff, 0, 4)
+			b.BackgroundColor3 = Color3.fromRGB(36, 40, 50)
+			b.BorderSizePixel = 0
+			b.Font = Enum.Font.GothamMedium
+			b.Text = txt
+			b.TextSize = 10
+			b.TextColor3 = Color3.fromRGB(215, 220, 232)
+			b.Parent = topBar
+			Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+			b.Activated:Connect(cb)
+		end
+
+		mkBtn("Export", -136, 44, function()
+			local ok = PE.saveLogsToFile()
+			if type(setclipboard) == "function" then pcall(setclipboard, PE.exportLogsJSON()) end
+			notify("Parry Telemetry", ok and "Exported JSON to file + clipboard" or "Copied JSON to clipboard", 2.5)
+		end)
+		mkBtn("Reset", -88, 42, function() PE.resetCalibrations() end)
+		mkBtn("Clear", -42, 36, function() PE.clearLogs() end)
+
+		do
+			local dragging, dragStart, startPos = false, nil, nil
+			regConn(topBar.InputBegan:Connect(function(inp)
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+					dragging = true; dragStart = inp.Position; startPos = frame.Position
+				end
+			end))
+			regConn(UserInputService.InputChanged:Connect(function(inp)
+				if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
+					local d = inp.Position - dragStart
+					frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+				end
+			end))
+			regConn(UserInputService.InputEnded:Connect(function(inp)
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+			end))
+		end
+
+		statsLbl = Instance.new("TextLabel")
+		statsLbl.Position = UDim2.fromOffset(10, 31)
+		statsLbl.Size = UDim2.new(1, -20, 0, 18)
+		statsLbl.BackgroundTransparency = 1
+		statsLbl.Font = Enum.Font.Code
+		statsLbl.TextSize = 11
+		statsLbl.TextColor3 = Color3.fromRGB(163, 230, 53)
+		statsLbl.TextXAlignment = Enum.TextXAlignment.Left
+		statsLbl.Parent = frame
+
+		local scroll = Instance.new("ScrollingFrame")
+		scroll.Position = UDim2.fromOffset(8, 52)
+		scroll.Size = UDim2.new(1, -16, 1, -60)
+		scroll.BackgroundColor3 = Color3.fromRGB(12, 13, 16)
+		scroll.BorderSizePixel = 0
+		scroll.ScrollBarThickness = 3
+		scroll.CanvasSize = UDim2.fromOffset(0, 0)
+		scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		scroll.Parent = frame
+		Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 5)
+		local lay = Instance.new("UIListLayout", scroll)
+		lay.Padding = UDim.new(0, 2)
+
+		for i = 1, 12 do
+			local r = Instance.new("TextLabel")
+			r.Size = UDim2.new(1, -6, 0, 15)
+			r.BackgroundTransparency = 1
+			r.Font = Enum.Font.Code
+			r.TextSize = 10
+			r.TextColor3 = Color3.fromRGB(205, 210, 224)
+			r.TextXAlignment = Enum.TextXAlignment.Left
+			r.TextTruncate = Enum.TextTruncate.AtEnd
+			r.Text = ""
+			r.Parent = scroll
+			rowLabels[i] = r
+		end
+		parryHudGui = sg
+		return sg
+	end
+
+	regCleanup(function()
+		releaseBlock()
+		activePin = false
+		activeClash = false
+		table.clear(activeCharges)
+		table.clear(activeWhirls)
+		if parryHudGui then pcall(function() parryHudGui:Destroy() end) end
+	end)
+
+	spawnLoop("ParryHudSync", function()
+		if S.parry.logHud then
+			local hud = ensureParryHud()
+			if hud then hud.Enabled = true end
+			if PE.hudDirty then
+				PE.hudDirty = false
+				if statsLbl then
+					statsLbl.Text = ("Parry:%d  Dodge:%d  Blk:%d  Hit:%d  Cal:%d  MobAtks:%d  Anims:%d"):format(
+						PE.perfectBlocks, PE.perfectDodges, PE.totalBlocks, PE.totalMisses,
+						PE.learnedCount, PE.mobAtkCount, PE.catalogCount
+					)
+				end
+				for i, lbl in ipairs(rowLabels) do
+					local entry = PE.logs[#PE.logs - i + 1]
+					lbl.Text = entry and PE.formatLogLine(entry) or ""
+					if entry then
+						if entry.ev == "PARRY" or entry.ev == "PERFECT_DODGE" or entry.ev == "EVADE" or entry.ev == "CLASH" then
+							lbl.TextColor3 = Color3.fromRGB(163, 230, 53)
+						elseif entry.ev == "HIT" then
+							lbl.TextColor3 = Color3.fromRGB(248, 113, 113)
+						elseif entry.ev == "DEF_BLK" or entry.ev == "DEF_DDG" or entry.ev == "PIN" then
+							lbl.TextColor3 = Color3.fromRGB(251, 191, 36)
+						else
+							lbl.TextColor3 = Color3.fromRGB(205, 210, 224)
+						end
+					end
+				end
+			end
+		elseif parryHudGui and parryHudGui.Parent then
+			parryHudGui.Enabled = false
+		end
+		PE.flushCalibrations(false)
+		task.wait(0.12)
+	end)
+end
