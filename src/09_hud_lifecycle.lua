@@ -52,6 +52,9 @@ do
 		if opt and type(opt.content) == "string" and opt.content ~= "" then
 			bodyTbl.content = opt.content
 		end
+		if opt and type(opt.allowedMentions) == "table" then
+			bodyTbl.allowed_mentions = opt.allowedMentions
+		end
 
 		local payload = HttpService:JSONEncode(bodyTbl)
 		local th = task.spawn(function()

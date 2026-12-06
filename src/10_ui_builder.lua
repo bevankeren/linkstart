@@ -638,7 +638,11 @@ do (function()
 
 			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
 			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
-			local tgPot = gbL:AddToggle("CharAutoPot", { Text = "Auto Heal Potion", Default = S.player.autoPotion, Callback = function(v) S.player.autoPotion = v end })
+			local tgPot = gbL:AddToggle("CharAutoPot", {
+				Text = "Auto Heal (Food + Potion)", Default = S.player.autoPotion,
+				Tooltip = "Eats cooked fish/food (0 toxicity) when out of combat, uses Healing Potions in combat (spares Grilled Carp & Cardinal Heart)",
+				Callback = function(v) S.player.autoPotion = v end,
+			})
 			local depPot = gbL:AddDependencyBox()
 			depPot:SetupDependencies({ { tgPot, true } })
 			depPot:AddSlider("CharPotHp", { Text = "HP Threshold", Default = S.player.potionHpPct, Min = 15, Max = 90, Rounding = 0, Suffix = "%", Callback = function(v) S.player.potionHpPct = v end })
@@ -905,7 +909,7 @@ do (function()
 					end
 				end
 				for k, id in pairs(oMap) do
-					if cfg[k] ~= nil and O and O[id] and type(O[id].SetValue) == "function" then
+					if cfg[k] ~= nil and not (k == "webhookUrl" and tostring(cfg[k]) == "") and O and O[id] and type(O[id].SetValue) == "function" then
 						pcall(O[id].SetValue, O[id], cfg[k])
 					end
 				end

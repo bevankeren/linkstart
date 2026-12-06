@@ -1811,20 +1811,16 @@ do (function()
 
 	local function tryUseHealPotionNow(now)
 		if (now - LV.lastPotAt) < 2.2 then return false end
-		local rem = LS.getRemotes()
-		local inv = LS.ps("InventoryState")
-		local idata = LS.shared("ItemData")
-		local itemsDef = idata and idata.Items or {}
-		if not (rem and rem.InventoryRequest and inv and type(inv.items) == "table") then return false end
-		for _, item in ipairs(inv.items) do
-			local def = itemsDef[item.id]
-			local isCons = (def and def.kind == "Consumable") or false
-			local nameStr = tostring((def and def.name) or item.id or ""):lower()
-			if (isCons or nameStr:find("potion", 1, true)) and (nameStr:find("heal", 1, true) or nameStr:find("potion", 1, true) or nameStr:find("hp", 1, true)) then
+		if type(ClientCtx.useBestHealConsumable) == "function" then
+			local ch = getChar()
+			local hum = getHum(ch)
+			local hpPct = (hum and hum.MaxHealth > 0) and ((hum.Health / hum.MaxHealth) * 100) or 50
+			local used = ClientCtx.useBestHealConsumable(hpPct)
+			if used then
 				LV.lastPotAt = now
-				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", item.uid)
 				return true
 			end
+			return false
 		end
 		return false
 	end

@@ -93,7 +93,7 @@ do (function()
 		return ""
 	end
 
-	local function sendFishWebhook(kind, title, desc, colorDec, fields)
+	local function sendFishWebhook(kind, title, desc, colorDec, fields, content)
 		if not S.fish.webhookEnabled then return false end
 		local url = getFishWebhookUrl()
 		if url == "" or type(ClientCtx.sendWebhook) ~= "function" then return false end
@@ -105,11 +105,14 @@ do (function()
 			end
 		end
 		FS.lastWebhookAt = os.clock()
+		local isCardinal = (kind == "cardinal")
 		return ClientCtx.sendWebhook(title, desc, colorDec, {
-			url      = url,
-			force    = true,
-			username = "Fluffy · Auto Fish",
-			fields   = fields,
+			url             = url,
+			force           = true,
+			username        = "Fluffy · Auto Fish",
+			fields          = fields,
+			content         = (type(content) == "string" and content ~= "") and content or (isCardinal and "@everyone" or nil),
+			allowedMentions = isCardinal and { parse = { "everyone" } } or nil,
 		})
 	end
 
@@ -368,7 +371,7 @@ do (function()
 								{ name = "Drop", value = ("Cardinal Heart x%d"):format(cnt), inline = true },
 								{ name = "Fishing Prof", value = tostring(prof), inline = true },
 								{ name = "Total Catches", value = tostring(FS.catches), inline = true },
-							})
+							}, "@everyone ❤️ **CARDINAL HEART (`LifeCrystal`) DROPPED!**")
 						end
 					end
 				end

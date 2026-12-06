@@ -125,8 +125,79 @@ do (function()
 		end)
 	end)
 
+	-- Smart Auto Heal helper (shared by Character Assist & Auto Leveling):
+	-- * Out of combat (FamiliarClient check): prioritizes cooked fish/food (0 toxicity, higher HP regen; spares GrilledCarp luck buff!)
+	-- * In combat (or if no food): uses Healing Potions (and Healing Crystals only on critical <25% HP; NEVER consumes LifeCrystal!)
+	local function isPlayerInCombat()
+		local srvNow = Workspace:GetServerTimeNow()
+		local enemyUntil = tonumber(LocalPlayer:GetAttribute("EnemyCombatUntil")) or 0
+		local playerUntil = tonumber(LocalPlayer:GetAttribute("PlayerCombatUntil")) or 0
+		return srvNow < enemyUntil or srvNow < playerUntil or LocalPlayer:GetAttribute("AntiCrystalSince") ~= nil
+	end
+	ClientCtx.isPlayerInCombat = isPlayerInCombat
+
+	function ClientCtx.useBestHealConsumable(hpPct)
+		local inv = LS.ps("InventoryState")
+		local idata = LS.shared("ItemData")
+		local itemsDef = idata and idata.Items or {}
+		local rem = LS.getRemotes()
+		if not (inv and type(inv.items) == "table" and rem and rem.InventoryRequest) then
+			return false, nil
+		end
+
+		local inCombat = isPlayerInCombat()
+		local bestFood, bestFoodRegen = nil, -1
+		local bestPot, bestPotRegen = nil, -1
+		local bestCrystal, bestCrystalHeal = nil, -1
+
+		for _, item in ipairs(inv.items) do
+			if type(item) == "table" and item.uid and item.id ~= "LifeCrystal" then
+				local def = itemsDef[item.id]
+				if type(def) == "table" and def.life ~= true and def.revive ~= true then
+					local regen = tonumber(def.regen) or 0
+					local cHeal = tonumber(def.crystalHeal) or 0
+					if def.food == true and regen > 0 then
+						-- Spare GrilledCarp (+8 FishingLuck buff) for fishing unless no other heal exists
+						if item.id ~= "GrilledCarp" and regen > bestFoodRegen then
+							bestFood, bestFoodRegen = item, regen
+						end
+					elseif def.crystal ~= nil and cHeal > 0 then
+						if cHeal > bestCrystalHeal then
+							bestCrystal, bestCrystalHeal = item, cHeal
+						end
+					elseif (def.kind == "Consumable" or def.liquid ~= nil) and regen > 0 then
+						if regen > bestPotRegen then
+							bestPot, bestPotRegen = item, regen
+						end
+					elseif def.kind == "Consumable" then
+						local nameStr = tostring(def.name or item.id or ""):lower()
+						if (nameStr:find("heal", 1, true) or nameStr:find("potion", 1, true)) and not nameStr:find("mana", 1, true) and not nameStr:find("stamina", 1, true) then
+							if bestPot == nil then
+								bestPot, bestPotRegen = item, 1
+							end
+						end
+					end
+				end
+			end
+		end
+
+		local pick = nil
+		if not inCombat and bestFood then
+			pick = bestFood
+		elseif bestPot then
+			pick = bestPot
+		elseif (tonumber(hpPct) or 100) <= 25 and bestCrystal then
+			pick = bestCrystal
+		end
+		if pick then
+			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", pick.uid)
+			return true, pick.id
+		end
+		return false, nil
+	end
+
 	-- ========================================================================
-	-- 3. SAFE AUTO SPRINT, AUTO POTION & CHARACTER ENHANCEMENTS (NO WALKSPEED WRITE!)
+	-- 3. SAFE AUTO SPRINT, AUTO POTION/FOOD & CHARACTER ENHANCEMENTS (NO WALKSPEED WRITE!)
 	-- ========================================================================
 	local lastSprintSent = nil
 	local lastPotionAt = 0
@@ -148,24 +219,13 @@ do (function()
 			end
 		end
 
-		-- Auto Potion based on Humanoid Health % (uses ItemData.Items for exact Consumable check)
+		-- Auto Heal (Cooked Fish/Food out-of-combat -> Healing Potions in-combat -> Crystal at <25% HP)
 		if S.player.autoPotion and hum and hum.MaxHealth > 0 and (os.clock() - lastPotionAt) > 2.5 then
 			local pct = (hum.Health / hum.MaxHealth) * 100
 			if pct <= (tonumber(S.player.potionHpPct) or 45) then
-				local inv = LS.ps("InventoryState")
-				local idata = LS.shared("ItemData")
-				local itemsDef = idata and idata.Items or {}
-				if inv and type(inv.items) == "table" and rem and rem.InventoryRequest then
-					for _, item in ipairs(inv.items) do
-						local def = itemsDef[item.id]
-						local isConsumable = (def and def.kind == "Consumable") or false
-						local nameStr = tostring((def and def.name) or item.id or ""):lower()
-						if (isConsumable or nameStr:find("potion", 1, true)) and (nameStr:find("heal", 1, true) or nameStr:find("potion", 1, true) or nameStr:find("hp", 1, true)) then
-							lastPotionAt = os.clock()
-							pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", item.uid)
-							break
-						end
-					end
+				local used = ClientCtx.useBestHealConsumable(pct)
+				if used then
+					lastPotionAt = os.clock()
 				end
 			end
 		end
