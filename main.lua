@@ -386,10 +386,10 @@ local S = {
 		undergroundDepth  = 6.5,
 		autoCookFish      = true,              -- Auto-cook fish at nearest Campfire until Cooking 40, then cook BlueCarp -> GrilledCarp
 		autoEatLuckFood   = true,              -- Auto-eat GrilledCarp (+8 FishingLuck / 15m) if in bag
-		autoFreshBait     = true,              -- Auto unlock JoesSupper (3 Lake Perch) & turn in repeatable FreshBait (5 Minnows = +50 XP + 16 Col) at FishermanJoe
+		autoFreshBait     = false,             -- Optional: auto unlock JoesSupper (3 Lake Perch) & turn in repeatable FreshBait (5 Minnows = +50 XP + 16 Col) at FishermanJoe
 		webhookEnabled    = true,
 		webhookUrl        = "",                -- Dedicated Fish Discord webhook (falls back to Safety Webhook URL)
-		webhookMode       = "Rare & Records",  -- "Rare & Records" | "Cardinal Only" | "All Catches"
+		webhookMode       = "All Catches",     -- "All Catches" | "Rare & Records" | "Cardinal Only"
 	},
 
 	travel = {
@@ -418,8 +418,8 @@ local S = {
 		antiDetect        = true,              -- Strict anti-tamper & ServerMove protection
 		playerProximity   = false,
 		proximityRange    = 65,
-		staffGuard        = true,              -- Uses ReplicatedStorage.Shared.Admins
-		staffAction       = "Pause",           -- "Pause" | "Notify" | "Hop"
+		staffGuard        = true,              -- Uses ReplicatedStorage.Shared.Admins, GameMaster, CmdrModerator & Invisible flags
+		staffAction       = "Hop",             -- "Hop" | "Pause" | "Notify"
 		webhookEnabled    = false,
 		webhookUrl        = "",
 		serverMoveBackoff = true,              -- Auto throttle glide speed if ServerMove fires
@@ -7895,7 +7895,8 @@ do (function()
 	local fishBuyCooldownUntil = 0
 	local cachedReelState = nil
 	local lastReelScanAt = 0
-	local lastCaughtMeta = nil -- { itemId, kg, perfect, record, at }
+	local lastCaughtMeta = nil -- { itemId, name, kg, perfect, record, count, at }
+	local countFishInv
 
 	local function getFishingReelState()
 		if cachedReelState then return cachedReelState end
@@ -7924,11 +7925,42 @@ do (function()
 		return ""
 	end
 
-	local function sendFishWebhook(kind, title, desc, colorDec, fields, content)
+	local function formatFishInt(n)
+		local s = tostring(math.floor(tonumber(n) or 0))
+		local k
+		repeat
+			s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+		until k == 0
+		return s
+	end
+
+	local function formatFishUptime(sec)
+		local t = math.max(0, math.floor(tonumber(sec) or 0))
+		local h = math.floor(t / 3600)
+		local m = math.floor((t % 3600) / 60)
+		local s = t % 60
+		if h > 0 then return ("%dh %02dm"):format(h, m) end
+		if m > 0 then return ("%dm %02ds"):format(m, s) end
+		return ("%ds"):format(s)
+	end
+
+	local function getFishModeBadge()
+		local parts = {}
+		parts[#parts + 1] = FS.undergroundActive and "Underground" or "Surface"
+		local ps = ClientCtx.PerfState
+		if ps and ps.threeDOff then
+			parts[#parts + 1] = (ps.fpsCap and ps.fpsCap > 0) and (tostring(ps.fpsCap) .. "fps · 3D OFF") or "3D OFF"
+		elseif ps and ps.fpsCap and ps.fpsCap > 0 then
+			parts[#parts + 1] = tostring(ps.fpsCap) .. "fps"
+		end
+		return table.concat(parts, " · ")
+	end
+
+	local function sendFishWebhook(kind, title, desc, colorDec, fields, extra)
 		if not S.fish.webhookEnabled then return false end
 		local url = getFishWebhookUrl()
 		if url == "" or type(ClientCtx.sendWebhook) ~= "function" then return false end
-		local mode = tostring(S.fish.webhookMode or "Rare & Records")
+		local mode = tostring(S.fish.webhookMode or "All Catches")
 		if kind ~= "cardinal" then
 			if mode == "Cardinal Only" then return false end
 			if mode == "Rare & Records" and kind ~= "rare" and kind ~= "record" then
@@ -7937,12 +7969,19 @@ do (function()
 		end
 		FS.lastWebhookAt = os.clock()
 		local isCardinal = (kind == "cardinal")
+		local ex = type(extra) == "table" and extra or nil
+		local contentStr = type(extra) == "string" and extra or (ex and ex.content)
+		local pName = S.ui.hideName and "Hidden" or tostring(LocalPlayer.Name)
+		local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+		local corr = (ClientCtx.MovementStatus and ClientCtx.MovementStatus.serverCorrections) or 0
 		return ClientCtx.sendWebhook(title, desc, colorDec, {
 			url             = url,
 			force           = true,
-			username        = "Fluffy · Auto Fish",
+			username        = isCardinal and "Fluffy · CARDINAL ALERT" or "Fluffy · Auto Fish",
+			authorName      = (ex and ex.authorName) or (("Fluffy Auto Fish · %s (Lv.%d)"):format(pName, lv)),
+			footerText      = (ex and ex.footerText) or (("Fluffy Link Start · Anti-Detect %d Corr · Place %s"):format(corr, tostring(game.PlaceId))),
 			fields          = fields,
-			content         = (type(content) == "string" and content ~= "") and content or (isCardinal and "@everyone" or nil),
+			content         = (type(contentStr) == "string" and contentStr ~= "") and contentStr or (isCardinal and "@everyone" or nil),
 			allowedMentions = isCardinal and { parse = { "everyone" } } or nil,
 		})
 	end
@@ -7951,6 +7990,12 @@ do (function()
 		local idata = LS.shared("ItemData")
 		local def = (type(idata) == "table" and type(idata.Items) == "table") and idata.Items[itemId] or nil
 		return (type(def) == "table" and type(def.name) == "string" and def.name ~= "") and def.name or tostring(itemId or "Fish")
+	end
+
+	local function resolveItemSellPrice(itemId)
+		local idata = LS.shared("ItemData")
+		local def = (type(idata) == "table" and type(idata.Items) == "table") and idata.Items[itemId] or nil
+		return (type(def) == "table" and tonumber(def.sell)) or 0
 	end
 
 	local function releaseUndergroundFish(restoreSurface)
@@ -7992,6 +8037,7 @@ do (function()
 			end
 		end
 	end
+	ClientCtx.releaseUndergroundFish = releaseUndergroundFish
 	-- BindToRenderStep (Priority.First): runs BEFORE FishingClient's RenderStepped so Perfect Catch stays true on 100% of frames!
 	_G.__FluffyFishBindSeq = (_G.__FluffyFishBindSeq or 0) + 1
 	local fishRenderBindName = "FluffyFishPerfect_" .. tostring(_G.__FluffyFishBindSeq)
@@ -8166,19 +8212,61 @@ do (function()
 					local hrs = math.max((now - FS.startTime) / 3600, 1 / 3600)
 					FS.fishPerHour = math.floor(FS.catches / hrs)
 					FS.status = ("Caught %s (%.2fkg%s)"):format(dispName, kg, isPerf and " *" or "")
-					lastCaughtMeta = { itemId = itemId, name = dispName, kg = kg, perfect = isPerf, record = isRec, at = now }
+					local meta = { itemId = itemId, name = dispName, kg = kg, perfect = isPerf, record = isRec, count = 1, at = now }
+					lastCaughtMeta = meta
 
-					local prof = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
-					local isRare = (itemId == "BlueCarp")
-					local whKind = isRec and "record" or (isRare and "rare" or "normal")
-					local title = isRec and ("🏆 NEW RECORD: " .. dispName)
-						or (isRare and ("🐟 RARE CATCH: " .. dispName) or ("🎣 Caught: " .. dispName))
-					local color = isRec and 16098851 or (isRare and 3718648 or 2278750)
-					sendFishWebhook(whKind, title, ("Caught **%s**%s!"):format(dispName, isPerf and " (**Perfect 1.5x XP**)" or ""), color, {
-						{ name = "Weight", value = kg > 0 and string.format("%.2f kg", kg) or "-", inline = true },
-						{ name = "Fishing Prof", value = tostring(prof), inline = true },
-						{ name = "Session", value = string.format("%d fish (%d/hr)", FS.catches, FS.fishPerHour), inline = true },
-					})
+					-- Delay 0.16s so LifeSkillEvent("Got") updates double-drop count (x2) & InventoryState before building embed
+					task.delay(0.16, function()
+						if not isAliveEpoch() then return end
+						local qty = math.max(1, tonumber(meta.count) or 1)
+						local isDbl = qty >= 2
+						local isRare = (itemId == "BlueCarp")
+						local isJunk = (itemId == "WaterloggedBoot")
+						local whKind = isRec and "record" or (isRare and "rare" or "normal")
+
+						local titlePrefix = isRec and "🏆 NEW RECORD"
+							or (isRare and "🐟 RARE CATCH"
+							or (isDbl and "✨ DOUBLE CATCH"
+							or (isJunk and "🥾 Junk Pull" or "🎣 Fish Caught")))
+						local title = ("%s · %s%s"):format(titlePrefix, dispName, isDbl and (" (x" .. tostring(qty) .. "!)") or "")
+						local color = isRec and 16096779
+							or (isRare and 3718648
+							or (isDbl and 10741301
+							or (isJunk and 6583435 or 2278750)))
+
+						local sellEach = resolveItemSellPrice(itemId)
+						local badges = {}
+						if isPerf then badges[#badges + 1] = "⭐ **Perfect (1.5x XP)**" end
+						if isDbl then badges[#badges + 1] = ("🔥 **x%d Double Drop**"):format(qty) end
+						if isRec then badges[#badges + 1] = "🏆 **Personal Best!**" end
+						local badgeLine = (#badges > 0) and ("\n" .. table.concat(badges, "  ·  ")) or ""
+						local wtStr = kg > 0 and string.format("**%.2f kg**", kg) or "Junk"
+						local sellStr = sellEach > 0 and ("**%s Col**"):format(formatFishInt(sellEach * qty)) or "-"
+						local desc = ("> **%s** (`x%d`) · Berat: %s · Nilai Jual: %s%s"):format(dispName, qty, wtStr, sellStr, badgeLine)
+
+						local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+						local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+						local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+						local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+						local floorN = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+						local bagItem = countFishInv(itemId)
+						local bagCarp = countFishInv("BlueCarp")
+						local bagGrilled = countFishInv("GrilledCarp")
+						local bagHearts = countFishInv("LifeCrystal")
+						local perfPct = FS.catches > 0 and math.floor(((FS.perfects or 0) / FS.catches) * 100) or 0
+						local jobShort = tostring(game.JobId or ""):sub(1, 8)
+						if jobShort == "" then jobShort = "local" end
+						local uptimeStr = formatFishUptime(os.clock() - (FS.startTime > 0 and FS.startTime or now))
+
+						sendFishWebhook(whKind, title, desc, color, {
+							{ name = "🎣 Proficiency", value = ("Fish **Lv.%d** · Cook **Lv.%d**"):format(fProf, cProf), inline = true },
+							{ name = "💰 Karakter", value = ("Lv.**%d** · **%s Col**"):format(lv, formatFishInt(col)), inline = true },
+							{ name = "📈 Sesi & Perfect", value = ("**%d** fish (**%d**/hr) · Perf **%d%%**"):format(FS.catches, FS.fishPerHour, perfPct), inline = true },
+							{ name = "🎒 Stok Tas", value = ("%s: **%d** · Carp: **%d** · Grilled: **%d** · ❤️: **%d**"):format(dispName, bagItem, bagCarp, bagGrilled, bagHearts), inline = false },
+							{ name = "⏱️ Uptime & Mode", value = ("%s · %s"):format(uptimeStr, getFishModeBadge()), inline = true },
+							{ name = "🌐 Server", value = ("Floor **%d** · `%s`"):format(floorN, jobShort), inline = true },
+						})
+					end)
 				elseif evName == "Stop" then
 					fishPhase = "idle"
 					fishPhaseAt = os.clock()
@@ -8191,18 +8279,40 @@ do (function()
 				for _, dr in ipairs(arg1.drops) do
 					if type(dr) == "table" and type(dr.id) == "string" then
 						local cnt = tonumber(dr.count) or 1
-						if recentFish and dr.id == lastCaughtMeta.itemId and cnt >= 2 then
-							FS.doubles = FS.doubles + 1
+						if recentFish and dr.id == lastCaughtMeta.itemId then
+							lastCaughtMeta.count = cnt
+							if cnt >= 2 then
+								FS.doubles = FS.doubles + 1
+							end
 						end
 						if dr.id == "LifeCrystal" then
 							FS.cardinals = FS.cardinals + 1
-							local prof = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+							local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+							local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+							local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+							local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+							local floorN = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+							local pName = S.ui.hideName and "Player" or tostring(LocalPlayer.Name)
+							local bagHearts = math.max(cnt, countFishInv("LifeCrystal"))
+							local bagCarp = countFishInv("BlueCarp")
+							local perfPct = FS.catches > 0 and math.floor(((FS.perfects or 0) / FS.catches) * 100) or 0
+							local uptimeStr = formatFishUptime(os.clock() - (FS.startTime > 0 and FS.startTime or now))
+							local jobShort = tostring(game.JobId or ""):sub(1, 8)
+							if jobShort == "" then jobShort = "local" end
 							notify("CARDINAL HEART!", "Fished up a Cardinal Heart (+1 Life Crystal)!", 8)
-							sendFishWebhook("cardinal", "❤️ CARDINAL HEART DROPPED!", ("**%s** just fished up **Cardinal Heart (`LifeCrystal`)** (+1 Extra Life)!"):format(S.ui.hideName and "Player" or LocalPlayer.Name), 15417429, {
-								{ name = "Drop", value = ("Cardinal Heart x%d"):format(cnt), inline = true },
-								{ name = "Fishing Prof", value = tostring(prof), inline = true },
-								{ name = "Total Catches", value = tostring(FS.catches), inline = true },
-							}, "@everyone ❤️ **CARDINAL HEART (`LifeCrystal`) DROPPED!**")
+							sendFishWebhook("cardinal", "❤️ CARDINAL HEART DROPPED! (0.2%)", ("> **%s** (Lv.%d) baru saja mendapatkan **Cardinal Heart (`LifeCrystal` x%d)** (+1 Extra Life)!\n> Segera cek akun atau pindahkan bila perlu."):format(pName, lv, cnt), 15418782, {
+								{ name = "👤 Account", value = ("**%s** (Lv.%d · F%d)"):format(pName, lv, floorN), inline = true },
+								{ name = "❤️ Drop & Tas", value = ("**+%d** (Total Tas: **%d**)"):format(cnt, bagHearts), inline = true },
+								{ name = "💰 Col", value = ("**%s Col**"):format(formatFishInt(col)), inline = true },
+								{ name = "🎣 Proficiency", value = ("Fish **Lv.%d** · Cook **Lv.%d**"):format(fProf, cProf), inline = true },
+								{ name = "📊 Sesi", value = ("**%d** fish (**%d**/hr) · Perf **%d%%**"):format(FS.catches, FS.fishPerHour, perfPct), inline = true },
+								{ name = "🐟 Rare & 2x", value = ("Carp: **%d** · 2x: **%d** · Hearts: **%d**"):format(bagCarp, FS.doubles or 0, FS.cardinals or 0), inline = true },
+								{ name = "⏱️ Uptime & Mode", value = ("%s · %s"):format(uptimeStr, getFishModeBadge()), inline = true },
+								{ name = "🌐 Server", value = ("`%s`"):format(jobShort), inline = true },
+							}, {
+								content = ("@everyone ❤️ **CARDINAL HEART (`LifeCrystal` x%d) DROPPED di %s!**"):format(cnt, pName),
+								authorName = "Fluffy Link Start · JACKPOT ALERT (0.2%)",
+							})
 						end
 					end
 				end
@@ -8351,7 +8461,7 @@ do (function()
 		return nil
 	end
 
-	local function countFishInv(itemId)
+	function countFishInv(itemId)
 		local inv = LS.ps("InventoryState")
 		local total = 0
 		if type(inv) == "table" and type(inv.items) == "table" then
@@ -9105,30 +9215,124 @@ do (function()
 	end)
 
 	-- ========================================================================
-	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Uses ReplicatedStorage.Shared.Admins)
+	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Admins, GameMaster, CmdrModerator, Invisible)
 	-- ========================================================================
-	local function isStaffPlayer(pl)
-		if not pl or pl == LocalPlayer then return false end
+	local function getStaffReason(pl)
+		if not pl or pl == LocalPlayer then return nil end
 		local adm = LS.shared("Admins")
-		if adm then
-			if adm.allowedAttribute and pl:GetAttribute(adm.allowedAttribute) == true then return true end
-			if type(adm.Ids) == "table" and table.find(adm.Ids, pl.UserId) then return true end
-			if type(adm.ModeratorIds) == "table" and table.find(adm.ModeratorIds, pl.UserId) then return true end
+		if type(adm) == "table" then
+			if adm.allowedAttribute and pl:GetAttribute(adm.allowedAttribute) == true then return tostring(adm.allowedAttribute) end
+			if adm.moderatorAttribute and pl:GetAttribute(adm.moderatorAttribute) == true then return tostring(adm.moderatorAttribute) end
+			if type(adm.Ids) == "table" and table.find(adm.Ids, pl.UserId) then return "Admins.Ids" end
+			if type(adm.ModeratorIds) == "table" and table.find(adm.ModeratorIds, pl.UserId) then return "Admins.ModeratorIds" end
+			if type(adm.DevItemKeepers) == "table" and table.find(adm.DevItemKeepers, pl.UserId) then return "Admins.DevItemKeepers" end
+			if type(adm.Announcers) == "table" and table.find(adm.Announcers, pl.UserId) then return "Admins.Announcers" end
+			if type(adm.permitted) == "function" then
+				local okP, resP = pcall(adm.permitted, pl)
+				if okP and resP == true then return "Admins.permitted" end
+			end
+			if type(adm.moderator) == "function" then
+				local okM, resM = pcall(adm.moderator, pl)
+				if okM and resM == true then return "Admins.moderator" end
+			end
 		end
-		if pl:GetAttribute("GameMaster") == true or pl:GetAttribute("Staff") == true then return true end
-		return false
+		if pl:GetAttribute("GameMaster") == true then return "GameMaster" end
+		if pl:GetAttribute("CmdrAllowed") == true then return "CmdrAllowed" end
+		if pl:GetAttribute("CmdrModerator") == true then return "CmdrModerator" end
+		if pl:GetAttribute("Staff") == true then return "Staff" end
+		if pl:GetAttribute("ImmortalAllowed") == true then return "ImmortalAllowed" end
+		if pl:GetAttribute("Invisible") == true or pl:GetAttribute("HideBody") == true then return "Invisible/HideBody" end
+		return nil
+	end
+	ClientCtx.getStaffReason = getStaffReason
+
+	local lastStaffAlertAt = -20
+	local lastStaffHopAt = -20
+	local function triggerStaffResponse(staffPl, reason)
+		if not S.guard.staffGuard or not staffPl then return end
+		local combat = ClientCtx.Combat
+		local act = tostring(S.guard.staffAction or "Hop")
+		if combat then
+			combat.staffGuardPaused = (act == "Pause" or act == "Hop")
+		end
+		local now = os.clock()
+		if (now - lastStaffAlertAt) > 12 then
+			lastStaffAlertAt = now
+			cancelMove()
+			if act == "Hop" or act == "Pause" then
+				if type(ClientCtx.releaseUndergroundFish) == "function" then
+					pcall(ClientCtx.releaseUndergroundFish, true)
+				end
+			end
+			local staffLabel = ("%s (@%s, id:%d) [%s]"):format(tostring(staffPl.DisplayName), tostring(staffPl.Name), tonumber(staffPl.UserId) or 0, tostring(reason or "Staff"))
+			notify("STAFF DETECTED!", staffLabel .. " -> " .. act, 6)
+			if type(ClientCtx.sendWebhook) == "function" then
+				local whUrl = (tostring(S.guard.webhookUrl or "") ~= "" and S.guard.webhookUrl) or tostring(S.fish.webhookUrl or "")
+				if whUrl ~= "" then
+					local jobShort = tostring(game.JobId or ""):sub(1, 8)
+					ClientCtx.sendWebhook("🚨 STAFF DETECTED IN SERVER!", ("> **%s** terdeteksi di server yang sama dengan **%s**!\n> Aksi otomatis: **%s**"):format(
+						staffLabel,
+						S.ui.hideName and "Hidden" or LocalPlayer.Name,
+						act == "Hop" and "Auto Hop Server" or act
+					), 16007990, {
+						url = whUrl,
+						force = true,
+						username = "Fluffy · Staff Guard",
+						authorName = "Fluffy Link Start · SAFETY ALERT",
+						content = ("@everyone 🚨 **STAFF DETECTED:** `%s` (%s) di server `%s` — **%s**!"):format(
+							tostring(staffPl.Name), tostring(reason or "Staff"), jobShort, act == "Hop" and "Auto Hopping" or act
+						),
+						allowedMentions = { parse = { "everyone" } },
+						fields = {
+							{ name = "🚨 Staff", value = ("**%s** (`%s`)"):format(tostring(staffPl.Name), tostring(reason or "Staff")), inline = true },
+							{ name = "👤 Account", value = S.ui.hideName and "Hidden" or LocalPlayer.Name, inline = true },
+							{ name = "⚡ Action", value = act == "Hop" and "**Auto Hop Server**" or ("**" .. act .. "**"), inline = true },
+						},
+					})
+				end
+			end
+		end
+		if act == "Hop" and (now - lastStaffHopAt) > 10 and type(ClientCtx.hopServer) == "function" then
+			lastStaffHopAt = now
+			ClientCtx.hopServer()
+		end
 	end
 
-	local lastStaffAlertAt = -10
+	-- Instant 0ms trigger when a Staff player joins or flips admin attributes
+	local function watchPlayerForStaff(pl)
+		if not pl or pl == LocalPlayer then return end
+		local r = getStaffReason(pl)
+		if r then triggerStaffResponse(pl, r) end
+		for _, attr in ipairs({ "GameMaster", "CmdrAllowed", "CmdrModerator", "Staff", "Invisible", "HideBody", "ImmortalAllowed" }) do
+			regConn(pl:GetAttributeChangedSignal(attr):Connect(function()
+				if not isAliveEpoch() then return end
+				local rr = getStaffReason(pl)
+				if rr then triggerStaffResponse(pl, rr) end
+			end))
+		end
+	end
+	ClientCtx.regTask(task.spawn(function()
+		task.wait(0.6)
+		if not isAliveEpoch() then return end
+		for _, pl in ipairs(Players:GetPlayers()) do
+			watchPlayerForStaff(pl)
+		end
+	end))
+	regConn(Players.PlayerAdded:Connect(function(pl)
+		if not isAliveEpoch() then return end
+		watchPlayerForStaff(pl)
+	end))
+
 	spawnLoop("SafetyGuards", function()
 		local combat = ClientCtx.Combat
 		local hrp = getHRP()
-		local staffFound, nearPlayer = nil, nil
+		local staffPl, staffReason, nearPlayer = nil, nil, nil
 
 		for _, pl in ipairs(Players:GetPlayers()) do
 			if pl ~= LocalPlayer then
-				if S.guard.staffGuard and isStaffPlayer(pl) then
-					staffFound = pl.Name
+				if S.guard.staffGuard and not staffPl then
+					local r = getStaffReason(pl)
+					if r then staffPl, staffReason = pl, r end
 				end
 				if S.guard.playerProximity and hrp and pl.Character then
 					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
@@ -9140,23 +9344,16 @@ do (function()
 		end
 
 		if combat then
-			combat.staffGuardPaused = (staffFound ~= nil and S.guard.staffAction == "Pause")
+			local act = tostring(S.guard.staffAction or "Hop")
+			combat.staffGuardPaused = (staffPl ~= nil and (act == "Pause" or act == "Hop"))
 			combat.playerGuardPaused = (nearPlayer ~= nil)
 		end
 
-		if staffFound and (os.clock() - lastStaffAlertAt) > 15 then
-			lastStaffAlertAt = os.clock()
-			cancelMove()
-			notify("Staff Guard", "Staff detected: " .. tostring(staffFound), 5)
-			if type(ClientCtx.sendWebhook) == "function" then
-				ClientCtx.sendWebhook("Staff Detected", "Player: " .. tostring(staffFound), 16007990)
-			end
-			if S.guard.staffAction == "Hop" and type(ClientCtx.hopServer) == "function" then
-				ClientCtx.hopServer()
-			end
+		if staffPl then
+			triggerStaffResponse(staffPl, staffReason)
 		end
 
-		task.wait(0.8)
+		task.wait(0.45)
 	end)
 
 	-- Snapshot original Lighting & Camera properties for clean restore on toggle-off / Unload
@@ -9824,13 +10021,24 @@ do
 		if url == "" or not url:find("^https://discord") then return false end
 		if type(httpRequest) ~= "function" then return false end
 
+		local footerTxt = (opt and type(opt.footerText) == "string" and opt.footerText ~= "")
+			and opt.footerText
+			or ("Player: %s | Place: %s"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, tostring(game.PlaceId))
 		local embed = {
 			title       = tostring(title or "Event"),
 			description = tostring(desc or ""),
 			color       = tonumber(colorDec) or 10742325,
-			footer      = { text = ("Player: %s | Place: %s"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, tostring(game.PlaceId)) },
+			footer      = { text = footerTxt },
 			timestamp   = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 		}
+		if opt and type(opt.author) == "table" then
+			embed.author = opt.author
+		elseif opt and type(opt.authorName) == "string" and opt.authorName ~= "" then
+			embed.author = { name = opt.authorName }
+		end
+		if opt and type(opt.thumbnailUrl) == "string" and opt.thumbnailUrl ~= "" then
+			embed.thumbnail = { url = opt.thumbnailUrl }
+		end
 		if opt and type(opt.fields) == "table" and #opt.fields > 0 then
 			embed.fields = opt.fields
 		end
@@ -9848,12 +10056,30 @@ do
 		local payload = HttpService:JSONEncode(bodyTbl)
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
-			pcall(httpRequest, {
+			local ok, res = pcall(httpRequest, {
 				Url     = url,
 				Method  = "POST",
 				Headers = { ["Content-Type"] = "application/json" },
 				Body    = payload,
 			})
+			-- Auto-retry once on Discord 429 rate-limit (multi-account safety)
+			if ok and type(res) == "table" and (res.StatusCode == 429 or res.status_code == 429) then
+				local waitSec = 1.5
+				if type(res.Body) == "string" then
+					local okJ, d = pcall(HttpService.JSONDecode, HttpService, res.Body)
+					if okJ and type(d) == "table" and tonumber(d.retry_after) then
+						waitSec = math.clamp(tonumber(d.retry_after) + 0.15, 0.5, 5.0)
+					end
+				end
+				task.wait(waitSec)
+				if not isAliveEpoch() then return end
+				pcall(httpRequest, {
+					Url     = url,
+					Method  = "POST",
+					Headers = { ["Content-Type"] = "application/json" },
+					Body    = payload,
+				})
+			end
 		end)
 		regTask(th)
 		return true
@@ -9879,10 +10105,43 @@ do
 		end)
 	end
 
+	local hopInFlightUntil = 0
+	local hopCandidates = {}
+	local hopTried = {}
+	local hopFailHooked = false
+
+	local function tryNextHopTarget()
+		while #hopCandidates > 0 do
+			local pick = table.remove(hopCandidates, 1)
+			if pick and pick ~= game.JobId and not hopTried[pick] then
+				hopTried[pick] = true
+				local okT = pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, pick, LocalPlayer)
+				if okT then return true end
+			end
+		end
+		pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
+		return false
+	end
+
 	function ClientCtx.hopServer()
-		notify("Server Hop", "Searching for an open public server...", 3.5)
+		local now = os.clock()
+		if now < hopInFlightUntil then return end
+		hopInFlightUntil = now + 8
+		if not hopFailHooked then
+			hopFailHooked = true
+			ClientCtx.regConn(TeleportService.TeleportInitFailed:Connect(function(pl)
+				if not isAliveEpoch() or pl ~= LocalPlayer then return end
+				hopInFlightUntil = os.clock() + 4
+				task.delay(1.0, function()
+					if isAliveEpoch() then tryNextHopTarget() end
+				end)
+			end))
+		end
+
+		notify("Server Hop", "Searching for a clean low-pop public server...", 3.5)
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
+			hopCandidates = {}
 			local ok, raw = pcall(function()
 				return game:HttpGet(("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(game.PlaceId))
 			end)
@@ -9890,22 +10149,29 @@ do
 			if ok and type(raw) == "string" then
 				local okJ, data = pcall(HttpService.JSONDecode, HttpService, raw)
 				if okJ and type(data) == "table" and type(data.data) == "table" then
-					local candidates = {}
+					local list = {}
 					for _, srv in ipairs(data.data) do
-						if type(srv) == "table" and srv.id and srv.id ~= game.JobId then
-							if (tonumber(srv.playing) or 0) < (tonumber(srv.maxPlayers) or 999) then
-								candidates[#candidates + 1] = srv.id
+						if type(srv) == "table" and srv.id and srv.id ~= game.JobId and not hopTried[srv.id] then
+							local playing = tonumber(srv.playing) or 0
+							local maxP = tonumber(srv.maxPlayers) or 999
+							if playing > 0 and playing < (maxP - 1) then
+								list[#list + 1] = { id = srv.id, playing = playing }
 							end
 						end
 					end
-					if #candidates > 0 then
-						local pick = candidates[math.random(1, #candidates)]
-						TeleportService:TeleportToPlaceInstance(game.PlaceId, pick, LocalPlayer)
-						return
+					table.sort(list, function(a, b) return a.playing < b.playing end)
+					-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
+					local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
+					for i = poolMax, 2, -1 do
+						local j = math.random(1, i)
+						list[i], list[j] = list[j], list[i]
+					end
+					for i = 1, #list do
+						hopCandidates[#hopCandidates + 1] = list[i].id
 					end
 				end
 			end
-			pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
+			tryNextHopTarget()
 		end)
 		regTask(th)
 	end
@@ -10681,7 +10947,7 @@ do (function()
 			depFishWh:SetupDependencies({ { tgFishWh, true } })
 			depFishWh:AddDropdown("FishWebhookMode", {
 				Text = "Alert Mode", Default = S.fish.webhookMode,
-				Values = { "Rare & Records", "Cardinal Only", "All Catches" },
+				Values = { "All Catches", "Rare & Records", "Cardinal Only" },
 				Callback = function(v) S.fish.webhookMode = v end,
 			})
 			depFishWh:AddInput("FishWebhookUrl", {
@@ -10691,10 +10957,20 @@ do (function()
 			})
 			depFishWh:AddButton({ Text = "Test Fish Webhook", Func = function()
 				local url = (tostring(S.fish.webhookUrl or "") ~= "" and S.fish.webhookUrl) or tostring(S.guard.webhookUrl or "")
-				local ok = ClientCtx.sendWebhook("🎣 Fluffy Auto Fish Test", "Fishing webhook connected! Ready for **Cardinal Heart**, **Blue Carp**, and **Record** alerts.", 3718648, {
+				local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+				local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+				local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+				local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+				local ok = ClientCtx.sendWebhook("🎣 Fluffy Auto Fish · Webhook Test", "> Koneksi webhook aktif! Semua tangkapan akan tampil lengkap dengan berat, Perfect, Double x2, stok tas, dan `@everyone` khusus **Cardinal Heart**.", 3718648, {
 					url = url, force = true, username = "Fluffy · Auto Fish",
+					authorName = ("Fluffy Auto Fish · %s (Lv.%d)"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, lv),
+					fields = {
+						{ name = "🎣 Proficiency", value = ("Fish **Lv.%d** · Cook **Lv.%d**"):format(fProf, cProf), inline = true },
+						{ name = "💰 Karakter", value = ("Lv.**%d** · **%d Col**"):format(lv, col), inline = true },
+						{ name = "🔔 Alert Mode", value = ("**%s** (`@everyone` on ❤️)"):format(tostring(S.fish.webhookMode)), inline = true },
+					},
 				})
-				notify("Fish Webhook", ok and "Sent test fishing payload." or "Paste a Discord webhook URL first.", 2.5)
+				notify("Fish Webhook", ok and "Sent detailed test payload." or "Paste a Discord webhook URL first.", 2.5)
 			end })
 			gbR:AddButton({ Text = "Glide to Nearest Water", Func = function()
 				local hrp = ClientCtx.getHRP()
@@ -10792,7 +11068,7 @@ do (function()
 			local tgStaff = gbL:AddToggle("GuardStaff", { Text = "Staff / GM Guard", Default = S.guard.staffGuard, Tooltip = "Watches ReplicatedStorage.Shared.Admins & GameMaster flags", Callback = function(v) S.guard.staffGuard = v end })
 			local depStaff = gbL:AddDependencyBox()
 			depStaff:SetupDependencies({ { tgStaff, true } })
-			depStaff:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Pause", "Notify", "Hop" }, Callback = function(v) S.guard.staffAction = v end })
+			depStaff:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Hop", "Pause", "Notify" }, Callback = function(v) S.guard.staffAction = v end })
 
 			local tgProx = gbL:AddToggle("GuardProx", { Text = "Player Proximity Pause", Default = S.guard.playerProximity, Callback = function(v) S.guard.playerProximity = v end })
 			local depProx = gbL:AddDependencyBox()
@@ -10933,8 +11209,11 @@ do (function()
 					setT("FishAutoBuyRod", true)
 					setT("FishAutoCook", true)
 					setT("FishAutoEatLuck", true)
-					setT("FishAutoFreshBait", true)
+					setT("FishAutoFreshBait", false)
 					setT("FishWebhookOn", true)
+					setO("FishWebhookMode", "All Catches")
+					setT("GuardStaff", true)
+					setO("GuardStaffAct", "Hop")
 					setT("PerfLowPower", true)
 					setT("PerfDisable3d", true)
 					setT("PerfBgOnly", true)
@@ -11020,6 +11299,7 @@ do (function()
 					blackOverlay    = "PerfBlackOverlay",
 					autoMinimize    = "PerfAutoMin",
 					hideName        = "HideName",
+					staffGuard      = "GuardStaff",
 				}
 				local oMap = {
 					waterFilter      = "FishWaterFilter",
@@ -11028,6 +11308,7 @@ do (function()
 					webhookUrl       = "FishWebhookUrl",
 					fpsFocused       = "PerfFpsFocused",
 					fpsBackground    = "PerfFpsBg",
+					staffAction      = "GuardStaffAct",
 				}
 				for k, id in pairs(tMap) do
 					if cfg[k] ~= nil and T and T[id] and type(T[id].SetValue) == "function" then

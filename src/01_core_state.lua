@@ -386,10 +386,10 @@ local S = {
 		undergroundDepth  = 6.5,
 		autoCookFish      = true,              -- Auto-cook fish at nearest Campfire until Cooking 40, then cook BlueCarp -> GrilledCarp
 		autoEatLuckFood   = true,              -- Auto-eat GrilledCarp (+8 FishingLuck / 15m) if in bag
-		autoFreshBait     = true,              -- Auto unlock JoesSupper (3 Lake Perch) & turn in repeatable FreshBait (5 Minnows = +50 XP + 16 Col) at FishermanJoe
+		autoFreshBait     = false,             -- Optional: auto unlock JoesSupper (3 Lake Perch) & turn in repeatable FreshBait (5 Minnows = +50 XP + 16 Col) at FishermanJoe
 		webhookEnabled    = true,
 		webhookUrl        = "",                -- Dedicated Fish Discord webhook (falls back to Safety Webhook URL)
-		webhookMode       = "Rare & Records",  -- "Rare & Records" | "Cardinal Only" | "All Catches"
+		webhookMode       = "All Catches",     -- "All Catches" | "Rare & Records" | "Cardinal Only"
 	},
 
 	travel = {
@@ -418,8 +418,8 @@ local S = {
 		antiDetect        = true,              -- Strict anti-tamper & ServerMove protection
 		playerProximity   = false,
 		proximityRange    = 65,
-		staffGuard        = true,              -- Uses ReplicatedStorage.Shared.Admins
-		staffAction       = "Pause",           -- "Pause" | "Notify" | "Hop"
+		staffGuard        = true,              -- Uses ReplicatedStorage.Shared.Admins, GameMaster, CmdrModerator & Invisible flags
+		staffAction       = "Hop",             -- "Hop" | "Pause" | "Notify"
 		webhookEnabled    = false,
 		webhookUrl        = "",
 		serverMoveBackoff = true,              -- Auto throttle glide speed if ServerMove fires

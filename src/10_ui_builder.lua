@@ -555,7 +555,7 @@ do (function()
 			depFishWh:SetupDependencies({ { tgFishWh, true } })
 			depFishWh:AddDropdown("FishWebhookMode", {
 				Text = "Alert Mode", Default = S.fish.webhookMode,
-				Values = { "Rare & Records", "Cardinal Only", "All Catches" },
+				Values = { "All Catches", "Rare & Records", "Cardinal Only" },
 				Callback = function(v) S.fish.webhookMode = v end,
 			})
 			depFishWh:AddInput("FishWebhookUrl", {
@@ -565,10 +565,20 @@ do (function()
 			})
 			depFishWh:AddButton({ Text = "Test Fish Webhook", Func = function()
 				local url = (tostring(S.fish.webhookUrl or "") ~= "" and S.fish.webhookUrl) or tostring(S.guard.webhookUrl or "")
-				local ok = ClientCtx.sendWebhook("🎣 Fluffy Auto Fish Test", "Fishing webhook connected! Ready for **Cardinal Heart**, **Blue Carp**, and **Record** alerts.", 3718648, {
+				local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+				local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+				local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+				local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+				local ok = ClientCtx.sendWebhook("🎣 Fluffy Auto Fish · Webhook Test", "> Koneksi webhook aktif! Semua tangkapan akan tampil lengkap dengan berat, Perfect, Double x2, stok tas, dan `@everyone` khusus **Cardinal Heart**.", 3718648, {
 					url = url, force = true, username = "Fluffy · Auto Fish",
+					authorName = ("Fluffy Auto Fish · %s (Lv.%d)"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, lv),
+					fields = {
+						{ name = "🎣 Proficiency", value = ("Fish **Lv.%d** · Cook **Lv.%d**"):format(fProf, cProf), inline = true },
+						{ name = "💰 Karakter", value = ("Lv.**%d** · **%d Col**"):format(lv, col), inline = true },
+						{ name = "🔔 Alert Mode", value = ("**%s** (`@everyone` on ❤️)"):format(tostring(S.fish.webhookMode)), inline = true },
+					},
 				})
-				notify("Fish Webhook", ok and "Sent test fishing payload." or "Paste a Discord webhook URL first.", 2.5)
+				notify("Fish Webhook", ok and "Sent detailed test payload." or "Paste a Discord webhook URL first.", 2.5)
 			end })
 			gbR:AddButton({ Text = "Glide to Nearest Water", Func = function()
 				local hrp = ClientCtx.getHRP()
@@ -666,7 +676,7 @@ do (function()
 			local tgStaff = gbL:AddToggle("GuardStaff", { Text = "Staff / GM Guard", Default = S.guard.staffGuard, Tooltip = "Watches ReplicatedStorage.Shared.Admins & GameMaster flags", Callback = function(v) S.guard.staffGuard = v end })
 			local depStaff = gbL:AddDependencyBox()
 			depStaff:SetupDependencies({ { tgStaff, true } })
-			depStaff:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Pause", "Notify", "Hop" }, Callback = function(v) S.guard.staffAction = v end })
+			depStaff:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Hop", "Pause", "Notify" }, Callback = function(v) S.guard.staffAction = v end })
 
 			local tgProx = gbL:AddToggle("GuardProx", { Text = "Player Proximity Pause", Default = S.guard.playerProximity, Callback = function(v) S.guard.playerProximity = v end })
 			local depProx = gbL:AddDependencyBox()
@@ -807,8 +817,11 @@ do (function()
 					setT("FishAutoBuyRod", true)
 					setT("FishAutoCook", true)
 					setT("FishAutoEatLuck", true)
-					setT("FishAutoFreshBait", true)
+					setT("FishAutoFreshBait", false)
 					setT("FishWebhookOn", true)
+					setO("FishWebhookMode", "All Catches")
+					setT("GuardStaff", true)
+					setO("GuardStaffAct", "Hop")
 					setT("PerfLowPower", true)
 					setT("PerfDisable3d", true)
 					setT("PerfBgOnly", true)
@@ -894,6 +907,7 @@ do (function()
 					blackOverlay    = "PerfBlackOverlay",
 					autoMinimize    = "PerfAutoMin",
 					hideName        = "HideName",
+					staffGuard      = "GuardStaff",
 				}
 				local oMap = {
 					waterFilter      = "FishWaterFilter",
@@ -902,6 +916,7 @@ do (function()
 					webhookUrl       = "FishWebhookUrl",
 					fpsFocused       = "PerfFpsFocused",
 					fpsBackground    = "PerfFpsBg",
+					staffAction      = "GuardStaffAct",
 				}
 				for k, id in pairs(tMap) do
 					if cfg[k] ~= nil and T and T[id] and type(T[id].SetValue) == "function" then

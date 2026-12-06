@@ -35,13 +35,24 @@ do
 		if url == "" or not url:find("^https://discord") then return false end
 		if type(httpRequest) ~= "function" then return false end
 
+		local footerTxt = (opt and type(opt.footerText) == "string" and opt.footerText ~= "")
+			and opt.footerText
+			or ("Player: %s | Place: %s"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, tostring(game.PlaceId))
 		local embed = {
 			title       = tostring(title or "Event"),
 			description = tostring(desc or ""),
 			color       = tonumber(colorDec) or 10742325,
-			footer      = { text = ("Player: %s | Place: %s"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, tostring(game.PlaceId)) },
+			footer      = { text = footerTxt },
 			timestamp   = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 		}
+		if opt and type(opt.author) == "table" then
+			embed.author = opt.author
+		elseif opt and type(opt.authorName) == "string" and opt.authorName ~= "" then
+			embed.author = { name = opt.authorName }
+		end
+		if opt and type(opt.thumbnailUrl) == "string" and opt.thumbnailUrl ~= "" then
+			embed.thumbnail = { url = opt.thumbnailUrl }
+		end
 		if opt and type(opt.fields) == "table" and #opt.fields > 0 then
 			embed.fields = opt.fields
 		end
@@ -59,12 +70,30 @@ do
 		local payload = HttpService:JSONEncode(bodyTbl)
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
-			pcall(httpRequest, {
+			local ok, res = pcall(httpRequest, {
 				Url     = url,
 				Method  = "POST",
 				Headers = { ["Content-Type"] = "application/json" },
 				Body    = payload,
 			})
+			-- Auto-retry once on Discord 429 rate-limit (multi-account safety)
+			if ok and type(res) == "table" and (res.StatusCode == 429 or res.status_code == 429) then
+				local waitSec = 1.5
+				if type(res.Body) == "string" then
+					local okJ, d = pcall(HttpService.JSONDecode, HttpService, res.Body)
+					if okJ and type(d) == "table" and tonumber(d.retry_after) then
+						waitSec = math.clamp(tonumber(d.retry_after) + 0.15, 0.5, 5.0)
+					end
+				end
+				task.wait(waitSec)
+				if not isAliveEpoch() then return end
+				pcall(httpRequest, {
+					Url     = url,
+					Method  = "POST",
+					Headers = { ["Content-Type"] = "application/json" },
+					Body    = payload,
+				})
+			end
 		end)
 		regTask(th)
 		return true
@@ -90,10 +119,43 @@ do
 		end)
 	end
 
+	local hopInFlightUntil = 0
+	local hopCandidates = {}
+	local hopTried = {}
+	local hopFailHooked = false
+
+	local function tryNextHopTarget()
+		while #hopCandidates > 0 do
+			local pick = table.remove(hopCandidates, 1)
+			if pick and pick ~= game.JobId and not hopTried[pick] then
+				hopTried[pick] = true
+				local okT = pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, pick, LocalPlayer)
+				if okT then return true end
+			end
+		end
+		pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
+		return false
+	end
+
 	function ClientCtx.hopServer()
-		notify("Server Hop", "Searching for an open public server...", 3.5)
+		local now = os.clock()
+		if now < hopInFlightUntil then return end
+		hopInFlightUntil = now + 8
+		if not hopFailHooked then
+			hopFailHooked = true
+			ClientCtx.regConn(TeleportService.TeleportInitFailed:Connect(function(pl)
+				if not isAliveEpoch() or pl ~= LocalPlayer then return end
+				hopInFlightUntil = os.clock() + 4
+				task.delay(1.0, function()
+					if isAliveEpoch() then tryNextHopTarget() end
+				end)
+			end))
+		end
+
+		notify("Server Hop", "Searching for a clean low-pop public server...", 3.5)
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
+			hopCandidates = {}
 			local ok, raw = pcall(function()
 				return game:HttpGet(("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(game.PlaceId))
 			end)
@@ -101,22 +163,29 @@ do
 			if ok and type(raw) == "string" then
 				local okJ, data = pcall(HttpService.JSONDecode, HttpService, raw)
 				if okJ and type(data) == "table" and type(data.data) == "table" then
-					local candidates = {}
+					local list = {}
 					for _, srv in ipairs(data.data) do
-						if type(srv) == "table" and srv.id and srv.id ~= game.JobId then
-							if (tonumber(srv.playing) or 0) < (tonumber(srv.maxPlayers) or 999) then
-								candidates[#candidates + 1] = srv.id
+						if type(srv) == "table" and srv.id and srv.id ~= game.JobId and not hopTried[srv.id] then
+							local playing = tonumber(srv.playing) or 0
+							local maxP = tonumber(srv.maxPlayers) or 999
+							if playing > 0 and playing < (maxP - 1) then
+								list[#list + 1] = { id = srv.id, playing = playing }
 							end
 						end
 					end
-					if #candidates > 0 then
-						local pick = candidates[math.random(1, #candidates)]
-						TeleportService:TeleportToPlaceInstance(game.PlaceId, pick, LocalPlayer)
-						return
+					table.sort(list, function(a, b) return a.playing < b.playing end)
+					-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
+					local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
+					for i = poolMax, 2, -1 do
+						local j = math.random(1, i)
+						list[i], list[j] = list[j], list[i]
+					end
+					for i = 1, #list do
+						hopCandidates[#hopCandidates + 1] = list[i].id
 					end
 				end
 			end
-			pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
+			tryNextHopTarget()
 		end)
 		regTask(th)
 	end

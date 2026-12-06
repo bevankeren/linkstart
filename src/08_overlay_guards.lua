@@ -49,30 +49,124 @@ do (function()
 	end)
 
 	-- ========================================================================
-	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Uses ReplicatedStorage.Shared.Admins)
+	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Admins, GameMaster, CmdrModerator, Invisible)
 	-- ========================================================================
-	local function isStaffPlayer(pl)
-		if not pl or pl == LocalPlayer then return false end
+	local function getStaffReason(pl)
+		if not pl or pl == LocalPlayer then return nil end
 		local adm = LS.shared("Admins")
-		if adm then
-			if adm.allowedAttribute and pl:GetAttribute(adm.allowedAttribute) == true then return true end
-			if type(adm.Ids) == "table" and table.find(adm.Ids, pl.UserId) then return true end
-			if type(adm.ModeratorIds) == "table" and table.find(adm.ModeratorIds, pl.UserId) then return true end
+		if type(adm) == "table" then
+			if adm.allowedAttribute and pl:GetAttribute(adm.allowedAttribute) == true then return tostring(adm.allowedAttribute) end
+			if adm.moderatorAttribute and pl:GetAttribute(adm.moderatorAttribute) == true then return tostring(adm.moderatorAttribute) end
+			if type(adm.Ids) == "table" and table.find(adm.Ids, pl.UserId) then return "Admins.Ids" end
+			if type(adm.ModeratorIds) == "table" and table.find(adm.ModeratorIds, pl.UserId) then return "Admins.ModeratorIds" end
+			if type(adm.DevItemKeepers) == "table" and table.find(adm.DevItemKeepers, pl.UserId) then return "Admins.DevItemKeepers" end
+			if type(adm.Announcers) == "table" and table.find(adm.Announcers, pl.UserId) then return "Admins.Announcers" end
+			if type(adm.permitted) == "function" then
+				local okP, resP = pcall(adm.permitted, pl)
+				if okP and resP == true then return "Admins.permitted" end
+			end
+			if type(adm.moderator) == "function" then
+				local okM, resM = pcall(adm.moderator, pl)
+				if okM and resM == true then return "Admins.moderator" end
+			end
 		end
-		if pl:GetAttribute("GameMaster") == true or pl:GetAttribute("Staff") == true then return true end
-		return false
+		if pl:GetAttribute("GameMaster") == true then return "GameMaster" end
+		if pl:GetAttribute("CmdrAllowed") == true then return "CmdrAllowed" end
+		if pl:GetAttribute("CmdrModerator") == true then return "CmdrModerator" end
+		if pl:GetAttribute("Staff") == true then return "Staff" end
+		if pl:GetAttribute("ImmortalAllowed") == true then return "ImmortalAllowed" end
+		if pl:GetAttribute("Invisible") == true or pl:GetAttribute("HideBody") == true then return "Invisible/HideBody" end
+		return nil
+	end
+	ClientCtx.getStaffReason = getStaffReason
+
+	local lastStaffAlertAt = -20
+	local lastStaffHopAt = -20
+	local function triggerStaffResponse(staffPl, reason)
+		if not S.guard.staffGuard or not staffPl then return end
+		local combat = ClientCtx.Combat
+		local act = tostring(S.guard.staffAction or "Hop")
+		if combat then
+			combat.staffGuardPaused = (act == "Pause" or act == "Hop")
+		end
+		local now = os.clock()
+		if (now - lastStaffAlertAt) > 12 then
+			lastStaffAlertAt = now
+			cancelMove()
+			if act == "Hop" or act == "Pause" then
+				if type(ClientCtx.releaseUndergroundFish) == "function" then
+					pcall(ClientCtx.releaseUndergroundFish, true)
+				end
+			end
+			local staffLabel = ("%s (@%s, id:%d) [%s]"):format(tostring(staffPl.DisplayName), tostring(staffPl.Name), tonumber(staffPl.UserId) or 0, tostring(reason or "Staff"))
+			notify("STAFF DETECTED!", staffLabel .. " -> " .. act, 6)
+			if type(ClientCtx.sendWebhook) == "function" then
+				local whUrl = (tostring(S.guard.webhookUrl or "") ~= "" and S.guard.webhookUrl) or tostring(S.fish.webhookUrl or "")
+				if whUrl ~= "" then
+					local jobShort = tostring(game.JobId or ""):sub(1, 8)
+					ClientCtx.sendWebhook("🚨 STAFF DETECTED IN SERVER!", ("> **%s** terdeteksi di server yang sama dengan **%s**!\n> Aksi otomatis: **%s**"):format(
+						staffLabel,
+						S.ui.hideName and "Hidden" or LocalPlayer.Name,
+						act == "Hop" and "Auto Hop Server" or act
+					), 16007990, {
+						url = whUrl,
+						force = true,
+						username = "Fluffy · Staff Guard",
+						authorName = "Fluffy Link Start · SAFETY ALERT",
+						content = ("@everyone 🚨 **STAFF DETECTED:** `%s` (%s) di server `%s` — **%s**!"):format(
+							tostring(staffPl.Name), tostring(reason or "Staff"), jobShort, act == "Hop" and "Auto Hopping" or act
+						),
+						allowedMentions = { parse = { "everyone" } },
+						fields = {
+							{ name = "🚨 Staff", value = ("**%s** (`%s`)"):format(tostring(staffPl.Name), tostring(reason or "Staff")), inline = true },
+							{ name = "👤 Account", value = S.ui.hideName and "Hidden" or LocalPlayer.Name, inline = true },
+							{ name = "⚡ Action", value = act == "Hop" and "**Auto Hop Server**" or ("**" .. act .. "**"), inline = true },
+						},
+					})
+				end
+			end
+		end
+		if act == "Hop" and (now - lastStaffHopAt) > 10 and type(ClientCtx.hopServer) == "function" then
+			lastStaffHopAt = now
+			ClientCtx.hopServer()
+		end
 	end
 
-	local lastStaffAlertAt = -10
+	-- Instant 0ms trigger when a Staff player joins or flips admin attributes
+	local function watchPlayerForStaff(pl)
+		if not pl or pl == LocalPlayer then return end
+		local r = getStaffReason(pl)
+		if r then triggerStaffResponse(pl, r) end
+		for _, attr in ipairs({ "GameMaster", "CmdrAllowed", "CmdrModerator", "Staff", "Invisible", "HideBody", "ImmortalAllowed" }) do
+			regConn(pl:GetAttributeChangedSignal(attr):Connect(function()
+				if not isAliveEpoch() then return end
+				local rr = getStaffReason(pl)
+				if rr then triggerStaffResponse(pl, rr) end
+			end))
+		end
+	end
+	ClientCtx.regTask(task.spawn(function()
+		task.wait(0.6)
+		if not isAliveEpoch() then return end
+		for _, pl in ipairs(Players:GetPlayers()) do
+			watchPlayerForStaff(pl)
+		end
+	end))
+	regConn(Players.PlayerAdded:Connect(function(pl)
+		if not isAliveEpoch() then return end
+		watchPlayerForStaff(pl)
+	end))
+
 	spawnLoop("SafetyGuards", function()
 		local combat = ClientCtx.Combat
 		local hrp = getHRP()
-		local staffFound, nearPlayer = nil, nil
+		local staffPl, staffReason, nearPlayer = nil, nil, nil
 
 		for _, pl in ipairs(Players:GetPlayers()) do
 			if pl ~= LocalPlayer then
-				if S.guard.staffGuard and isStaffPlayer(pl) then
-					staffFound = pl.Name
+				if S.guard.staffGuard and not staffPl then
+					local r = getStaffReason(pl)
+					if r then staffPl, staffReason = pl, r end
 				end
 				if S.guard.playerProximity and hrp and pl.Character then
 					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
@@ -84,23 +178,16 @@ do (function()
 		end
 
 		if combat then
-			combat.staffGuardPaused = (staffFound ~= nil and S.guard.staffAction == "Pause")
+			local act = tostring(S.guard.staffAction or "Hop")
+			combat.staffGuardPaused = (staffPl ~= nil and (act == "Pause" or act == "Hop"))
 			combat.playerGuardPaused = (nearPlayer ~= nil)
 		end
 
-		if staffFound and (os.clock() - lastStaffAlertAt) > 15 then
-			lastStaffAlertAt = os.clock()
-			cancelMove()
-			notify("Staff Guard", "Staff detected: " .. tostring(staffFound), 5)
-			if type(ClientCtx.sendWebhook) == "function" then
-				ClientCtx.sendWebhook("Staff Detected", "Player: " .. tostring(staffFound), 16007990)
-			end
-			if S.guard.staffAction == "Hop" and type(ClientCtx.hopServer) == "function" then
-				ClientCtx.hopServer()
-			end
+		if staffPl then
+			triggerStaffResponse(staffPl, staffReason)
 		end
 
-		task.wait(0.8)
+		task.wait(0.45)
 	end)
 
 	-- Snapshot original Lighting & Camera properties for clean restore on toggle-off / Unload

@@ -64,7 +64,8 @@ do (function()
 	local fishBuyCooldownUntil = 0
 	local cachedReelState = nil
 	local lastReelScanAt = 0
-	local lastCaughtMeta = nil -- { itemId, kg, perfect, record, at }
+	local lastCaughtMeta = nil -- { itemId, name, kg, perfect, record, count, at }
+	local countFishInv
 
 	local function getFishingReelState()
 		if cachedReelState then return cachedReelState end
@@ -93,11 +94,42 @@ do (function()
 		return ""
 	end
 
-	local function sendFishWebhook(kind, title, desc, colorDec, fields, content)
+	local function formatFishInt(n)
+		local s = tostring(math.floor(tonumber(n) or 0))
+		local k
+		repeat
+			s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+		until k == 0
+		return s
+	end
+
+	local function formatFishUptime(sec)
+		local t = math.max(0, math.floor(tonumber(sec) or 0))
+		local h = math.floor(t / 3600)
+		local m = math.floor((t % 3600) / 60)
+		local s = t % 60
+		if h > 0 then return ("%dh %02dm"):format(h, m) end
+		if m > 0 then return ("%dm %02ds"):format(m, s) end
+		return ("%ds"):format(s)
+	end
+
+	local function getFishModeBadge()
+		local parts = {}
+		parts[#parts + 1] = FS.undergroundActive and "Underground" or "Surface"
+		local ps = ClientCtx.PerfState
+		if ps and ps.threeDOff then
+			parts[#parts + 1] = (ps.fpsCap and ps.fpsCap > 0) and (tostring(ps.fpsCap) .. "fps · 3D OFF") or "3D OFF"
+		elseif ps and ps.fpsCap and ps.fpsCap > 0 then
+			parts[#parts + 1] = tostring(ps.fpsCap) .. "fps"
+		end
+		return table.concat(parts, " · ")
+	end
+
+	local function sendFishWebhook(kind, title, desc, colorDec, fields, extra)
 		if not S.fish.webhookEnabled then return false end
 		local url = getFishWebhookUrl()
 		if url == "" or type(ClientCtx.sendWebhook) ~= "function" then return false end
-		local mode = tostring(S.fish.webhookMode or "Rare & Records")
+		local mode = tostring(S.fish.webhookMode or "All Catches")
 		if kind ~= "cardinal" then
 			if mode == "Cardinal Only" then return false end
 			if mode == "Rare & Records" and kind ~= "rare" and kind ~= "record" then
@@ -106,12 +138,19 @@ do (function()
 		end
 		FS.lastWebhookAt = os.clock()
 		local isCardinal = (kind == "cardinal")
+		local ex = type(extra) == "table" and extra or nil
+		local contentStr = type(extra) == "string" and extra or (ex and ex.content)
+		local pName = S.ui.hideName and "Hidden" or tostring(LocalPlayer.Name)
+		local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+		local corr = (ClientCtx.MovementStatus and ClientCtx.MovementStatus.serverCorrections) or 0
 		return ClientCtx.sendWebhook(title, desc, colorDec, {
 			url             = url,
 			force           = true,
-			username        = "Fluffy · Auto Fish",
+			username        = isCardinal and "Fluffy · CARDINAL ALERT" or "Fluffy · Auto Fish",
+			authorName      = (ex and ex.authorName) or (("Fluffy Auto Fish · %s (Lv.%d)"):format(pName, lv)),
+			footerText      = (ex and ex.footerText) or (("Fluffy Link Start · Anti-Detect %d Corr · Place %s"):format(corr, tostring(game.PlaceId))),
 			fields          = fields,
-			content         = (type(content) == "string" and content ~= "") and content or (isCardinal and "@everyone" or nil),
+			content         = (type(contentStr) == "string" and contentStr ~= "") and contentStr or (isCardinal and "@everyone" or nil),
 			allowedMentions = isCardinal and { parse = { "everyone" } } or nil,
 		})
 	end
@@ -120,6 +159,12 @@ do (function()
 		local idata = LS.shared("ItemData")
 		local def = (type(idata) == "table" and type(idata.Items) == "table") and idata.Items[itemId] or nil
 		return (type(def) == "table" and type(def.name) == "string" and def.name ~= "") and def.name or tostring(itemId or "Fish")
+	end
+
+	local function resolveItemSellPrice(itemId)
+		local idata = LS.shared("ItemData")
+		local def = (type(idata) == "table" and type(idata.Items) == "table") and idata.Items[itemId] or nil
+		return (type(def) == "table" and tonumber(def.sell)) or 0
 	end
 
 	local function releaseUndergroundFish(restoreSurface)
@@ -161,6 +206,7 @@ do (function()
 			end
 		end
 	end
+	ClientCtx.releaseUndergroundFish = releaseUndergroundFish
 	-- BindToRenderStep (Priority.First): runs BEFORE FishingClient's RenderStepped so Perfect Catch stays true on 100% of frames!
 	_G.__FluffyFishBindSeq = (_G.__FluffyFishBindSeq or 0) + 1
 	local fishRenderBindName = "FluffyFishPerfect_" .. tostring(_G.__FluffyFishBindSeq)
@@ -335,19 +381,61 @@ do (function()
 					local hrs = math.max((now - FS.startTime) / 3600, 1 / 3600)
 					FS.fishPerHour = math.floor(FS.catches / hrs)
 					FS.status = ("Caught %s (%.2fkg%s)"):format(dispName, kg, isPerf and " *" or "")
-					lastCaughtMeta = { itemId = itemId, name = dispName, kg = kg, perfect = isPerf, record = isRec, at = now }
+					local meta = { itemId = itemId, name = dispName, kg = kg, perfect = isPerf, record = isRec, count = 1, at = now }
+					lastCaughtMeta = meta
 
-					local prof = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
-					local isRare = (itemId == "BlueCarp")
-					local whKind = isRec and "record" or (isRare and "rare" or "normal")
-					local title = isRec and ("🏆 NEW RECORD: " .. dispName)
-						or (isRare and ("🐟 RARE CATCH: " .. dispName) or ("🎣 Caught: " .. dispName))
-					local color = isRec and 16098851 or (isRare and 3718648 or 2278750)
-					sendFishWebhook(whKind, title, ("Caught **%s**%s!"):format(dispName, isPerf and " (**Perfect 1.5x XP**)" or ""), color, {
-						{ name = "Weight", value = kg > 0 and string.format("%.2f kg", kg) or "-", inline = true },
-						{ name = "Fishing Prof", value = tostring(prof), inline = true },
-						{ name = "Session", value = string.format("%d fish (%d/hr)", FS.catches, FS.fishPerHour), inline = true },
-					})
+					-- Delay 0.16s so LifeSkillEvent("Got") updates double-drop count (x2) & InventoryState before building embed
+					task.delay(0.16, function()
+						if not isAliveEpoch() then return end
+						local qty = math.max(1, tonumber(meta.count) or 1)
+						local isDbl = qty >= 2
+						local isRare = (itemId == "BlueCarp")
+						local isJunk = (itemId == "WaterloggedBoot")
+						local whKind = isRec and "record" or (isRare and "rare" or "normal")
+
+						local titlePrefix = isRec and "🏆 NEW RECORD"
+							or (isRare and "🐟 RARE CATCH"
+							or (isDbl and "✨ DOUBLE CATCH"
+							or (isJunk and "🥾 Junk Pull" or "🎣 Fish Caught")))
+						local title = ("%s · %s%s"):format(titlePrefix, dispName, isDbl and (" (x" .. tostring(qty) .. "!)") or "")
+						local color = isRec and 16096779
+							or (isRare and 3718648
+							or (isDbl and 10741301
+							or (isJunk and 6583435 or 2278750)))
+
+						local sellEach = resolveItemSellPrice(itemId)
+						local badges = {}
+						if isPerf then badges[#badges + 1] = "⭐ **Perfect (1.5x XP)**" end
+						if isDbl then badges[#badges + 1] = ("🔥 **x%d Double Drop**"):format(qty) end
+						if isRec then badges[#badges + 1] = "🏆 **Personal Best!**" end
+						local badgeLine = (#badges > 0) and ("\n" .. table.concat(badges, "  ·  ")) or ""
+						local wtStr = kg > 0 and string.format("**%.2f kg**", kg) or "Junk"
+						local sellStr = sellEach > 0 and ("**%s Col**"):format(formatFishInt(sellEach * qty)) or "-"
+						local desc = ("> **%s** (`x%d`) · Berat: %s · Nilai Jual: %s%s"):format(dispName, qty, wtStr, sellStr, badgeLine)
+
+						local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+						local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+						local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+						local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+						local floorN = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+						local bagItem = countFishInv(itemId)
+						local bagCarp = countFishInv("BlueCarp")
+						local bagGrilled = countFishInv("GrilledCarp")
+						local bagHearts = countFishInv("LifeCrystal")
+						local perfPct = FS.catches > 0 and math.floor(((FS.perfects or 0) / FS.catches) * 100) or 0
+						local jobShort = tostring(game.JobId or ""):sub(1, 8)
+						if jobShort == "" then jobShort = "local" end
+						local uptimeStr = formatFishUptime(os.clock() - (FS.startTime > 0 and FS.startTime or now))
+
+						sendFishWebhook(whKind, title, desc, color, {
+							{ name = "🎣 Proficiency", value = ("Fish **Lv.%d** · Cook **Lv.%d**"):format(fProf, cProf), inline = true },
+							{ name = "💰 Karakter", value = ("Lv.**%d** · **%s Col**"):format(lv, formatFishInt(col)), inline = true },
+							{ name = "📈 Sesi & Perfect", value = ("**%d** fish (**%d**/hr) · Perf **%d%%**"):format(FS.catches, FS.fishPerHour, perfPct), inline = true },
+							{ name = "🎒 Stok Tas", value = ("%s: **%d** · Carp: **%d** · Grilled: **%d** · ❤️: **%d**"):format(dispName, bagItem, bagCarp, bagGrilled, bagHearts), inline = false },
+							{ name = "⏱️ Uptime & Mode", value = ("%s · %s"):format(uptimeStr, getFishModeBadge()), inline = true },
+							{ name = "🌐 Server", value = ("Floor **%d** · `%s`"):format(floorN, jobShort), inline = true },
+						})
+					end)
 				elseif evName == "Stop" then
 					fishPhase = "idle"
 					fishPhaseAt = os.clock()
@@ -360,18 +448,40 @@ do (function()
 				for _, dr in ipairs(arg1.drops) do
 					if type(dr) == "table" and type(dr.id) == "string" then
 						local cnt = tonumber(dr.count) or 1
-						if recentFish and dr.id == lastCaughtMeta.itemId and cnt >= 2 then
-							FS.doubles = FS.doubles + 1
+						if recentFish and dr.id == lastCaughtMeta.itemId then
+							lastCaughtMeta.count = cnt
+							if cnt >= 2 then
+								FS.doubles = FS.doubles + 1
+							end
 						end
 						if dr.id == "LifeCrystal" then
 							FS.cardinals = FS.cardinals + 1
-							local prof = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+							local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+							local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+							local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+							local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+							local floorN = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+							local pName = S.ui.hideName and "Player" or tostring(LocalPlayer.Name)
+							local bagHearts = math.max(cnt, countFishInv("LifeCrystal"))
+							local bagCarp = countFishInv("BlueCarp")
+							local perfPct = FS.catches > 0 and math.floor(((FS.perfects or 0) / FS.catches) * 100) or 0
+							local uptimeStr = formatFishUptime(os.clock() - (FS.startTime > 0 and FS.startTime or now))
+							local jobShort = tostring(game.JobId or ""):sub(1, 8)
+							if jobShort == "" then jobShort = "local" end
 							notify("CARDINAL HEART!", "Fished up a Cardinal Heart (+1 Life Crystal)!", 8)
-							sendFishWebhook("cardinal", "❤️ CARDINAL HEART DROPPED!", ("**%s** just fished up **Cardinal Heart (`LifeCrystal`)** (+1 Extra Life)!"):format(S.ui.hideName and "Player" or LocalPlayer.Name), 15417429, {
-								{ name = "Drop", value = ("Cardinal Heart x%d"):format(cnt), inline = true },
-								{ name = "Fishing Prof", value = tostring(prof), inline = true },
-								{ name = "Total Catches", value = tostring(FS.catches), inline = true },
-							}, "@everyone ❤️ **CARDINAL HEART (`LifeCrystal`) DROPPED!**")
+							sendFishWebhook("cardinal", "❤️ CARDINAL HEART DROPPED! (0.2%)", ("> **%s** (Lv.%d) baru saja mendapatkan **Cardinal Heart (`LifeCrystal` x%d)** (+1 Extra Life)!\n> Segera cek akun atau pindahkan bila perlu."):format(pName, lv, cnt), 15418782, {
+								{ name = "👤 Account", value = ("**%s** (Lv.%d · F%d)"):format(pName, lv, floorN), inline = true },
+								{ name = "❤️ Drop & Tas", value = ("**+%d** (Total Tas: **%d**)"):format(cnt, bagHearts), inline = true },
+								{ name = "💰 Col", value = ("**%s Col**"):format(formatFishInt(col)), inline = true },
+								{ name = "🎣 Proficiency", value = ("Fish **Lv.%d** · Cook **Lv.%d**"):format(fProf, cProf), inline = true },
+								{ name = "📊 Sesi", value = ("**%d** fish (**%d**/hr) · Perf **%d%%**"):format(FS.catches, FS.fishPerHour, perfPct), inline = true },
+								{ name = "🐟 Rare & 2x", value = ("Carp: **%d** · 2x: **%d** · Hearts: **%d**"):format(bagCarp, FS.doubles or 0, FS.cardinals or 0), inline = true },
+								{ name = "⏱️ Uptime & Mode", value = ("%s · %s"):format(uptimeStr, getFishModeBadge()), inline = true },
+								{ name = "🌐 Server", value = ("`%s`"):format(jobShort), inline = true },
+							}, {
+								content = ("@everyone ❤️ **CARDINAL HEART (`LifeCrystal` x%d) DROPPED di %s!**"):format(cnt, pName),
+								authorName = "Fluffy Link Start · JACKPOT ALERT (0.2%)",
+							})
 						end
 					end
 				end
@@ -520,7 +630,7 @@ do (function()
 		return nil
 	end
 
-	local function countFishInv(itemId)
+	function countFishInv(itemId)
 		local inv = LS.ps("InventoryState")
 		local total = 0
 		if type(inv) == "table" and type(inv.items) == "table" then
