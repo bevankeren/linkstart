@@ -541,6 +541,11 @@ do (function()
 				Tooltip = "Automatically eats Grilled Blue Carp every 15m for +8 Fishing Luck if in inventory",
 				Callback = function(v) S.fish.autoEatLuckFood = v end,
 			})
+			gbR:AddToggle("FishAutoFreshBait", {
+				Text = "Auto Turn-In Fresh Bait (XP+Col)", Default = S.fish.autoFreshBait,
+				Tooltip = "Unlocks Supper for Joe (3 Perch) & turns in repeatable Fresh Bait (5 Minnows -> +50 XP & +16 Col) at Fisherman Joe next to Lake Campfire",
+				Callback = function(v) S.fish.autoFreshBait = v end,
+			})
 			local tgFishWh = gbR:AddToggle("FishWebhookOn", {
 				Text = "Fishing Discord Webhook", Default = S.fish.webhookEnabled,
 				Tooltip = "Sends Discord alerts for Cardinal Heart (LifeCrystal), Blue Carp, Records, or all catches",
@@ -798,6 +803,7 @@ do (function()
 					setT("FishAutoBuyRod", true)
 					setT("FishAutoCook", true)
 					setT("FishAutoEatLuck", true)
+					setT("FishAutoFreshBait", true)
 					setT("FishWebhookOn", true)
 					setT("PerfLowPower", true)
 					setT("PerfDisable3d", true)
@@ -873,6 +879,7 @@ do (function()
 					autoBuyRod      = "FishAutoBuyRod",
 					autoCook        = "FishAutoCook",
 					autoEatLuck     = "FishAutoEatLuck",
+					autoFreshBait   = "FishAutoFreshBait",
 					autoParry       = "ParryEnabled",
 					webhookEnabled  = "FishWebhookOn",
 					lowPower        = "PerfLowPower",
@@ -948,7 +955,7 @@ do (function()
 					local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
 					ui.lblFishStatus:SetText(("Fish: %s | Catches: %d (%d/hr)"):format(f.status, f.catches, f.fishPerHour or 0))
 					if ui.lblFishStats then
-						ui.lblFishStats:SetText(("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, fProf, cProf))
+						ui.lblFishStats:SetText(("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Joe:%d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, f.joeTurnIns or 0, fProf, cProf))
 					end
 				end
 				if ui.lblGuardStatus and ClientCtx.MovementStatus then

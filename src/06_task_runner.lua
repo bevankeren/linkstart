@@ -237,6 +237,7 @@ do (function()
 						return i
 					end
 				end
+				return nil
 			end
 			-- 0B) Any ready quest to turn in
 			if S.quest.autoTurnIn or S.quest.enabled or S.level.enabled then
@@ -293,18 +294,20 @@ do (function()
 					if not wantQ or r.quest == wantQ then return qCount + i end
 				end
 			end
-			for i, r in ipairs(responses) do
-				if type(r) == "table" and r.action == "CompleteQuest" then return qCount + i end
+			if not wantQ then
+				for i, r in ipairs(responses) do
+					if type(r) == "table" and r.action == "CompleteQuest" then return qCount + i end
+				end
 			end
 		end
-		-- Priority 2: StartQuest (during Auto Leveling, ONLY accept the specific desiredQuestId we came for!)
+		-- Priority 2: StartQuest (when desiredQuestId is set, ONLY accept that exact quest!)
 		if S.quest.autoAccept or S.quest.enabled or S.level.enabled then
 			for i, r in ipairs(responses) do
 				if type(r) == "table" and r.action == "StartQuest" then
 					if wantQ and r.quest == wantQ then return qCount + i end
 				end
 			end
-			if not S.level.enabled and S.quest.autoAccept then
+			if not S.level.enabled and not wantQ and S.quest.autoAccept then
 				for i, r in ipairs(responses) do
 					if type(r) == "table" and r.action == "StartQuest" then return qCount + i end
 				end

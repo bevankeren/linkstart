@@ -386,6 +386,7 @@ local S = {
 		undergroundDepth  = 6.5,
 		autoCookFish      = true,              -- Auto-cook fish at nearest Campfire until Cooking 40, then cook BlueCarp -> GrilledCarp
 		autoEatLuckFood   = true,              -- Auto-eat GrilledCarp (+8 FishingLuck / 15m) if in bag
+		autoFreshBait     = true,              -- Auto unlock JoesSupper (3 Lake Perch) & turn in repeatable FreshBait (5 Minnows = +50 XP + 16 Col) at FishermanJoe
 		webhookEnabled    = true,
 		webhookUrl        = "",                -- Dedicated Fish Discord webhook (falls back to Safety Webhook URL)
 		webhookMode       = "Rare & Records",  -- "Rare & Records" | "Cardinal Only" | "All Catches"
@@ -5445,6 +5446,7 @@ do (function()
 						return i
 					end
 				end
+				return nil
 			end
 			-- 0B) Any ready quest to turn in
 			if S.quest.autoTurnIn or S.quest.enabled or S.level.enabled then
@@ -5501,18 +5503,20 @@ do (function()
 					if not wantQ or r.quest == wantQ then return qCount + i end
 				end
 			end
-			for i, r in ipairs(responses) do
-				if type(r) == "table" and r.action == "CompleteQuest" then return qCount + i end
+			if not wantQ then
+				for i, r in ipairs(responses) do
+					if type(r) == "table" and r.action == "CompleteQuest" then return qCount + i end
+				end
 			end
 		end
-		-- Priority 2: StartQuest (during Auto Leveling, ONLY accept the specific desiredQuestId we came for!)
+		-- Priority 2: StartQuest (when desiredQuestId is set, ONLY accept that exact quest!)
 		if S.quest.autoAccept or S.quest.enabled or S.level.enabled then
 			for i, r in ipairs(responses) do
 				if type(r) == "table" and r.action == "StartQuest" then
 					if wantQ and r.quest == wantQ then return qCount + i end
 				end
 			end
-			if not S.level.enabled and S.quest.autoAccept then
+			if not S.level.enabled and not wantQ and S.quest.autoAccept then
 				for i, r in ipairs(responses) do
 					if type(r) == "table" and r.action == "StartQuest" then return qCount + i end
 				end
@@ -7863,6 +7867,7 @@ do (function()
 		doubles           = 0,
 		blueCarps         = 0,
 		cardinals         = 0,
+		joeTurnIns        = 0,
 		fishPerHour       = 0,
 		lastFishName      = "None",
 		lastKg            = 0,
@@ -7883,6 +7888,7 @@ do (function()
 	local activeGatherNode = nil
 	local fishPhase = "idle"
 	local fishPhaseAt = 0
+	local fishHookedFight = 3.5
 	local fishCastAt = 0
 	local fishRefusedUntil = 0
 	local fishStartCorr = 0
@@ -8005,7 +8011,27 @@ do (function()
 		if fishPhase == "hooked" and S.fish.autoReel then
 			local rs = getFishingReelState()
 			if rs then
-				rs.at = rs.fish
+				-- Low-FPS / 3D-OFF safe 100% Perfect lock:
+				-- 1) width=0.99 (v1=0.495 < v2=0.505) + at=0.50 keeps |fish-at| <= 0.495 on every frame.
+				-- 2) Sync progress to wall-clock (ideal + 0.06s) so 20-FPS frame hitches NEVER drift past
+				--    the server's Perfect slow ceiling (0.70 * fight * 1.25) while never landing early!
+				if S.fish.perfectLand ~= false then
+					rs.width = 0.99
+					rs.at = 0.50
+					local fight = math.max(tonumber(rs.fight) or fishHookedFight or 3, 1)
+					-- Server validates Perfect inside [0.70*fight, 0.70*fight*1.25] (LifeSkillData.Perfect.slow = 1.25).
+					-- Lock progress strictly to wall-clock target = ideal + 0.16s so neither ping jitter (too early)
+					-- nor 20-FPS background hitches (too late) can ever lose Perfect!
+					local targetDur = fight * 0.70 + 0.16
+					local elapsed = math.max(0, os.clock() - fishPhaseAt)
+					if elapsed < targetDur then
+						rs.progress = math.min(0.985, 0.30 + 0.685 * (elapsed / targetDur))
+					else
+						rs.progress = 0.999
+					end
+				else
+					rs.at = rs.fish
+				end
 				rs.speed = 0
 				rs.tension = 0
 				rs.perfect = (S.fish.perfectLand ~= false)
@@ -8098,8 +8124,20 @@ do (function()
 					fishPhaseAt = os.clock()
 					FS.phase = "hooked"
 					local fightSec = (type(arg2) == "table" and tonumber(arg2.fight)) or 3.5
+					fishHookedFight = fightSec
 					FS.status = ("Reeling (%.1fs)"):format(fightSec * 0.70)
-					if not getFishingReelState() then
+					local rsNow = getFishingReelState()
+					if rsNow then
+						if S.fish.perfectLand ~= false then
+							rsNow.width = 0.99
+							rsNow.at = 0.50
+						else
+							rsNow.at = rsNow.fish
+						end
+						rsNow.speed = 0
+						rsNow.tension = 0
+						rsNow.perfect = (S.fish.perfectLand ~= false)
+					else
 						local myAt = fishPhaseAt
 						local reelDelay = math.max(fightSec * 0.72 + 0.15, 1.55)
 						task.delay(reelDelay, function()
@@ -8330,6 +8368,8 @@ do (function()
 	local fishStreakClaimed = false
 	local savedFishShoreCF = nil
 	local fishLastCookCheckAt = 0
+	local fishLastJoeCheckAt = 0
+	local tryTurnInFreshBait
 
 	-- Fresh-account 0-Col -> 150-Col bootstrap so Auto Fish works out-of-the-box at Lv.1!
 	-- 1) Free Daily Streak (+25 Col), 2) Zero-combat LostByTheLake (+160 Col + 800 XP + 3 Heal Potions!),
@@ -8551,8 +8591,154 @@ do (function()
 			end
 		end
 
+		-- FishermanJoe sits right next to the Lake Campfire (~14 studs away): cash in JoesSupper/FreshBait before returning!
+		if S.fish.autoFreshBait and S.fish.enabled and not isGuardPaused() then
+			tryTurnInFreshBait(true)
+		end
+
 		-- Return cleanly to our saved fishing shoreline spot!
 		if savedFishShoreCF and S.fish.enabled and not isGuardPaused() then
+			FS.status = "Returning -> Water"
+			moveToCFrame(savedFishShoreCF, nil, abortFn)
+			task.wait(0.2)
+		end
+		return true
+	end
+
+	-- Auto Turn-In FishermanJoe's zero-combat quest loop (Floor 1, next to Lake Campfire 446,-2,-589):
+	-- 1) JoesSupper (3x LakePerch -> +100 XP, +24 Col, 2x HealingPotion, unlocks FreshBait)
+	-- 2) FreshBait (repeatable, 5x SilverfinMinnow -> +50 XP, +16 Col) once Cooking >= 40 (or Auto Cook OFF)
+	function tryTurnInFreshBait(alreadyAtCampfire)
+		if not S.fish.autoFreshBait then return false end
+		if (tonumber(LocalPlayer:GetAttribute("Floor")) or 1) ~= 1 then return false end
+		local now = os.clock()
+		if (not alreadyAtCampfire) and (now - fishLastJoeCheckAt) < 5.0 then return false end
+		fishLastJoeCheckAt = now
+
+		local qs = LS.ps("QuestState")
+		local qr = ClientCtx.QuestRunner
+		local talkNpc = ClientCtx.talkToNPC
+		if not (qs and type(qs.quests) == "table" and type(talkNpc) == "function") then return false end
+
+		local supper = qs.quests.JoesSupper
+		local bait = qs.quests.FreshBait
+		local cookProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+		local perchCnt = countFishInv("LakePerch")
+		local minnowCnt = countFishInv("SilverfinMinnow")
+
+		local wantSupper = type(supper) == "table" and supper.state ~= "done" and supper.state ~= "locked"
+			and (perchCnt >= 3 or supper.state == "ready")
+		local cookReady = (not S.fish.autoCookFish) or (cookProf >= 40)
+		local minnowThresh = alreadyAtCampfire and 5 or 15
+		local canBaitNow = cookReady and type(supper) == "table" and supper.state == "done"
+			and type(bait) == "table" and bait.state ~= "locked"
+			and (minnowCnt >= minnowThresh or bait.state == "ready")
+
+		if not wantSupper and not canBaitNow then
+			return false
+		end
+
+		local hrp = getHRP()
+		if not hrp then return false end
+		if not alreadyAtCampfire then
+			local curShore = (FS.undergroundActive and fishUgShoreCF) or hrp.CFrame
+			if curShore then savedFishShoreCF = curShore end
+			releaseUndergroundFish(true)
+		end
+
+		local abortFn = function() return (not S.fish.enabled) or isGuardPaused() end
+		local prevDesired = qr and qr.desiredQuestId or nil
+
+		local function talkJoeStep(questId, waitFn)
+			if qr then qr.desiredQuestId = questId end
+			local ok = talkNpc("FishermanJoe", abortFn)
+			if not ok then return false end
+			local dl = os.clock() + 2.4
+			while os.clock() < dl and isAliveEpoch() and S.fish.enabled and not isGuardPaused() do
+				if waitFn() then
+					task.wait(0.18)
+					return true
+				end
+				task.wait(0.12)
+			end
+			return waitFn()
+		end
+
+		-- Step 1: Unlock FreshBait via JoesSupper (3x LakePerch)
+		supper = qs.quests.JoesSupper
+		if type(supper) == "table" and supper.state ~= "done" and supper.state ~= "locked" and (countFishInv("LakePerch") >= 3 or supper.state == "ready") then
+			if supper.state == "available" then
+				FS.status = "Joe: Accept Supper for Joe"
+				talkJoeStep("JoesSupper", function()
+					local s = qs.quests.JoesSupper
+					return type(s) == "table" and s.state ~= "available"
+				end)
+			end
+			supper = qs.quests.JoesSupper
+			if type(supper) == "table" and supper.state == "ready" then
+				FS.status = "Joe: Turn-In Supper (+100 XP)"
+				if talkJoeStep("JoesSupper", function()
+					local s = qs.quests.JoesSupper
+					return type(s) == "table" and s.state == "done"
+				end) then
+					FS.joeTurnIns = (FS.joeTurnIns or 0) + 1
+				end
+			end
+		end
+
+		-- Step 2: Batch repeatable FreshBait turn-ins (5x SilverfinMinnow -> +50 XP + 16 Col each)
+		local turns = 0
+		local stalls = 0
+		while isAliveEpoch() and S.fish.enabled and not isGuardPaused() and turns < 12 and stalls < 2 do
+			cookProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+			if S.fish.autoCookFish and cookProf < 40 then break end
+			supper = qs.quests.JoesSupper
+			bait = qs.quests.FreshBait
+			if not (type(supper) == "table" and supper.state == "done" and type(bait) == "table" and bait.state ~= "locked") then
+				break
+			end
+			if bait.state ~= "ready" and countFishInv("SilverfinMinnow") < 5 then
+				break
+			end
+
+			local progressed = false
+			if bait.state == "available" or bait.state == "hidden" or bait.state == "done" then
+				FS.status = ("Joe: Accept Fresh Bait (%d Minnow)"):format(countFishInv("SilverfinMinnow"))
+				if talkJoeStep("FreshBait", function()
+					local b = qs.quests.FreshBait
+					return type(b) == "table" and (b.state == "ready" or b.state == "active")
+				end) then
+					progressed = true
+				end
+			end
+
+			bait = qs.quests.FreshBait
+			if type(bait) == "table" and bait.state == "ready" then
+				local prevComp = tonumber(bait.completions) or 0
+				local prevMin = countFishInv("SilverfinMinnow")
+				FS.status = ("Joe: Turn-In Fresh Bait (+50 XP, +16 Col)")
+				if talkJoeStep("FreshBait", function()
+					local b = qs.quests.FreshBait
+					local curComp = type(b) == "table" and (tonumber(b.completions) or 0) or 0
+					return curComp > prevComp or countFishInv("SilverfinMinnow") < prevMin or (type(b) == "table" and b.state ~= "ready")
+				end) then
+					turns = turns + 1
+					FS.joeTurnIns = (FS.joeTurnIns or 0) + 1
+					progressed = true
+				end
+			end
+
+			if progressed then
+				stalls = 0
+			else
+				stalls = stalls + 1
+				task.wait(0.35)
+			end
+		end
+
+		if qr then qr.desiredQuestId = prevDesired end
+
+		if (not alreadyAtCampfire) and savedFishShoreCF and S.fish.enabled and not isGuardPaused() then
 			FS.status = "Returning -> Water"
 			moveToCFrame(savedFishShoreCF, nil, abortFn)
 			task.wait(0.2)
@@ -8773,6 +8959,10 @@ do (function()
 		end
 
 		if tryAutoCookFish() then
+			return
+		end
+
+		if tryTurnInFreshBait(false) then
 			return
 		end
 
@@ -10415,6 +10605,11 @@ do (function()
 				Tooltip = "Automatically eats Grilled Blue Carp every 15m for +8 Fishing Luck if in inventory",
 				Callback = function(v) S.fish.autoEatLuckFood = v end,
 			})
+			gbR:AddToggle("FishAutoFreshBait", {
+				Text = "Auto Turn-In Fresh Bait (XP+Col)", Default = S.fish.autoFreshBait,
+				Tooltip = "Unlocks Supper for Joe (3 Perch) & turns in repeatable Fresh Bait (5 Minnows -> +50 XP & +16 Col) at Fisherman Joe next to Lake Campfire",
+				Callback = function(v) S.fish.autoFreshBait = v end,
+			})
 			local tgFishWh = gbR:AddToggle("FishWebhookOn", {
 				Text = "Fishing Discord Webhook", Default = S.fish.webhookEnabled,
 				Tooltip = "Sends Discord alerts for Cardinal Heart (LifeCrystal), Blue Carp, Records, or all catches",
@@ -10672,6 +10867,7 @@ do (function()
 					setT("FishAutoBuyRod", true)
 					setT("FishAutoCook", true)
 					setT("FishAutoEatLuck", true)
+					setT("FishAutoFreshBait", true)
 					setT("FishWebhookOn", true)
 					setT("PerfLowPower", true)
 					setT("PerfDisable3d", true)
@@ -10747,6 +10943,7 @@ do (function()
 					autoBuyRod      = "FishAutoBuyRod",
 					autoCook        = "FishAutoCook",
 					autoEatLuck     = "FishAutoEatLuck",
+					autoFreshBait   = "FishAutoFreshBait",
 					autoParry       = "ParryEnabled",
 					webhookEnabled  = "FishWebhookOn",
 					lowPower        = "PerfLowPower",
@@ -10822,7 +11019,7 @@ do (function()
 					local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
 					ui.lblFishStatus:SetText(("Fish: %s | Catches: %d (%d/hr)"):format(f.status, f.catches, f.fishPerHour or 0))
 					if ui.lblFishStats then
-						ui.lblFishStats:SetText(("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, fProf, cProf))
+						ui.lblFishStats:SetText(("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Joe:%d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, f.joeTurnIns or 0, fProf, cProf))
 					end
 				end
 				if ui.lblGuardStatus and ClientCtx.MovementStatus then
