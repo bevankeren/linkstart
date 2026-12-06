@@ -207,7 +207,7 @@ do
 				if ch and hrp then
 					local flat = Vector3.new(aimPos.X - hrp.Position.X, 0, aimPos.Z - hrp.Position.Z)
 					if flat.Magnitude > 0.2 then
-						ch:PivotTo(CFrame.lookAt(hrp.Position, hrp.Position + flat.Unit))
+						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat.Unit)
 					end
 				end
 			end

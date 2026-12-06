@@ -1,6 +1,10 @@
 -- ============================================================================
 -- FLUFFY (LINK START) — 01 CORE STATE, LOADER, THEMES, GLIDE ENGINE & DATA
 -- ============================================================================
+if not game:IsLoaded() then
+	pcall(function() game.Loaded:Wait() end)
+end
+
 if not ((game.GameId == 10773025436) or (game.PlaceId == 126607615038559)) then
 	warn(("[Fluffy LinkStart] Unexpected GameId/PlaceId (%s / %s); proceeding cautiously."):format(tostring(game.GameId), tostring(game.PlaceId)))
 end
@@ -50,6 +54,7 @@ local Lighting              = game:GetService("Lighting")
 local HttpService           = game:GetService("HttpService")
 local CollectionService     = game:GetService("CollectionService")
 local TeleportService       = game:GetService("TeleportService")
+local PathfindingService    = game:GetService("PathfindingService")
 local ProximityPromptService= game:GetService("ProximityPromptService")
 local VirtualInputManager   = game:GetService("VirtualInputManager")
 local Stats                 = game:GetService("Stats")
@@ -61,6 +66,16 @@ if not LocalPlayer then
 	LocalPlayer = Players.LocalPlayer
 end
 
+-- Auto-execute boot guard: ensure game shared modules & PlayerGui exist before UI init
+if (game.GameId == 10773025436) or (game.PlaceId == 126607615038559) then
+	if not ReplicatedStorage:FindFirstChild("Shared") then
+		pcall(function() ReplicatedStorage:WaitForChild("Shared", 10) end)
+	end
+end
+if not LocalPlayer:FindFirstChild("PlayerGui") then
+	pcall(function() LocalPlayer:WaitForChild("PlayerGui", 5) end)
+end
+
 -- Clean orphaned Fluffy / ClientUI GUIs across gethui(), CoreGui & PlayerGui
 do
 	local names = {
@@ -69,6 +84,7 @@ do
 		ClientLockOverlay = true,
 		ClientHitbox3D = true,
 		ClientParryHud = true,
+		ClientLowPowerOverlay = true,
 	}
 	local roots = {}
 	if type(gethui) == "function" then
@@ -137,7 +153,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "1.0",
+	Version        = "1.2",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	AllowInstaKill = true,
 	Epoch          = EPOCH,
@@ -260,7 +276,7 @@ local S = {
 		selectedMobs      = {},
 		selectedZone      = "F1 North Gate",
 		positionMode      = "Behind",          -- "Behind" | "Orbit" | "Front" | "Above"
-		attackDist        = 5.5,
+		attackDist        = 3.5,
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
 		hoverOffset       = 0.0,
@@ -268,6 +284,8 @@ local S = {
 		autoCombo         = true,
 		autoHeavy         = false,
 		autoSkills        = false,
+		skillMode         = "Priority",        -- "Priority" | "Sequence"
+		skillOrder        = "1,2,3,4",         -- Slot order for Priority / Sequence rotation
 		skillSlots        = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true },
 		autoUnsheathe     = true,
 		autoCollectDrops  = true,
@@ -291,7 +309,7 @@ local S = {
 		pingWeight        = 0.90,
 		predictVel        = true,
 		hitboxCheck       = true,
-		faceAttacker      = false,
+		faceAttacker      = true,
 		parryPlayers      = true,
 		parryMobs         = true,
 		parryFighters     = true,
@@ -336,6 +354,15 @@ local S = {
 		preferKillQuests  = true,
 	},
 
+	level = {
+		enabled           = false,
+		mode              = "Smart (Quests + Mobs)", -- "Smart (Quests + Mobs)" | "Mobs Only"
+		targetLevel       = 0,                       -- 0 = No limit
+		maxMobDelta       = 1,                       -- Max mob level above player level
+		includeBosses     = false,
+		statBuild         = "Smart (Auto Trait)",    -- "Smart (Auto Trait)" | "Off" | "Balanced (Prowess+Survival)" | "Prowess" | "Survival" | "Agility" | "Intelligence" | ...
+	},
+
 	gather = {
 		enabled           = false,
 		autoStrike        = true,              -- Perfect server-time strike timing
@@ -351,12 +378,24 @@ local S = {
 		autoHook          = true,
 		autoReel          = true,
 		perfectLand       = true,
+		autoBuyRod        = true,
+		autoHoldRod       = true,
+		autoMoveToWater   = true,
+		waterFilter       = "Any",             -- "Any" | "Lake / Pond" | "River / Stream"
+		underground       = false,             -- Tuck beneath solid shoreline (verified 0 ServerMove at 6.5m)
+		undergroundDepth  = 6.5,
+		autoCookFish      = true,              -- Auto-cook fish at nearest Campfire until Cooking 40, then cook BlueCarp -> GrilledCarp
+		autoEatLuckFood   = true,              -- Auto-eat GrilledCarp (+8 FishingLuck / 15m) if in bag
+		webhookEnabled    = true,
+		webhookUrl        = "",                -- Dedicated Fish Discord webhook (falls back to Safety Webhook URL)
+		webhookMode       = "Rare & Records",  -- "Rare & Records" | "Cardinal Only" | "All Catches"
 	},
 
 	travel = {
-		glideSpeed        = 48,                -- Safe default <= 52 studs/s to avoid ServerMove rubberband
-		safeStepMax       = 4.5,
+		glideSpeed        = 42,                -- Safe default <= 48 studs/s to minimize ServerMove rubberbands
+		safeStepMax       = 3.2,
 		autoSettle        = true,
+		wallAvoid         = true,              -- Horizontal raycast obstacle avoidance with sticky lateral detour
 		selectedZone      = "F1 North Gate",
 		selectedFloor     = 1,
 	},
@@ -401,6 +440,18 @@ local S = {
 		notifySide        = "Right",
 		hideName          = false,
 		glideSpeed        = 48,
+	},
+
+	perf = {
+		lowPower          = false,             -- Master Multi-Account Low-Power saver
+		disable3d         = true,              -- RunService:Set3dRenderingEnabled(false) when active (~85% less GPU)
+		disable3dBgOnly   = true,              -- Only disable 3D when window is unfocused (instant resume on click)
+		fpsCapEnabled     = true,              -- Auto-apply setfpscap() when available
+		fpsFocused        = 60,                -- FPS cap while looking at this Roblox window
+		fpsBackground     = 20,                -- Safe background FPS (>= 15 so Auto Fish BindToRenderStep & NavGlide stay smooth)
+		potatoGraphics    = false,             -- Reversible low-VRAM graphics strip (shadows, post-FX, particles, water waves)
+		blackOverlay      = false,             -- Sleek dark live AFK stats screen while 3D rendering is off
+		autoMinimizeUi    = false,             -- Auto-minimize Fluffy UI to compact pill after boot / autoload
 	},
 }
 ClientCtx.S = S
@@ -526,6 +577,16 @@ function LS.ps(name)
 	return safeRequire("P:" .. name, mod)
 end
 
+function LS.ccMod(name)
+	if LS.cache["CC:" .. name] ~= nil then
+		return LS.cache["CC:" .. name] or nil
+	end
+	local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+	local cc = ps and ps:FindFirstChild("CombatClient")
+	local mod = cc and cc:FindFirstChild(name)
+	return safeRequire("CC:" .. name, mod)
+end
+
 function LS.getRemotes()
 	if LS.remotes and LS.remotes._root and LS.remotes._root.Parent then
 		return LS.remotes
@@ -538,6 +599,193 @@ function LS.getRemotes()
 	end
 	LS.remotes = t
 	return t
+end
+
+-- Client-side legit combat visuals (PoseAnimator / SwordFX / Feedback / DodgeFX / SkillFX)
+function LS.playParryAnim(char, isStunnedParry, parryWindow)
+	if not char or not char.Parent then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+	local pa = LS.shared("PoseAnimator")
+	local fb = LS.ccMod("Feedback")
+	local pw = tonumber(parryWindow) or 0.20
+	if fb and type(fb.parryPress) == "function" then
+		pcall(fb.parryPress, hrp and hrp.Position or nil)
+	end
+	if pa then
+		if isStunnedParry and type(pa.play) == "function" then
+			pcall(pa.play, char, "Parry", 0.03, 0.03, math.max(pw - 0.06, 0.01))
+		elseif type(pa.block) == "function" then
+			pcall(pa.block, char, pw)
+		end
+	end
+end
+
+function LS.playUnblockAnim(char)
+	if not char or not char.Parent then return end
+	local pa = LS.shared("PoseAnimator")
+	if pa and type(pa.unblock) == "function" then
+		pcall(pa.unblock, char, 0.12)
+	end
+end
+
+function LS.playFeintAnim(char, recoverySec)
+	if not char or not char.Parent then return end
+	local pa = LS.shared("PoseAnimator")
+	local fb = LS.ccMod("Feedback")
+	local sfx = LS.shared("SwordFX")
+	if sfx and type(sfx.reset) == "function" then
+		pcall(sfx.reset, char)
+	end
+	if pa and type(pa.relax) == "function" then
+		pcall(pa.relax, char, tonumber(recoverySec) or 0.20)
+	end
+	if fb then
+		if type(fb.ghost) == "function" then pcall(fb.ghost, char) end
+		if type(fb.sound) == "function" then pcall(fb.sound, "Feint") end
+	end
+end
+
+function LS.playDodgeAnim(char, dir, duration)
+	if not char or not char.Parent then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+	local mods = LS.ccMod("Modules")
+	local fb = LS.ccMod("Feedback")
+	local dur = tonumber(duration) or 0.35
+	if mods and type(mods.DodgeFX) == "table" and type(mods.DodgeFX.play) == "function" then
+		pcall(mods.DodgeFX.play, char, dir, dur)
+	end
+	if fb and type(fb.sound) == "function" and hrp then
+		pcall(fb.sound, "Dodge", hrp.Position)
+	end
+end
+
+function LS.playAttackAnim(char, moveTag, comboIdx)
+	if not char or not char.Parent then return end
+	local pa = LS.shared("PoseAnimator")
+	local cc = LS.shared("CombatConfig")
+	if not pa or type(pa.playAction) ~= "function" or not cc then return end
+
+	local wType = LocalPlayer:GetAttribute("WeaponType") or "OneHandedSword"
+	local wId = LocalPlayer:GetAttribute("WeaponId")
+	local moveData = nil
+
+	if moveTag == "Heavy" or (type(moveTag) == "string" and not moveTag:match("^Combo%d+$")) then
+		if type(cc.movesFor) == "function" then
+			local hs = LS.shared("HolySword")
+			local holy = hs and type(hs.active) == "function" and select(2, pcall(hs.active, LocalPlayer)) == true
+			local shield = type(cc.shieldOf) == "function" and select(2, pcall(cc.shieldOf, LocalPlayer)) or nil
+			local okM, mvTbl = pcall(cc.movesFor, wType, wId, holy, shield)
+			if okM and type(mvTbl) == "table" then
+				moveData = mvTbl[moveTag]
+			end
+		end
+	else
+		local idx = tonumber(comboIdx) or tonumber(type(moveTag) == "string" and moveTag:match("^Combo(%d+)$")) or 1
+		if type(cc.comboFor) == "function" then
+			local haste = type(cc.hasteOf) == "function" and select(2, pcall(cc.hasteOf, LocalPlayer)) or nil
+			local shield = type(cc.shieldOf) == "function" and select(2, pcall(cc.shieldOf, LocalPlayer)) or nil
+			local okC, cTbl = pcall(cc.comboFor, wType, wId, haste, shield)
+			if okC and type(cTbl) == "table" and #cTbl > 0 then
+				moveData = cTbl[((idx - 1) % #cTbl) + 1]
+			end
+		end
+		if not moveData and type(cc.Combos) == "table" and type(cc.Combos[wType]) == "table" then
+			local cTbl = cc.Combos[wType]
+			moveData = cTbl[((idx - 1) % math.max(#cTbl, 1)) + 1]
+		end
+	end
+	if type(moveData) ~= "table" then return end
+
+	pcall(pa.playAction, char, moveData)
+
+	local wu = tonumber(moveData.windup) or 0.18
+	local mot = tonumber(moveData.motion) or 0.14
+	local trailColor = cc.BasicTrailColor or Color3.new(1, 1, 1)
+	local sfx = LS.shared("SwordFX")
+	local fb = LS.ccMod("Feedback")
+	task.delay(wu, function()
+		if not isAliveEpoch() or not char or not char.Parent then return end
+		if sfx and type(sfx.setTrail) == "function" then
+			pcall(sfx.setTrail, char, trailColor, false, mot, false)
+		end
+		local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+		if hrp and fb and type(fb.sound) == "function" then
+			local swingName = "Swing"
+			if type(cc.weaponSoundsFor) == "function" and type(fb.weaponTypeOf) == "function" then
+				local okW, wt = pcall(fb.weaponTypeOf, char)
+				local okS, ws = okW and pcall(cc.weaponSoundsFor, wt)
+				if okS and type(ws) == "table" and type(ws.swing) == "string" then
+					swingName = ws.swing
+				end
+			end
+			pcall(fb.sound, swingName, hrp.Position)
+		end
+	end)
+end
+
+function LS.playSkillWindupAnim(char, sk)
+	if not char or not char.Parent or type(sk) ~= "table" then return end
+	local pa = LS.shared("PoseAnimator")
+	local sfx = LS.shared("SwordFX")
+	local cc = LS.shared("CombatConfig")
+	local hs = LS.shared("HolySword")
+	local fb = LS.ccMod("Feedback")
+	local wu = tonumber(sk.windup) or 0.45
+	local col = (hs and type(hs.active) == "function" and select(2, pcall(hs.active, char)) == true and hs.SkillColor)
+		or sk.color
+		or (cc and cc.BasicTrailColor)
+		or Color3.new(1, 1, 1)
+
+	if pa and type(pa.windup) == "function" then
+		pcall(pa.windup, char, sk)
+	end
+	if sfx then
+		if type(sfx.setGlow) == "function" then pcall(sfx.setGlow, char, col, wu) end
+		if type(sfx.charge) == "function" then pcall(sfx.charge, char, col, wu) end
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+	if hrp and fb and type(fb.sound) == "function" then
+		pcall(fb.sound, "SkillCharge", hrp)
+	end
+end
+
+function LS.playSkillReleaseAnim(char, sk)
+	if not char or not char.Parent or type(sk) ~= "table" then return end
+	local pa = LS.shared("PoseAnimator")
+	local sfx = LS.shared("SwordFX")
+	local cc = LS.shared("CombatConfig")
+	local hs = LS.shared("HolySword")
+	local fb = LS.ccMod("Feedback")
+	local mods = LS.ccMod("Modules")
+
+	local skMotion = table.clone(sk)
+	skMotion.windup = 0
+	local mot = tonumber(sk.motion) or 0.35
+	local col = (hs and type(hs.active) == "function" and select(2, pcall(hs.active, char)) == true and hs.SkillColor)
+		or sk.color
+		or (cc and cc.BasicTrailColor)
+		or Color3.new(1, 1, 1)
+
+	if pa and type(pa.playAction) == "function" then
+		pcall(pa.playAction, char, skMotion)
+	end
+	if sfx and type(sfx.setTrail) == "function" then
+		local draws = false
+		if mods and type(mods.SkillFX) == "table" and type(mods.SkillFX.drawsTrail) == "function" and type(sk.id) == "string" then
+			local okD, d = pcall(mods.SkillFX.drawsTrail, char, sk.id)
+			if okD then draws = d == true end
+		end
+		pcall(sfx.setTrail, char, col, true, mot, draws)
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+	if hrp and fb and type(fb.sound) == "function" then
+		pcall(fb.sound, "SkillSwing", hrp.Position)
+	end
+	if mods and type(mods.SkillFX) == "table" and type(mods.SkillFX.release) == "function" then
+		pcall(mods.SkillFX.release, char, skMotion, function()
+			return isAliveEpoch() and char ~= nil and char.Parent ~= nil
+		end)
+	end
 end
 
 -- ============================================================================
@@ -560,21 +808,39 @@ local function isLocalAlive()
 	local ch = getChar()
 	local hrp = getHRP(ch)
 	local hum = getHum(ch)
-	return ch ~= nil and hrp ~= nil and hum ~= nil and hum.Health > 0 and ch:GetAttribute("Dead") ~= true
+	if not (ch ~= nil and hrp ~= nil and hum ~= nil and hum.Health > 0 and ch:GetAttribute("Dead") ~= true) then
+		return false
+	end
+	if LocalPlayer:GetAttribute("IntroPlaying") == true then return false end
+	-- Never treat the (-6000, 3, 6000) Main Menu lobby box as an active Floor world
+	if (hrp.Position - Vector3.new(-6000, 3, 6000)).Magnitude < 200 then
+		return false
+	end
+	return true
 end
 
+local _recentPingPeak, _recentPingAt = 0.06, 0
 local function getPingSec()
+	local best = 0
 	local ok, np = pcall(function() return LocalPlayer:GetNetworkPing() end)
 	if ok and type(np) == "number" and np >= 0 and np < 2 then
-		return np
+		best = math.max(best, np)
 	end
 	local ok2, statPing = pcall(function()
 		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() / 1000
 	end)
 	if ok2 and type(statPing) == "number" and statPing >= 0 and statPing < 2 then
-		return statPing
+		best = math.max(best, statPing)
 	end
-	return 0.06
+	local now = os.clock()
+	if best >= _recentPingPeak or (now - _recentPingAt) > 4.0 then
+		_recentPingPeak = best > 0 and best or 0.06
+		_recentPingAt = now
+	elseif best > 0 then
+		-- Prevent transient 12ms Data Ping dips from under-compensating parry lead mid-fight
+		best = math.max(best, _recentPingPeak * 0.85)
+	end
+	return best > 0 and best or 0.06
 end
 
 local function getMobCF(handleOrModel)
@@ -784,6 +1050,16 @@ ClientCtx.MovementStatus = {
 
 local function setNoclipOwner(owner, on)
 	_noclipOwners[owner] = on and true or nil
+	if on then
+		local ch = getChar()
+		if ch then
+			for _, p in ipairs(ch:GetDescendants()) do
+				if p:IsA("BasePart") and p.CanCollide then
+					p.CanCollide = false
+				end
+			end
+		end
+	end
 end
 
 local function isNoclipActive()
@@ -808,27 +1084,97 @@ local function setPhysicsHold(owner, on)
 	end
 end
 
-local function findGroundY(x, z, startY)
-	local originY = (tonumber(startY) or 50) + 12
+local function buildWorldRaycastParams()
 	local ignore = {}
 	local ch = getChar()
 	if ch then ignore[#ignore + 1] = ch end
-	for _, fname in ipairs({ "ClientMobs", "ClientFX", "Hitboxes", "ClientVillagers", "ClientFamiliars", "ClientHeldItems", "GroundItems", "TraitFX", "WorldPolishFX" }) do
+	for _, fname in ipairs({ "ClientMobs", "ClientFX", "Hitboxes", "ClientVillagers", "ClientFamiliars", "ClientHeldItems", "GroundItems", "RareDrops", "DeathBags", "TraitFX", "WorldPolishFX", "FluffyEspMarkers" }) do
 		local f = Workspace:FindFirstChild(fname)
 		if f then ignore[#ignore + 1] = f end
 	end
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	rp.FilterDescendantsInstances = ignore
-	rp.IgnoreWater = false
-	local hit = Workspace:Raycast(Vector3.new(x, originY, z), Vector3.new(0, -240, 0), rp)
-	if hit then
-		return hit.Position.Y
-	end
-	return tonumber(startY) or 4
+	rp.IgnoreWater = true
+	return rp
 end
 
--- Monitor Remotes.ServerMove so glide backs off smoothly if server rubberbands
+local function isFoliageOrDecor(inst)
+	if not inst or inst:IsA("Terrain") then return false end
+	if inst:IsA("BasePart") and inst.CanCollide == false then
+		return true
+	end
+	local cur = inst
+	for _ = 1, 6 do
+		if not cur or cur == Workspace then break end
+		local n = cur.Name:lower()
+		-- Never classify streets, paving, roads, bridges, plazas, or ground tiles as foliage!
+		-- (Note: "street" contains substring "tree" — never use raw n:find("tree")!)
+		if n == "street" or n == "paving" or n == "ground" or n == "road" or n == "bridge" or n == "plaza" or n == "floor" or n == "stairs" then
+			return false
+		end
+		if n == "scatter" or n == "trees" or n == "treanttrees" or n == "foliage" or n == "decor"
+			or n == "leaf" or n == "leaves" or n == "trunk" or n == "branch" or n == "canopy" or n == "bush" or n == "shrub"
+			or n:match("^tree") or n:match("tree%d*$") or n:match("trees%d*$")
+			or n:find("leaves", 1, true) or n:find("canopy", 1, true) or n:find("foliage", 1, true)
+			or n:find("oaktree", 1, true) or n:find("pinetree", 1, true) or n:find("birchtree", 1, true) or n:find("acaciatree", 1, true) then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function hasWallAhead(pos, flatDir, probeDist)
+	if not pos or not flatDir or flatDir.Magnitude < 0.05 then return false end
+	local rp = buildWorldRaycastParams()
+	local dir = flatDir.Unit * (probeDist or 7.5)
+	local hitMid = Workspace:Raycast(pos + Vector3.new(0, 1.5, 0), dir, rp)
+	if hitMid and hitMid.Instance and hitMid.Instance.CanCollide and not isFoliageOrDecor(hitMid.Instance) and math.abs(hitMid.Normal.Y) < 0.45 then
+		return true, hitMid
+	end
+	local hitHigh = Workspace:Raycast(pos + Vector3.new(0, 3.4, 0), dir, rp)
+	if hitHigh and hitHigh.Instance and hitHigh.Instance.CanCollide and not isFoliageOrDecor(hitHigh.Instance) and math.abs(hitHigh.Normal.Y) < 0.45 then
+		return true, hitHigh
+	end
+	return false
+end
+
+local function findGroundY(x, z, startY, allowHighRoof)
+	local refY = tonumber(startY)
+	-- Normal mode starts just above head (+4.5) so roofs/overhangs/arches overhead never mask the floor below.
+	-- Distant chunk-horizon probing sets allowHighRoof=true to find hilltops/valleys 250 studs away.
+	local originY = allowHighRoof and ((refY or 50) + 120) or (refY and (refY + 5.8) or 62)
+	local maxStepUpY = (not allowHighRoof and refY) and (refY + 5.2) or math.huge
+	local rp = buildWorldRaycastParams()
+	rp.IgnoreWater = false
+	local excluded = rp.FilterDescendantsInstances
+	local probeOrigin = Vector3.new(x, originY, z)
+	local remaining = allowHighRoof and 420 or 260
+
+	for _ = 1, 8 do
+		local hit = Workspace:Raycast(probeOrigin, Vector3.new(0, -remaining, 0), rp)
+		if not hit then break end
+		local inst = hit.Instance
+		local isOverheadRoof = hit.Position.Y > maxStepUpY
+		local isValidFloor = (not isOverheadRoof) and ((inst:IsA("Terrain")) or (not isFoliageOrDecor(inst) and hit.Normal.Y >= 0.35))
+		if isValidFloor then
+			return hit.Position.Y
+		end
+		-- Skip leaves, tree trunks, non-collidable decor, overhead roofs, or steep vertical walls
+		local drop = (probeOrigin.Y - hit.Position.Y) + 0.25
+		remaining = remaining - drop
+		if remaining <= 1 then break end
+		probeOrigin = Vector3.new(x, hit.Position.Y - 0.25, z)
+		table.insert(excluded, inst)
+		rp.FilterDescendantsInstances = excluded
+	end
+	return nil
+end
+
+-- Monitor Remotes.ServerMove: adaptive glide speed backoff + 2.5s cooldown on burst corrections
+local _movePausedUntil = 0
+local _recentCorrections = {}
 task.spawn(function()
 	local rem = LS.getRemotes()
 	local sm = rem and rem.ServerMove
@@ -839,22 +1185,83 @@ task.spawn(function()
 		local hrp = getHRP()
 		local disp = hrp and (hrp.Position - cfArg.Position).Magnitude or 0
 		if disp > 2 then
+			local now = os.clock()
 			local ms = ClientCtx.MovementStatus
 			ms.serverCorrections = ms.serverCorrections + 1
-			ms.lastCorrectionAt = os.clock()
+			ms.lastCorrectionAt = now
 			ms.lastCorrectionDist = disp
 			ms.lastClassification = "server-correction"
 			if S.guard.serverMoveBackoff then
-				local curCap = ms.speedCap or S.travel.glideSpeed
-				local nextCap = math.max(24, math.floor(curCap * 0.78))
+				local curCap = ms.speedCap or tonumber(S.travel.glideSpeed) or 42
+				local nextCap = math.max(22, math.floor(curCap * 0.80))
 				ms.speedCap = nextCap
 				ms.effectiveSpeed = nextCap
 			end
-			-- Cancel active glide leg briefly so we don't fight the server pivot
+			table.insert(_recentCorrections, now)
+			while #_recentCorrections > 0 and (now - _recentCorrections[1]) > 8 do
+				table.remove(_recentCorrections, 1)
+			end
 			_moveToken = _moveToken + 1
+			if #_recentCorrections >= 3 then
+				_movePausedUntil = now + 2.5
+				ms.quarantineState = "COOLDOWN"
+				-- Immediately drop noclip & physics hold so Roblox settles the character onto real solid terrain
+				setPhysicsHold("Glide", false)
+				setNoclipOwner("Glide", false)
+				setNoclipOwner("Combat", false)
+			else
+				_movePausedUntil = now + 0.35
+			end
 		end
 	end))
 end)
+
+local function getStandHeight(ch)
+	ch = ch or getChar()
+	local hum = getHum(ch)
+	local hrp = getHRP(ch)
+	if hum and hrp then
+		if hum.RigType == Enum.HumanoidRigType.R6 then
+			return math.max(2.65, (hum.HipHeight or 0) + hrp.Size.Y * 0.5 + 1.8)
+		end
+		return math.max(2.65, (hum.HipHeight or 2.0) + hrp.Size.Y * 0.5 + 0.1)
+	end
+	return 2.75
+end
+
+-- Position directly via HumanoidRootPart.CFrame (NEVER ch:PivotTo — Link Start R6 PrimaryPart is Head +1.25y)
+local function setRootCFrame(ch, cf)
+	ch = ch or getChar()
+	local hrp = getHRP(ch)
+	if not hrp or typeof(cf) ~= "CFrame" then return false end
+	hrp.CFrame = cf
+	return true
+end
+
+-- Yaw-only facing helper (NEVER alters HRP Position, matching CombatClient's exact attack facing)
+local function setFlatFacing(ch, targetPos)
+	ch = ch or getChar()
+	local hrp = getHRP(ch)
+	if not hrp or typeof(targetPos) ~= "Vector3" then return false end
+	local flat = Vector3.new(targetPos.X - hrp.Position.X, 0, targetPos.Z - hrp.Position.Z)
+	if flat.Magnitude < 0.08 then return false end
+	hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat.Unit)
+	return true
+end
+
+local function setTravelSprint(on)
+	local rem = LS.getRemotes()
+	local cr = rem and rem.CombatRequest
+	if not cr then return end
+	local ch = getChar()
+	if not ch then return end
+	local isSprinting = ch:GetAttribute("Sprinting") == true
+	if on and not isSprinting then
+		pcall(cr.FireServer, cr, "Sprint", true)
+	elseif (not on) and isSprinting then
+		pcall(cr.FireServer, cr, "Sprint", false)
+	end
+end
 
 local function cancelMove()
 	_moveToken = _moveToken + 1
@@ -862,48 +1269,235 @@ local function cancelMove()
 	ClientCtx.MovementStatus.active = false
 	setPhysicsHold("Glide", false)
 	setNoclipOwner("Glide", false)
+	setTravelSprint(false)
 end
 
 local function isMoveActive()
 	return _moveActive
 end
 
--- Smooth cubic-ramped CFrame glide within server tolerance (never touches WalkSpeed)
+-- Compute smart NavMesh waypoints via PathfindingService:
+-- * Direct path up to 480 studs (automatically routes around Town Walls, through Gates, around Windmills & Hollow Mountains!)
+-- * 8-direction radial goal/start snap so indoor NPCs (Blacksmith, Tailor, FoodShop) ALWAYS resolve PathStatus.Success
+-- * Wide-angle streamed horizon chunking (> 480 studs) for StreamingEnabled cross-map trips (e.g. Medai Ridge <-> Town)
+local function computeNavSegment(fromPos, goalPos, agentRad)
+	if not fromPos or not goalPos then return nil, false end
+	local flat = Vector3.new(goalPos.X - fromPos.X, 0, goalPos.Z - fromPos.Z)
+	local dist = flat.Magnitude
+	if dist < 4 then return nil, true end
+
+	local startGy = findGroundY(fromPos.X, fromPos.Z, fromPos.Y)
+	local startPt = startGy and Vector3.new(fromPos.X, startGy + 0.5, fromPos.Z) or fromPos
+
+	local function tryPathFrom(src, dst, rad)
+		local path = PathfindingService:CreatePath({
+			AgentRadius = rad or agentRad or 2.6,
+			AgentHeight = 5.0,
+			AgentCanJump = true,
+			AgentCanClimb = false,
+			WaypointSpacing = 8,
+		})
+		local ok = pcall(function() path:ComputeAsync(src, dst) end)
+		if ok and path.Status == Enum.PathStatus.Success then
+			local raw = path:GetWaypoints()
+			if #raw >= 2 then
+				local out = {}
+				for i = 2, #raw do
+					local wp = raw[i].Position
+					if (Vector3.new(wp.X - fromPos.X, 0, wp.Z - fromPos.Z)).Magnitude >= 2.2 or i == #raw then
+						out[#out + 1] = wp
+					end
+				end
+				if #out > 0 then return out end
+			end
+		end
+		return nil
+	end
+
+	local function tryPath(dst)
+		local wps = tryPathFrom(startPt, dst, agentRad or 2.6)
+		if wps then return wps end
+		-- Narrow doorway / tight shop entrance retry with slimmer agent radius
+		wps = tryPathFrom(startPt, dst, 1.6)
+		if wps then return wps end
+		return nil
+	end
+
+	-- 1) Direct path up to 480 studs (finds Town Gates even on opposite side of Town Wall!)
+	if dist <= 480 then
+		local endGy = findGroundY(goalPos.X, goalPos.Z, goalPos.Y, true)
+		local endPt = endGy and Vector3.new(goalPos.X, endGy + 0.5, goalPos.Z) or goalPos
+		local wps = tryPath(endPt)
+		if wps then return wps, true end
+
+		-- Indoor NPC / behind-counter / inside-wall target: test 8 radial offsets around goalPos (sorted toward start)
+		local toStartAng = math.atan2(fromPos.Z - goalPos.Z, fromPos.X - goalPos.X)
+		local radOffs = { 0, 0.78, -0.78, 1.57, -1.57, 2.35, -2.35, 3.14 }
+		for _, r in ipairs({ 5.5, 10.5 }) do
+			for _, off in ipairs(radOffs) do
+				local ang = toStartAng + off
+				local px = goalPos.X + math.cos(ang) * r
+				local pz = goalPos.Z + math.sin(ang) * r
+				local pgy = findGroundY(px, pz, goalPos.Y, true)
+				if pgy ~= nil then
+					local snapPt = Vector3.new(px, pgy + 0.5, pz)
+					local w2 = tryPath(snapPt)
+					if w2 then return w2, true, snapPt end
+				end
+			end
+		end
+		-- If startPt itself was slightly off-mesh (e.g. squeezed against a wall), try nudging start 5 studs into open space
+		for _, off in ipairs(radOffs) do
+			local sx = fromPos.X + math.cos(off) * 5.0
+			local sz = fromPos.Z + math.sin(off) * 5.0
+			local sgy = findGroundY(sx, sz, fromPos.Y)
+			if sgy ~= nil then
+				local w3 = tryPathFrom(Vector3.new(sx, sgy + 0.5, sz), endPt, 1.8)
+				if w3 then return w3, true end
+			end
+		end
+		if dist <= 320 then
+			return nil, true
+		end
+	end
+
+	-- 2) Long cross-map (> 480 studs or unstreamed destination): chunk toward streamed horizon (~300m) with wide gate-finding sweep
+	local baseAng = math.atan2(flat.Z, flat.X)
+	for _, chunkD in ipairs({ 310, 240, 175 }) do
+		for _, off in ipairs({ 0, 0.35, -0.35, 0.75, -0.75, 1.20, -1.20, 1.70, -1.70 }) do
+			local ang = baseAng + off
+			local cx = fromPos.X + math.cos(ang) * chunkD
+			local cz = fromPos.Z + math.sin(ang) * chunkD
+			local cgy = findGroundY(cx, cz, fromPos.Y, true)
+			if cgy ~= nil then
+				local wps = tryPathFrom(startPt, Vector3.new(cx, cgy + 0.5, cz), agentRad or 2.6)
+				if wps then
+					return wps, false
+				end
+			end
+		end
+	end
+	return nil, false
+end
+
+-- NavGlide v2 — Smart NavMesh + Smooth Terrain-Hugging Glide Engine
 local function moveToCFrame(targetCF, speedOpt, abortFn)
 	if not isAliveEpoch() or typeof(targetCF) ~= "CFrame" then return false end
+	if os.clock() < _movePausedUntil then
+		task.wait(0.25)
+		return false
+	end
 	local ch = getChar()
 	local hrp = getHRP(ch)
 	local hum = getHum(ch)
-	if not ch or not hrp or not hum or hum.Health <= 0 then return false end
+	if not ch or not hrp or not hum or hum.Health <= 0 or not isLocalAlive() then return false end
 
 	_moveToken = _moveToken + 1
 	local tok = _moveToken
 	_moveActive = true
-	ClientCtx.MovementStatus.active = true
+	local ms = ClientCtx.MovementStatus
+	ms.active = true
+	ms.quarantineState = "GLIDE"
+	ms.lastMode = "INIT"
+	ms.navReplans = 0
 
-	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 48
-	local cap = ClientCtx.MovementStatus.speedCap
+	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 42
+	local cap = ms.speedCap
 	if type(cap) == "number" and cap > 0 then
 		baseSpeed = math.min(baseSpeed, cap)
 	end
-	baseSpeed = math.clamp(baseSpeed, 16, 120)
-	ClientCtx.MovementStatus.effectiveSpeed = baseSpeed
+	baseSpeed = math.clamp(baseSpeed, 18, 90)
+	ms.effectiveSpeed = baseSpeed
 
 	setPhysicsHold("Glide", true)
 	setNoclipOwner("Glide", true)
 
 	local completed = false
 	local startPos = hrp.Position
-	local lastT = os.clock()
+	local lastSafePos = startPos
+	local voidFrames = 0
+	local standH = getStandHeight(ch)
+	local startClock = os.clock()
+	local lastT = startClock
+	local lastRecoverAt = startClock
+	local lastProgressAt = startClock
+	local lastProgressPos = startPos
+	local stuckTotalSec = 0
+	local detourSign = 0
+	local detourUntil = 0
 	local traveled = 0
-	local totalDist = (targetCF.Position - startPos).Magnitude
 
-	if totalDist <= 2.5 then
+	local finalPos = targetCF.Position
+	local tgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
+	if tgy ~= nil then
+		finalPos = Vector3.new(finalPos.X, tgy + standH, finalPos.Z)
+	end
+	local finalCF = CFrame.new(finalPos) * targetCF.Rotation
+	local startFlatDist = Vector3.new(finalPos.X - startPos.X, 0, finalPos.Z - startPos.Z).Magnitude
+
+	if startFlatDist <= 2.5 then
+		local arrGy = findGroundY(finalPos.X, finalPos.Z, startPos.Y)
+		local arrY = arrGy and (arrGy + standH) or startPos.Y
 		hrp.AssemblyLinearVelocity = Vector3.zero
-		ch:PivotTo(targetCF)
+		setRootCFrame(ch, CFrame.new(finalPos.X, arrY, finalPos.Z) * finalCF.Rotation)
 		completed = true
+		ms.lastMode = "DIRECT"
 	else
+		local navWps, navIdx, navIsFinal = nil, 1, false
+		local nextChunkWps, nextChunkFinal, preplanBusy = nil, false, false
+		local lastNavRetryAt = 0
+
+		local function canDirectShortHop(fromP, toP, d)
+			if d > 26 then return false end
+			local dir = Vector3.new(toP.X - fromP.X, 0, toP.Z - fromP.Z).Unit
+			if hasWallAhead(fromP, dir, d) then return false end
+			local midX, midZ = (fromP.X + toP.X) * 0.5, (fromP.Z + toP.Z) * 0.5
+			local mgy = findGroundY(midX, midZ, fromP.Y)
+			local egy = findGroundY(toP.X, toP.Z, mgy and (mgy + standH) or fromP.Y)
+			if mgy == nil or egy == nil then return false end
+			if math.abs((mgy + standH) - fromP.Y) > 7 or math.abs((egy + standH) - (mgy + standH)) > 7 then return false end
+			return true
+		end
+
+		if canDirectShortHop(startPos, finalPos, startFlatDist) then
+			ms.lastMode = "DIRECT"
+		else
+			local wps, isFin, snapPt = computeNavSegment(startPos, finalPos, 2.6)
+			if wps and #wps > 0 then
+				navWps, navIdx, navIsFinal = wps, 1, isFin
+				if snapPt then
+					finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z)
+				end
+				ms.lastMode = "NAVMESH"
+				ms.navReplans = 1
+			else
+				ms.lastMode = "FALLBACK"
+				lastNavRetryAt = os.clock()
+			end
+			lastT = os.clock()
+		end
+
+		local function kickAsyncPreplan(anchorPos)
+			if preplanBusy or nextChunkWps ~= nil then return end
+			preplanBusy = true
+			local myTok = tok
+			task.spawn(function()
+				local wps, isFin, snapPt = computeNavSegment(anchorPos, finalPos, 2.6)
+				if isAliveEpoch() and myTok == _moveToken and wps and #wps > 0 then
+					nextChunkWps = wps
+					nextChunkFinal = isFin
+					if snapPt then
+						finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z)
+					end
+				end
+				preplanBusy = false
+			end)
+		end
+
 		while isAliveEpoch() and tok == _moveToken do
+			if os.clock() < _movePausedUntil then
+				break
+			end
 			if type(abortFn) == "function" and abortFn() then
 				break
 			end
@@ -918,61 +1512,277 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			local dt = math.clamp(now - lastT, 0.001, 0.05)
 			lastT = now
 
-			-- Re-read speed cap dynamically in case ServerMove backed off
-			local curSpeed = baseSpeed
-			if type(ClientCtx.MovementStatus.speedCap) == "number" then
-				curSpeed = math.min(curSpeed, ClientCtx.MovementStatus.speedCap)
+			-- Gently recover ServerMove speedCap after 8s clean
+			if type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) >= 8 and (now - lastRecoverAt) >= 6 then
+				lastRecoverAt = now
+				local targetCap = tonumber(S.travel.glideSpeed) or 42
+				if ms.speedCap < targetCap then
+					ms.speedCap = math.min(targetCap, ms.speedCap + 2)
+					ms.effectiveSpeed = ms.speedCap
+				else
+					ms.speedCap = nil
+				end
 			end
-			-- Smooth ease-in / ease-out ramp
+
+			local curSpeed = baseSpeed
+			if type(ms.speedCap) == "number" then
+				curSpeed = math.min(curSpeed, ms.speedCap)
+			end
+			ms.effectiveSpeed = curSpeed
+
 			local curPos = hrp.Position
-			local delta = targetCF.Position - curPos
-			local rem = delta.Magnitude
-			if rem <= 2.2 then
+			local activeWp = (navWps and navIdx <= #navWps) and navWps[navIdx] or nil
+			local curProbeRefY = activeWp and math.max(curPos.Y, activeWp.Y + standH) or curPos.Y
+			local curGy = findGroundY(curPos.X, curPos.Z, curProbeRefY)
+			if curGy == nil and activeWp then
+				curGy = findGroundY(curPos.X, curPos.Z, curProbeRefY + 3.0)
+			end
+			if curGy ~= nil and math.abs(curPos.Y - (curGy + standH)) <= 12 then
+				lastSafePos = Vector3.new(curPos.X, curGy + standH, curPos.Z)
+				voidFrames = 0
+			elseif curGy == nil then
+				voidFrames = voidFrames + 1
+				local voidLimit = activeWp and 8 or 3
+				if voidFrames >= voidLimit then
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					setRootCFrame(ch, CFrame.new(lastSafePos) * hrp.CFrame.Rotation)
+					ms.quarantineState = "VOID_ABORT"
+					break
+				end
+			end
+
+			local flatToFinal = Vector3.new(finalPos.X - curPos.X, 0, finalPos.Z - curPos.Z)
+			local horizRemFinal = flatToFinal.Magnitude
+			if horizRemFinal <= 220 then
+				local liveTgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
+				if liveTgy ~= nil then
+					finalPos = Vector3.new(finalPos.X, liveTgy + standH, finalPos.Z)
+				end
+			end
+
+			if horizRemFinal <= 2.6 then
+				local arrGy = findGroundY(finalPos.X, finalPos.Z, curPos.Y)
+					or findGroundY(finalPos.X, finalPos.Z, finalPos.Y)
+					or (activeWp and findGroundY(finalPos.X, finalPos.Z, math.max(curPos.Y, finalPos.Y) + 3.0) or nil)
+				if arrGy == nil then
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					setRootCFrame(ch, CFrame.new(lastSafePos) * finalCF.Rotation)
+					ms.quarantineState = "VOID_ABORT"
+					break
+				end
 				hrp.AssemblyLinearVelocity = Vector3.zero
-				ch:PivotTo(targetCF)
+				setRootCFrame(ch, CFrame.new(finalPos.X, arrGy + standH, finalPos.Z) * finalCF.Rotation)
 				completed = true
 				break
 			end
 
-			local rampIn = math.clamp(traveled / 8, 0.35, 1)
-			local rampOut = math.clamp(rem / 10, 0.30, 1)
-			local effSpeed = curSpeed * math.min(rampIn, rampOut)
-			local step = math.min(rem, effSpeed * dt, tonumber(S.travel.safeStepMax) or 4.5)
-			local dir = delta.Unit
-			local nextPos = curPos + dir * step
-			traveled = traveled + step
-
-			-- Keep player reasonably close to terrain when long-gliding
-			if S.travel.autoSettle and rem > 12 then
-				local gy = findGroundY(nextPos.X, nextPos.Z, nextPos.Y)
-				if nextPos.Y < gy + 2.6 then
-					nextPos = Vector3.new(nextPos.X, gy + 3.0, nextPos.Z)
+			-- Stuck detection with automatic NavMesh replan recovery at 2.0s & 5.0s; hard abort at 8.0s
+			if (now - lastProgressAt) >= 1.0 then
+				local movedH = Vector3.new(curPos.X - lastProgressPos.X, 0, curPos.Z - lastProgressPos.Z).Magnitude
+				lastProgressAt = now
+				lastProgressPos = curPos
+				if movedH < 1.5 then
+					stuckTotalSec = stuckTotalSec + 1.0
+					if stuckTotalSec == 2.0 or stuckTotalSec == 5.0 then
+						local wps, isFin = computeNavSegment(curPos, finalPos, 1.5)
+						if wps and #wps > 0 then
+							navWps, navIdx, navIsFinal = wps, 1, isFin
+							nextChunkWps = nil
+							detourSign = 0
+							ms.lastMode = "NAVMESH"
+							ms.navReplans = (ms.navReplans or 0) + 1
+						end
+						lastT = os.clock()
+					elseif stuckTotalSec >= 8.0 then
+						break
+					end
+				else
+					stuckTotalSec = 0
 				end
 			end
 
-			local lookDir = Vector3.new(dir.X, 0, dir.Z)
-			local nextCF
-			if lookDir.Magnitude > 0.02 then
-				nextCF = CFrame.lookAt(nextPos, nextPos + lookDir.Unit)
-			else
-				nextCF = CFrame.new(nextPos) * hrp.CFrame.Rotation
+			local usingNav = false
+			local wpTarget = finalPos
+			if navWps then
+				while navIdx <= #navWps do
+					local wp = navWps[navIdx]
+					local dWp = Vector3.new(wp.X - curPos.X, 0, wp.Z - curPos.Z).Magnitude
+					-- Tight waypoint tracking (2.2m) prevents corner-cutting into shop doorways & Town Walls!
+					local reachR = (navIdx == #navWps and navIsFinal) and 2.2 or 2.4
+					if dWp <= reachR then
+						navIdx = navIdx + 1
+					else
+						break
+					end
+				end
+
+				if (not navIsFinal) and (#navWps - navIdx) <= 6 and #navWps >= 1 then
+					kickAsyncPreplan(navWps[#navWps])
+				end
+
+				if navIdx <= #navWps then
+					usingNav = true
+					wpTarget = navWps[navIdx]
+				else
+					if nextChunkWps and #nextChunkWps > 0 then
+						navWps, navIdx, navIsFinal = nextChunkWps, 1, nextChunkFinal
+						nextChunkWps = nil
+						ms.navReplans = (ms.navReplans or 0) + 1
+						usingNav = true
+						wpTarget = navWps[1]
+					elseif horizRemFinal > 6 then
+						local wps, isFin, snapPt = computeNavSegment(curPos, finalPos, 2.6)
+						lastT = os.clock()
+						if wps and #wps > 0 then
+							navWps, navIdx, navIsFinal = wps, 1, isFin
+							if snapPt then
+								finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z)
+							end
+							ms.lastMode = "NAVMESH"
+							ms.navReplans = (ms.navReplans or 0) + 1
+							usingNav = true
+							wpTarget = navWps[1]
+						else
+							navWps = nil
+							lastNavRetryAt = now
+							ms.lastMode = "FALLBACK"
+						end
+					else
+						navWps = nil
+					end
+				end
+			elseif ms.lastMode == "FALLBACK" and horizRemFinal > 18 and (now - lastNavRetryAt) >= 2.5 then
+				lastNavRetryAt = now
+				local wps, isFin = computeNavSegment(curPos, finalPos, 2.6)
+				lastT = os.clock()
+				if wps and #wps > 0 then
+					navWps, navIdx, navIsFinal = wps, 1, isFin
+					ms.lastMode = "NAVMESH"
+					ms.navReplans = (ms.navReplans or 0) + 1
+					usingNav = true
+					wpTarget = navWps[1]
+				end
 			end
 
+			-- Keep Glide noclip active during CFrame stepping so R6 legs never snag on terrain/curbs;
+			-- NavMesh waypoints + probeRefY=max(curPos.Y, wpTarget.Y+standH) keep us cleanly on top of streets & outside walls!
+			setNoclipOwner("Glide", true)
+
+			local flatToWp = Vector3.new(wpTarget.X - curPos.X, 0, wpTarget.Z - curPos.Z)
+			local wpDist = flatToWp.Magnitude
+			if wpDist < 0.05 then
+				RunService.Heartbeat:Wait()
+				continue
+			end
+
+			local rampIn = math.clamp(traveled / 8, 0.45, 1)
+			local rampOut = math.clamp(horizRemFinal / 10, 0.35, 1)
+			local effSpeed = curSpeed * math.min(rampIn, rampOut)
+			local step = math.min(wpDist, effSpeed * dt, tonumber(S.travel.safeStepMax) or 3.2)
+			local goalDir = flatToWp.Unit
+			local flatDir = goalDir
+			local nextX = curPos.X + goalDir.X * step
+			local nextZ = curPos.Z + goalDir.Z * step
+			-- On NavMesh, probe from max(curPos.Y, wpTarget.Y + standH) so we NEVER slip under Paving.Street or bridges!
+			local probeRefY = usingNav and math.max(curPos.Y, wpTarget.Y + standH) or curPos.Y
+			local gy = findGroundY(nextX, nextZ, probeRefY)
+
+			if usingNav then
+				if gy == nil then
+					-- NavMesh waypoint is already verified walkable surface: fall back to wpTarget.Y rather than false VOID_ABORT
+					gy = wpTarget.Y
+				end
+			else
+				local probeD = math.min(wpDist, 6.5)
+				local wallHit = (S.travel.wallAvoid and wpDist > 3.5) and hasWallAhead(curPos, goalDir, probeD) or false
+				local farGy = wallHit and findGroundY(curPos.X + goalDir.X * (step + 6), curPos.Z + goalDir.Z * (step + 6), curPos.Y) or gy
+				local goalHollow = (gy == nil) or ((gy + standH - curPos.Y) > 9) or (wallHit and (farGy == nil or (farGy + standH - curPos.Y) > 10))
+				local needSteer = goalHollow or wallHit or (now < detourUntil and detourSign ~= 0)
+
+				if needSteer then
+					local baseAng = math.atan2(goalDir.Z, goalDir.X)
+					if detourSign == 0 then
+						local lDir = Vector3.new(math.cos(baseAng + 1.05), 0, math.sin(baseAng + 1.05))
+						local rDir = Vector3.new(math.cos(baseAng - 1.05), 0, math.sin(baseAng - 1.05))
+						local lOk = (not hasWallAhead(curPos, lDir, 7.5)) and (findGroundY(curPos.X + lDir.X * 6, curPos.Z + lDir.Z * 6, curPos.Y) ~= nil)
+						local rOk = (not hasWallAhead(curPos, rDir, 7.5)) and (findGroundY(curPos.X + rDir.X * 6, curPos.Z + rDir.Z * 6, curPos.Y) ~= nil)
+						detourSign = (rOk and not lOk) and -1 or 1
+					end
+
+					if not goalHollow and not wallHit and now < detourUntil then
+						local blendAng = baseAng + detourSign * 0.45
+						local bDir = Vector3.new(math.cos(blendAng), 0, math.sin(blendAng))
+						local bx, bz = curPos.X + bDir.X * step, curPos.Z + bDir.Z * step
+						local bgy = findGroundY(bx, bz, curPos.Y)
+						if bgy ~= nil and ((bgy + standH - curPos.Y) <= 8) and not hasWallAhead(curPos, bDir, probeD) then
+							flatDir, nextX, nextZ, gy = bDir, bx, bz, bgy
+						else
+							detourSign = 0
+							detourUntil = 0
+						end
+					else
+						local s = detourSign
+						local candAngles = { s * 0.55, s * 1.05, s * 1.50, s * 1.95, -s * 0.65, -s * 1.15, -s * 1.60, -s * 2.05 }
+						local foundAlt = false
+						for _, off in ipairs(candAngles) do
+							local ang = baseAng + off
+							local cDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+							local cx = curPos.X + cDir.X * step
+							local cz = curPos.Z + cDir.Z * step
+							if not hasWallAhead(curPos, cDir, math.min(wpDist, 6.0)) then
+								local cgy = findGroundY(cx, cz, curPos.Y)
+								if cgy ~= nil and ((cgy + standH - curPos.Y) <= 9) then
+									flatDir, nextX, nextZ, gy = cDir, cx, cz, cgy
+									detourSign = (off >= 0) and 1 or -1
+									detourUntil = now + 0.90
+									foundAlt = true
+									break
+								end
+							end
+						end
+						if not foundAlt and goalHollow then
+							hrp.AssemblyLinearVelocity = Vector3.zero
+							setRootCFrame(ch, CFrame.new(lastSafePos) * hrp.CFrame.Rotation)
+							ms.quarantineState = "VOID_ABORT"
+							break
+						end
+					end
+				else
+					detourSign = 0
+				end
+			end
+
+			traveled = traveled + step
+
+			-- Terrain-hugging Y solver: ONLY moves toward REAL verified solid ground, clamped <= 1.2 stud/frame up
+			local desiredY = gy + standH
+			if (not usingNav) and (curPos.Y - desiredY) > 22 and curPos.Y > (math.max(startPos.Y, finalPos.Y) + 16) then
+				ms.quarantineState = "ALT_ABORT"
+				break
+			end
+			local dy = math.clamp(desiredY - curPos.Y, -2.8, usingNav and 2.2 or 1.8)
+			local nextY = curPos.Y + dy
+
+			local nextPos = Vector3.new(nextX, nextY, nextZ)
+			local nextCF = CFrame.lookAt(nextPos, nextPos + flatDir)
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
-			ch:PivotTo(nextCF)
+			setRootCFrame(ch, nextCF)
 			RunService.Heartbeat:Wait()
 		end
 	end
 
+	ms.lastElapsedSec = math.floor((os.clock() - startClock) * 100) / 100
+	local endHrp = getHRP()
+	ms.lastEndDist = endHrp and math.floor((Vector3.new(finalPos.X - endHrp.Position.X, 0, finalPos.Z - endHrp.Position.Z).Magnitude) * 10) / 10 or -1
+
 	if tok == _moveToken then
 		_moveActive = false
-		ClientCtx.MovementStatus.active = false
+		ms.active = false
 		setPhysicsHold("Glide", false)
 		setNoclipOwner("Glide", false)
-		local curHrp = getHRP()
-		if curHrp then
-			curHrp.AssemblyLinearVelocity = Vector3.zero
+		if endHrp then
+			endHrp.AssemblyLinearVelocity = Vector3.zero
 		end
 	end
 	return completed and tok == _moveToken and isAliveEpoch()
@@ -980,7 +1790,7 @@ end
 
 local function moveToXZ(x, z, yHint, speedOpt, abortFn)
 	local gy = findGroundY(x, z, yHint or 40)
-	return moveToCFrame(CFrame.new(x, gy + 3.2, z), speedOpt, abortFn)
+	return moveToCFrame(CFrame.new(x, (gy or tonumber(yHint) or 4) + 2.7, z), speedOpt, abortFn)
 end
 
 -- Export shared primitives on ClientCtx
@@ -1011,7 +1821,12 @@ ClientCtx.getSpawnZoneForMob= getSpawnZoneForMob
 ClientCtx.setNoclipOwner    = setNoclipOwner
 ClientCtx.isNoclipActive    = isNoclipActive
 ClientCtx.setPhysicsHold    = setPhysicsHold
+ClientCtx.hasWallAhead      = hasWallAhead
 ClientCtx.findGroundY       = findGroundY
+ClientCtx.getStandHeight    = getStandHeight
+ClientCtx.setRootCFrame     = setRootCFrame
+ClientCtx.setFlatFacing     = setFlatFacing
+ClientCtx.setTravelSprint   = setTravelSprint
 ClientCtx.cancelMove        = cancelMove
 ClientCtx.isMoveActive      = isMoveActive
 ClientCtx.moveToCFrame      = moveToCFrame

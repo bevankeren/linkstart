@@ -23,27 +23,37 @@ do
 	local notify            = ClientCtx.notify
 
 	-- ========================================================================
-	-- 1. DISCORD WEBHOOK HELPER
+	-- 1. DISCORD WEBHOOK HELPER (Supports custom URL, rich embed fields & force)
 	-- ========================================================================
 	local httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
-	function ClientCtx.sendWebhook(title, desc, colorDec)
-		if not S.guard.webhookEnabled then return false end
-		local url = tostring(S.guard.webhookUrl or "")
+	function ClientCtx.sendWebhook(title, desc, colorDec, opts)
+		local opt = type(opts) == "table" and opts or nil
+		local url = (opt and type(opt.url) == "string" and opt.url ~= "") and opt.url or tostring(S.guard.webhookUrl or "")
+		if not (opt and opt.force) and not S.guard.webhookEnabled then
+			return false
+		end
 		if url == "" or not url:find("^https://discord") then return false end
 		if type(httpRequest) ~= "function" then return false end
 
-		local payload = HttpService:JSONEncode({
-			username = "Fluffy · Link Start",
-			embeds = {
-				{
-					title       = tostring(title or "Event"),
-					description = tostring(desc or ""),
-					color       = tonumber(colorDec) or 10742325,
-					footer      = { text = ("Player: %s | Place: %s"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, tostring(game.PlaceId)) },
-					timestamp   = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-				},
-			},
-		})
+		local embed = {
+			title       = tostring(title or "Event"),
+			description = tostring(desc or ""),
+			color       = tonumber(colorDec) or 10742325,
+			footer      = { text = ("Player: %s | Place: %s"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, tostring(game.PlaceId)) },
+			timestamp   = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+		}
+		if opt and type(opt.fields) == "table" and #opt.fields > 0 then
+			embed.fields = opt.fields
+		end
+		local bodyTbl = {
+			username = (opt and type(opt.username) == "string") and opt.username or "Fluffy · Link Start",
+			embeds   = { embed },
+		}
+		if opt and type(opt.content) == "string" and opt.content ~= "" then
+			bodyTbl.content = opt.content
+		end
+
+		local payload = HttpService:JSONEncode(bodyTbl)
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
 			pcall(httpRequest, {

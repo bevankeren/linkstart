@@ -1,7 +1,7 @@
 -- ============================================================================
 -- FLUFFY (LINK START) — 06 AUTO QUEST RUNNER & SMART DIALOGUE AUTOMATION
 -- ============================================================================
-do
+do (function()
 	local Players           = game:GetService("Players")
 	local RunService        = game:GetService("RunService")
 	local Workspace         = game:GetService("Workspace")
@@ -19,6 +19,8 @@ do
 	local getMobId          = ClientCtx.getMobId
 	local getMobCF          = ClientCtx.getMobCF
 	local isMobAlive        = ClientCtx.isMobAlive
+	local isBossModel       = ClientCtx.isBossModel
+	local getMobDisplayName = ClientCtx.getMobDisplayName
 	local getSpawnZoneForMob= ClientCtx.getSpawnZoneForMob
 	local moveToCFrame      = ClientCtx.moveToCFrame
 	local isMoveActive      = ClientCtx.isMoveActive
@@ -32,6 +34,7 @@ do
 		readyCount     = 0,
 		pinnedId       = "",
 		desiredQuestId = nil,
+		desiredAction  = nil,
 		lastTalkAt     = 0,
 		lastDialogueAt = 0,
 		lastLoopT      = os.clock(),
@@ -105,25 +108,103 @@ do
 		return nil
 	end
 
+	local function resolveTownAnchorPos(town)
+		if type(town) ~= "table" then return Vector3.zero end
+		local anc = town.anchor
+		if typeof(anc) == "Vector3" then return anc end
+		if type(anc) == "table" and #anc > 0 then
+			local cur = Workspace
+			for _, seg in ipairs(anc) do
+				cur = cur and cur:FindFirstChild(tostring(seg))
+			end
+			if cur and cur:IsA("PVInstance") then
+				return cur:GetPivot().Position
+			elseif cur and cur:IsA("BasePart") then
+				return cur.Position
+			end
+		end
+		return Vector3.zero
+	end
+
+	local function toVillagerWorldPos(town, localPos)
+		if not localPos then return nil end
+		local anchorPos = resolveTownAnchorPos(town)
+		local vp = LS.shared("VillagerPath")
+		if vp and type(vp.world) == "function" then
+			local ok, w = pcall(vp.world, anchorPos, localPos)
+			if ok and typeof(w) == "Vector3" then return w end
+		end
+		return anchorPos + Vector3.new(localPos.X, localPos.Y, -localPos.Z)
+	end
+
+	local function resolveSpotPos(town, spotName)
+		if type(town) ~= "table" or type(spotName) ~= "string" then return nil end
+		local spots = town.spots
+		local nodes = town.nodes
+		if type(spots) == "table" and type(spots[spotName]) == "table" then
+			local sp = spots[spotName]
+			if type(sp.places) == "table" and sp.places[1] then
+				local p = parseVec3(sp.places[1])
+				if p then return toVillagerWorldPos(town, p) end
+			end
+			if type(sp.node) == "string" and type(nodes) == "table" then
+				local p = parseVec3(nodes[sp.node])
+				if p then return toVillagerWorldPos(town, p) end
+			end
+		end
+		if type(nodes) == "table" and nodes[spotName] then
+			local p = parseVec3(nodes[spotName])
+			if p then return toVillagerWorldPos(town, p) end
+		end
+		return nil
+	end
+
 	local function getNPCCFrame(npcId)
 		local m = findVillagerNPC(npcId)
 		if m and m:IsA("PVInstance") then
 			return m:GetPivot()
 		end
-		-- Fallback: resolve static node position from Shared.VillagerData
+		-- Live server position cache (matches QuestWaypoint: VillagerState.positions + ReplicatedStorage.QuestPlaces)
+		local vs = LS.ps("VillagerState")
+		if type(vs) == "table" and type(vs.positions) == "table" and typeof(vs.positions[npcId]) == "Vector3" then
+			return CFrame.new(vs.positions[npcId])
+		end
+		local qp = ReplicatedStorage:FindFirstChild("QuestPlaces")
+		if qp then
+			local qpPos = qp:GetAttribute("npc_" .. tostring(npcId))
+			if typeof(qpPos) == "Vector3" then
+				return CFrame.new(qpPos)
+			end
+		end
+		-- Fallback: resolve static spot/node position from Shared.VillagerData (supports both v.home and v.day schedules!)
 		local vd = LS.shared("VillagerData")
 		if type(vd) == "table" then
 			for _, town in pairs(vd) do
-				if type(town) == "table" and type(town.villagers) == "table" and type(town.nodes) == "table" then
+				if type(town) == "table" and type(town.villagers) == "table" then
 					for _, v in ipairs(town.villagers) do
 						if type(v) == "table" and v.id == npcId then
-							local nodeName = nil
-							if type(v.home) == "string" and type(town.spots) == "table" and type(town.spots[v.home]) == "table" then
-								nodeName = town.spots[v.home].node
+							-- 1) Prefer active daytime schedule spots (e.g. FarmerHob, AgathasMother)
+							if type(v.day) == "table" then
+								for _, seg in ipairs(v.day) do
+									if type(seg) == "table" then
+										if type(seg.spot) == "string" then
+											local p = resolveSpotPos(town, seg.spot)
+											if p then return CFrame.new(p) end
+										end
+										if type(seg.spots) == "table" then
+											for _, spName in ipairs(seg.spots) do
+												local p = resolveSpotPos(town, spName)
+												if p then return CFrame.new(p) end
+											end
+										end
+									end
+								end
 							end
-							local raw = (nodeName and town.nodes[nodeName]) or town.nodes[v.home]
-							local pos = parseVec3(raw)
-							if pos then return CFrame.new(pos) end
+							-- 2) Fallback to v.home
+							if type(v.home) == "string" then
+								local p = resolveSpotPos(town, v.home)
+								if p then return CFrame.new(p) end
+							end
 						end
 					end
 				end
@@ -142,7 +223,39 @@ do
 		return false
 	end
 
-	local function pickDialogueChoice(npc, node, opts)
+	local function pickDialogueChoice(npc, node, opts, questList)
+		local qList = type(questList) == "table" and questList or {}
+		local qCount = #qList
+		local wantQ = QR.desiredQuestId
+
+		-- 0) Multi-quest NPC hub (arg5 questList sits at choice indices 1..#qList before node.responses!)
+		if qCount > 0 then
+			-- 0A) Exact desired quest (ready or available)
+			if wantQ then
+				for i, entry in ipairs(qList) do
+					if type(entry) == "table" and entry.id == wantQ and entry.state ~= "locked" then
+						return i
+					end
+				end
+			end
+			-- 0B) Any ready quest to turn in
+			if S.quest.autoTurnIn or S.quest.enabled or S.level.enabled then
+				for i, entry in ipairs(qList) do
+					if type(entry) == "table" and entry.state == "ready" then
+						return i
+					end
+				end
+			end
+			-- 0C) Any available quest when not restricted by Auto Leveling desiredQuestId
+			if not S.level.enabled and (S.quest.autoAccept or S.quest.enabled) then
+				for i, entry in ipairs(qList) do
+					if type(entry) == "table" and entry.state == "available" then
+						return i
+					end
+				end
+			end
+		end
+
 		local responses = nil
 		local nd = LS.shared("NPCData")
 		if type(nd) == "table" and type(nd[npc]) == "table" and type(nd[npc].nodes) == "table" then
@@ -152,7 +265,6 @@ do
 			end
 		end
 		if type(opts) == "table" and #opts > 0 then
-			-- Merge/use opts directly if it already contains action metadata
 			if type(opts[1]) == "table" and (opts[1].action ~= nil or opts[1].next ~= nil) then
 				responses = opts
 			elseif not responses then
@@ -163,55 +275,67 @@ do
 			return nil
 		end
 
-		local wantQ = QR.desiredQuestId
-		-- Priority 1: CompleteQuest
-		if S.quest.autoTurnIn or S.quest.enabled then
+		-- Priority 0: Explicit dialogue action requested by Auto Repair / Auto Buy (OpenSmith / OpenShop)
+		local wantAct = QR.desiredAction
+		if type(wantAct) == "string" and wantAct ~= "" then
+			for i, r in ipairs(responses) do
+				if type(r) == "table" and r.action == wantAct then
+					return qCount + i
+				end
+			end
+			return nil
+		end
+
+		-- Priority 1: CompleteQuest (offset by qCount!)
+		if S.quest.autoTurnIn or S.quest.enabled or S.level.enabled then
 			for i, r in ipairs(responses) do
 				if type(r) == "table" and r.action == "CompleteQuest" then
-					if not wantQ or r.quest == wantQ then return i end
+					if not wantQ or r.quest == wantQ then return qCount + i end
 				end
 			end
 			for i, r in ipairs(responses) do
-				if type(r) == "table" and r.action == "CompleteQuest" then return i end
+				if type(r) == "table" and r.action == "CompleteQuest" then return qCount + i end
 			end
 		end
-		-- Priority 2: StartQuest
-		if S.quest.autoAccept or S.quest.enabled then
+		-- Priority 2: StartQuest (during Auto Leveling, ONLY accept the specific desiredQuestId we came for!)
+		if S.quest.autoAccept or S.quest.enabled or S.level.enabled then
 			for i, r in ipairs(responses) do
 				if type(r) == "table" and r.action == "StartQuest" then
-					if not wantQ or r.quest == wantQ then return i end
+					if wantQ and r.quest == wantQ then return qCount + i end
 				end
 			end
-			if S.quest.autoAccept then
+			if not S.level.enabled and S.quest.autoAccept then
 				for i, r in ipairs(responses) do
-					if type(r) == "table" and r.action == "StartQuest" then return i end
+					if type(r) == "table" and r.action == "StartQuest" then return qCount + i end
 				end
 			end
 		end
-		-- Priority 3: Advance dialogue / Talk objective
+		-- Priority 3: Advance dialogue / Talk / Deliver objective (skip shop/smith/bank/bazaar menus during quests)
+		local UI_ACTIONS = { OpenShop = true, OpenSmith = true, OpenBank = true, OpenBazaar = true }
 		for i, r in ipairs(responses) do
-			if type(r) == "table" and (r.action == "Talk" or not isClosingChoice(r)) then
-				return i
+			if type(r) == "table" and not UI_ACTIONS[r.action] and (r.action == "Talk" or r.action == "Deliver" or r.action == "PickUp" or not isClosingChoice(r)) then
+				return qCount + i
 			end
 		end
 		return nil
 	end
 
-	-- Listen to QuestEvent("Dialogue", npc, node, options) to smart-advance quests
+	-- Listen to QuestEvent("Dialogue", npc, node, vars, questList) to smart-advance quests & multi-quest NPC hubs
 	task.spawn(function()
 		local rem = LS.getRemotes()
 		local qe = rem and rem.QuestEvent
 		local qr = rem and rem.QuestRequest
 		if not qe or not qr then return end
 
-		regConn(qe.OnClientEvent:Connect(function(evName, npc, node, opts)
+		regConn(qe.OnClientEvent:Connect(function(evName, npc, node, opts, questList)
 			if not isAliveEpoch() then return end
-			if not (S.quest.autoDialogue or S.quest.enabled) then return end
+			if not (S.quest.autoDialogue or S.quest.enabled or S.level.enabled) then return end
 			if evName ~= "Dialogue" or type(npc) ~= "string" or type(node) ~= "string" then return end
+			if node == "End" then return end
 			QR.lastDialogueAt = os.clock()
 			task.delay(0.18, function()
 				if not isAliveEpoch() then return end
-				local idx = pickDialogueChoice(npc, node, opts)
+				local idx = pickDialogueChoice(npc, node, opts, questList)
 				if idx then
 					pcall(qr.FireServer, qr, "Choose", npc, node, idx)
 				else
@@ -225,15 +349,35 @@ do
 		local cf = getNPCCFrame(npcId)
 		local rem = LS.getRemotes()
 		local qr = rem and rem.QuestRequest
-		if not qr then return false end
+		if not qr or not cf then return false end
 		local hrp = getHRP()
-		if cf and hrp and (cf.Position - hrp.Position).Magnitude > 9 then
-			moveToCFrame(cf * CFrame.new(0, 1.5, -4), nil, function()
-				return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
+		if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
+			moveToCFrame(cf, nil, function()
+				if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
+					return true
+				end
+				-- Once the live NPC streams into ClientVillagers and is close, break early to lock onto live model
+				local liveM = findVillagerNPC(npcId)
+				local curH = getHRP()
+				if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 12 then
+					return true
+				end
+				return false
 			end)
 		end
+		-- Re-check live NPC model after arriving near village/spot (NPC may have wandered within the village)
+		local liveM = findVillagerNPC(npcId)
+		if liveM and liveM:IsA("PVInstance") then
+			cf = liveM:GetPivot()
+			hrp = getHRP()
+			if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
+				moveToCFrame(cf, nil, function()
+					return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
+				end)
+			end
+		end
 		hrp = getHRP()
-		if cf and hrp and (cf.Position - hrp.Position).Magnitude <= 16 then
+		if cf and hrp and (cf.Position - hrp.Position).Magnitude <= 18 then
 			QR.lastTalkAt = os.clock()
 			pcall(qr.FireServer, qr, "Talk", npcId)
 			return true
@@ -315,36 +459,52 @@ do
 		if not hrp then return nil end
 		local lsd = LS.shared("LifeSkillData")
 		local itemLow = type(itemId) == "string" and itemId:lower() or ""
-		local best, bestD = nil, math.huge
+		local best, bestScore, bestReach = nil, -math.huge, 7
 		for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
-			if node:IsA("PVInstance") and node:GetAttribute("Depleted") ~= true then
-				local info = (lsd and type(lsd.node) == "function") and select(2, pcall(lsd.node, node)) or nil
-				local matched = false
+			if node:IsA("PVInstance") and node.Parent and node:GetAttribute("Depleted") ~= true then
+				local nodeId = node:GetAttribute("Node")
+				local info = (type(nodeId) == "string" and lsd and type(lsd.node) == "function") and select(2, pcall(lsd.node, nodeId)) or nil
+				local weight = 0
 				if type(info) == "table" then
-					if info.item == itemId or info.drop == itemId or info.id == itemId then
-						matched = true
-					elseif type(info.drops) == "table" then
-						for _, dr in ipairs(info.drops) do
-							if dr == itemId or (type(dr) == "table" and dr.item == itemId) then
-								matched = true
-								break
+					local skill = tostring(info.skill or "")
+					local reqProf = tonumber(info.proficiency) or 0
+					local myProf = (skill ~= "") and (tonumber(LocalPlayer:GetAttribute(skill .. "Skill")) or 0) or 0
+					if myProf >= reqProf then
+						if info.item == itemId or info.drop == itemId or info.id == itemId then
+							weight = 100
+						elseif type(info.yields) == "table" then
+							for _, yl in ipairs(info.yields) do
+								if type(yl) == "table" and yl.item == itemId then
+									local yProf = tonumber(yl.proficiency) or 0
+									if myProf >= yProf then
+										weight = math.max(weight, tonumber(yl.weight) or 50)
+									end
+								end
+							end
+						elseif type(info.drops) == "table" then
+							for _, dr in ipairs(info.drops) do
+								if dr == itemId or (type(dr) == "table" and dr.item == itemId) then
+									weight = math.max(weight, 50)
+								end
 							end
 						end
 					end
 				end
-				if not matched and itemLow ~= "" and node.Name:lower():find(itemLow, 1, true) then
-					matched = true
+				if weight <= 0 and itemLow ~= "" and node.Name:lower():find(itemLow, 1, true) then
+					weight = 10
 				end
-				if matched then
+				if weight > 0 then
 					local d = (node:GetPivot().Position - hrp.Position).Magnitude
-					if d < bestD then
+					local sc = (weight * 10) - d
+					if sc > bestScore then
 						best = node
-						bestD = d
+						bestScore = sc
+						bestReach = tonumber(node:GetAttribute("Reach")) or (type(info) == "table" and tonumber(info.reach)) or 7
 					end
 				end
 			end
 		end
-		return best
+		return best, bestReach
 	end
 
 	local function findTrainingDummy()
@@ -397,7 +557,7 @@ do
 		if not S.quest.enabled then
 			QR.currentQuest = "None"
 			QR.currentStep = ""
-			QR.status = ready > 0 and ("Ready: " .. ready) or (active > 0 and ("Active: " .. active) or "Idle")
+			QR.status = ready > 0 and "Turn-In Ready" or (active > 0 and "Tracking" or "Idle")
 		end
 		task.wait(0.8)
 	end)
@@ -533,7 +693,7 @@ do
 						end
 						local rem = LS.getRemotes()
 						if rem and rem.LifeSkillRequest then
-							pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Start", node)
+							pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Gather", node)
 						end
 					end
 					task.wait(0.5)
@@ -596,4 +756,1867 @@ do
 		QR.status = "No Automatable Quests"
 		task.wait(0.6)
 	end)
-end
+
+	-- ========================================================================
+	-- AUTO LEVELING ENGINE (SMART QUESTS + LEVEL-MATCHED XP MOB GRIND + DAILY + STATS)
+	-- ========================================================================
+	local LEVEL_QUEST_KINDS = {
+		kill    = true,
+		collect = true, -- Supported automatically when item drops from a safe floor mob in MobData.drops
+		talk    = true,
+		deliver = true,
+		reach   = true,
+		carry   = true, -- Supported for Main Quest carry objectives (e.g. LostByTheLake: LostNell -> Ada)
+		gather  = true, -- Supported for Main Quest gather objectives (e.g. CoalAndIron: Coal/IronOre)
+		craft   = true, -- Supported for Main Quest craft objectives (e.g. FirstIngots, ADaggerOfYourOwn)
+	}
+
+	ClientCtx.Leveler = {
+		status           = "Idle",
+		targetText       = "-",
+		startLevel       = getPlayerLevel(),
+		startTime        = 0,
+		totalXpGained    = 0,
+		xpPerHour        = 0,
+		levelsGained     = 0,
+		lastLoopT        = os.clock(),
+		retreating       = false,
+		lastStatAt       = 0,
+		lastPotAt        = 0,
+		lastEquipAt      = 0,
+		lastRepairAt     = 0,
+		repairFailUntil  = 0,
+		lastUpgradeAt    = 0,
+		upgradeFailUntil = 0,
+		lastSmithResult  = nil,
+		lastFloorCheckAt = 0,
+		lastDailyAt      = 0,
+		lastDailyReq     = 0,
+		dailyState       = nil,
+		mobBlacklist     = {}, -- [mobHandle] = expireClock
+		questBlacklist   = {}, -- [qId] = expireClock
+		questFailCount   = {}, -- [qId] = count
+		stuckMob         = nil,
+		stuckSince       = 0,
+		stuckStartHp     = 0,
+	}
+	local LV = ClientCtx.Leveler
+
+	-- Build cached itemId -> list of { mobId, chance } from Shared.MobData.drops for collect quests
+	local _itemDropMap = nil
+	local function getItemDropMobs(itemId)
+		if type(itemId) ~= "string" or itemId == "" then return nil end
+		if not _itemDropMap then
+			_itemDropMap = {}
+			local md = LS.shared("MobData")
+			if type(md) == "table" then
+				for mId, info in pairs(md) do
+					if type(info) == "table" and type(info.drops) == "table" then
+						for _, dr in ipairs(info.drops) do
+							if type(dr) == "table" and type(dr.item) == "string" then
+								local list = _itemDropMap[dr.item]
+								if not list then list = {}; _itemDropMap[dr.item] = list end
+								list[#list + 1] = { mobId = mId, chance = tonumber(dr.chance) or 0.05 }
+							end
+						end
+					end
+				end
+			end
+		end
+		return _itemDropMap[itemId]
+	end
+
+	-- Resolve a mob on the current floor (has SpawnZone or live spawn) that drops `itemId` within safe level cap
+	local function resolveCollectQuestMob(itemId, myLevel)
+		local droppers = getItemDropMobs(itemId)
+		if type(droppers) ~= "table" or #droppers == 0 then return nil end
+		local md = LS.shared("MobData") or {}
+		local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
+		local bestMobId, bestScore = nil, -1
+		for _, dr in ipairs(droppers) do
+			local mInfo = md[dr.mobId]
+			local mLvl = (mInfo and tonumber(mInfo.level)) or 1
+			local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+			if mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
+				local hasHere = (getSpawnZoneForMob(dr.mobId) ~= nil) or (findMobById(dr.mobId) ~= nil)
+				if hasHere then
+					local score = dr.chance * 100 + mLvl
+					if score > bestScore then
+						bestScore = score
+						bestMobId = dr.mobId
+					end
+				end
+			end
+		end
+		return bestMobId
+	end
+
+	local function isMobBlacklisted(mob, now)
+		if not mob then return true end
+		local exp = LV.mobBlacklist[mob]
+		if exp and now < exp then return true end
+		if exp then LV.mobBlacklist[mob] = nil end
+		return false
+	end
+
+	local function findFreshMobById(mobId, now)
+		local hrp = getHRP()
+		if not hrp or type(mobId) ~= "string" then return nil end
+		-- Target stickiness: stay locked on current target until it dies (prevents dropping 16 HP mobs & pulling 3v1!)
+		local cur = LV.stuckMob
+		if cur and isMobAlive(cur) and getMobId(cur) == mobId and not isMobBlacklisted(cur, now) then
+			if not (S.farm.skipShelled and cur:GetAttribute("Shelled") == true) then
+				local curCF = getMobCF(cur)
+				if curCF and (curCF.Position - hrp.Position).Magnitude <= 80 then
+					return cur
+				end
+			end
+		end
+		local best, bestScore = nil, math.huge
+		for _, h in ipairs(getAllMobs(nil)) do
+			if getMobId(h) == mobId and not isMobBlacklisted(h, now) then
+				if not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
+					local cf = getMobCF(h)
+					if cf then
+						local d = (cf.Position - hrp.Position).Magnitude
+						-- Strongly prefer finishing already-damaged nearby mobs over pulling fresh full-HP mobs
+						local hp = ClientCtx.getMobHP(h)
+						local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
+						local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
+						local score = d + (d <= 45 and (hpPct * 35) or 0)
+						if score < bestScore then best = h; bestScore = score end
+					end
+				end
+			end
+		end
+		return best
+	end
+
+	-- Track engagement progress & blacklist mobs stuck unreachable/undamaged for >12s
+	local function engageWithStuckGuard(mob, dt, now)
+		local curHp = ClientCtx.getMobHP(mob)
+		if LV.stuckMob ~= mob then
+			LV.stuckMob = mob
+			LV.stuckSince = now
+			LV.stuckStartHp = curHp
+		else
+			if curHp < (LV.stuckStartHp - 0.1) then
+				LV.stuckSince = now
+				LV.stuckStartHp = curHp
+			elseif (now - LV.stuckSince) >= 12 then
+				LV.mobBlacklist[mob] = now + 25
+				LV.stuckMob = nil
+				ClientCtx.cancelMove()
+				return false
+			end
+		end
+		if ClientCtx.Combat and type(ClientCtx.Combat.engageTargetStep) == "function" then
+			ClientCtx.Combat.engageTargetStep(mob, dt, function() return S.level.enabled == true end)
+		end
+		return true
+	end
+
+	-- Built-in: Auto-equip strictly stronger usable weapon & armor drops from InventoryState
+	local function tryAutoEquipBetterGear(now, myLevel, force)
+		if not force and (now - LV.lastEquipAt) < 4.5 then return end
+		LV.lastEquipAt = now
+		local inv = LS.ps("InventoryState")
+		local idata = LS.shared("ItemData")
+		local scfg = LS.shared("SmithConfig")
+		local rem = LS.getRemotes()
+		if not (inv and type(inv.items) == "table" and idata and type(idata.Items) == "table" and rem and rem.InventoryRequest) then
+			return
+		end
+
+		local equipMap = type(inv.equipment) == "table" and inv.equipment or {}
+		local curWepType = LocalPlayer:GetAttribute("WeaponType")
+		local curWepId = LocalPlayer:GetAttribute("WeaponId")
+		local brokenMult = (scfg and tonumber(scfg.BrokenPower)) or 0.3
+
+		local function itemScore(item, def)
+			if def.kind == "Weapon" or def.slot == "Weapon" then
+				local base = nil
+				if type(inv.attack) == "function" then
+					local okA, atk = pcall(inv.attack, def, item and item.up)
+					if okA and type(atk) == "number" and atk > 0 then base = atk end
+				end
+				if not base then
+					base = (tonumber(def.damage) or tonumber(def.power) or 0) * 10 + (tonumber(def.level) or 0)
+				end
+				local dur = item and tonumber(item.durability)
+				if dur ~= nil and dur <= 0 then
+					base = base * brokenMult
+				end
+				return base
+			else
+				local st = type(def.stats) == "table" and def.stats or {}
+				return (tonumber(st.MaxHP) or 0) + (tonumber(st.Resist) or 0) * 6 + (tonumber(st.Defense) or 0) * 3 + (tonumber(def.level) or 0) * 0.5
+			end
+		end
+
+		local equippedBySlot = {}
+		for _, item in ipairs(inv.items) do
+			local def = idata.Items[item.id]
+			if type(def) == "table" and type(def.slot) == "string" then
+				local isEq = (type(inv.isEquipped) == "function" and select(2, pcall(inv.isEquipped, item.uid)) == true) or (equipMap[def.slot] == item.uid)
+				if isEq then
+					equippedBySlot[def.slot] = { item = item, def = def, score = itemScore(item, def) }
+				end
+			end
+		end
+
+		local bestUpgradeSlot, bestUpgradeItem, bestUpgradeDef = nil, nil, nil
+		for _, item in ipairs(inv.items) do
+			local def = idata.Items[item.id]
+			if type(def) == "table" and type(def.slot) == "string" and def.slot ~= "Shield" then
+				local reqLvl = tonumber(def.level) or tonumber(def.minLevel) or 1
+				local dur = tonumber(item.durability)
+				if reqLvl <= myLevel and (dur == nil or dur > 0) then
+					local isEq = (type(inv.isEquipped) == "function" and select(2, pcall(inv.isEquipped, item.uid)) == true) or (equipMap[def.slot] == item.uid)
+					if not isEq then
+						local okSlot = (def.kind == "Armor")
+						if def.kind == "Weapon" or def.slot == "Weapon" then
+							-- Upgrade same weapon type, or replace starter BrokenSword with any stronger weapon
+							okSlot = (curWepId == "BrokenSword") or (curWepType == nil) or (def.weaponType == curWepType)
+						end
+						if okSlot then
+							local sc = itemScore(item, def)
+							local cur = equippedBySlot[def.slot]
+							local curSc = cur and cur.score or -1
+							if sc > curSc + 0.05 then
+								bestUpgradeSlot = def.slot
+								bestUpgradeItem = item
+								bestUpgradeDef = def
+								equippedBySlot[def.slot] = { item = item, def = def, score = sc }
+							end
+						end
+					end
+				end
+			end
+		end
+
+		if bestUpgradeItem and bestUpgradeDef then
+			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Equip", bestUpgradeItem.uid)
+			notify("Auto Leveling", "Equipped better " .. tostring(bestUpgradeSlot) .. ": " .. tostring(bestUpgradeDef.name or bestUpgradeItem.id), 3)
+		end
+	end
+
+	-- Built-in: Gear Maintenance (Auto Upgrade Weapon via Forge Craft or Shop Buy + Auto Repair at Blacksmith)
+	local GearMaint = {}
+	do
+		local function getWeaponBaseAttack(inv, def, up)
+			if inv and type(inv.attack) == "function" then
+				local okA, atk = pcall(inv.attack, def, up)
+				if okA and type(atk) == "number" and atk > 0 then return atk end
+			end
+			return (tonumber(def and def.power) or tonumber(def and def.damage) or 1) * 10
+		end
+
+		local function getEquippedWeapon()
+			local inv = LS.ps("InventoryState")
+			local idata = LS.shared("ItemData")
+			local scfg = LS.shared("SmithConfig")
+			if not (inv and type(inv.items) == "table" and idata and type(idata.Items) == "table") then
+				return nil
+			end
+			local equipMap = type(inv.equipment) == "table" and inv.equipment or {}
+			for _, item in ipairs(inv.items) do
+				local def = idata.Items[item.id]
+				if type(def) == "table" and (def.kind == "Weapon" or def.slot == "Weapon") then
+					local isEq = (type(inv.isEquipped) == "function" and select(2, pcall(inv.isEquipped, item.uid)) == true)
+						or (equipMap.Weapon == item.uid)
+					if isEq then
+						local maxDur = tonumber(def.durability) or 0
+						if scfg and type(scfg.maxDurability) == "function" then
+							local okM, md = pcall(scfg.maxDurability, maxDur, item.up)
+							if okM and type(md) == "number" then maxDur = md end
+						end
+						local curDur = math.min(tonumber(item.durability) or maxDur, maxDur)
+						local ratio = (maxDur > 0) and (curDur / maxDur) or 1
+						return {
+							item = item,
+							def = def,
+							baseAtk = getWeaponBaseAttack(inv, def, item.up),
+							wType = def.weaponType or LocalPlayer:GetAttribute("WeaponType") or "OneHandedSword",
+							curDur = curDur,
+							maxDur = maxDur,
+							ratio = ratio,
+						}
+					end
+				end
+			end
+			return nil
+		end
+
+		local function countInvItem(inv, itemId)
+			local total = 0
+			if inv and type(inv.items) == "table" then
+				for _, it in ipairs(inv.items) do
+					if type(it) == "table" and it.id == itemId then
+						total = total + (tonumber(it.count) or tonumber(it.qty) or 1)
+					end
+				end
+			end
+			return total
+		end
+
+		local function hasItemIdInInv(inv, itemId)
+			return countInvItem(inv, itemId) > 0
+		end
+
+		local function findNearestFloorNPC(predicateFn)
+			local nd = LS.shared("NPCData")
+			local vd = LS.shared("VillagerData")
+			if type(nd) ~= "table" or type(vd) ~= "table" then return nil end
+			local curFloor = getCurrentFloor()
+			local hrp = getHRP()
+			local myPos = hrp and hrp.Position or Vector3.zero
+			local bestSafeId, bestSafeCF, bestSafeD = nil, nil, math.huge
+			local bestAnyId, bestAnyCF, bestAnyD = nil, nil, math.huge
+
+			for townName, town in pairs(vd) do
+				if type(town) == "table" and type(town.villagers) == "table" then
+					local fl = tonumber(town.floor) or 1
+					if fl == curFloor then
+						local isOutlaw = tostring(townName):lower():find("outlaw", 1, true) ~= nil
+						for _, v in ipairs(town.villagers) do
+							local npcId = type(v) == "table" and v.id or nil
+							local npcDef = npcId and nd[npcId]
+							if type(npcDef) == "table" and predicateFn(npcId, npcDef, townName) then
+								local cf = getNPCCFrame(npcId)
+								if cf then
+									local d = (cf.Position - myPos).Magnitude
+									if (not isOutlaw) and d < bestSafeD then
+										bestSafeId, bestSafeCF, bestSafeD = npcId, cf, d
+									end
+									if d < bestAnyD then
+										bestAnyId, bestAnyCF, bestAnyD = npcId, cf, d
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+			if bestSafeId then return bestSafeId, bestSafeCF, nd[bestSafeId] end
+			if bestAnyId then return bestAnyId, bestAnyCF, nd[bestAnyId] end
+			return nil
+		end
+
+		local function glideToNPC(npcId, abortFn)
+			local cf = getNPCCFrame(npcId)
+			if not cf then return false end
+			local hrp = getHRP()
+			if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
+				moveToCFrame(cf, nil, function()
+					if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
+						return true
+					end
+					local liveM = findVillagerNPC(npcId)
+					local curH = getHRP()
+					if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 12 then
+						return true
+					end
+					return false
+				end)
+			end
+			local liveM = findVillagerNPC(npcId)
+			if liveM and liveM:IsA("PVInstance") then
+				cf = liveM:GetPivot()
+				hrp = getHRP()
+				if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
+					moveToCFrame(cf, nil, function()
+						return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
+					end)
+				end
+			end
+			hrp = getHRP()
+			local finalCF = (liveM and liveM:IsA("PVInstance") and liveM:GetPivot()) or getNPCCFrame(npcId)
+			return (hrp ~= nil and finalCF ~= nil and (finalCF.Position - hrp.Position).Magnitude <= 15)
+		end
+
+		local function findNearestForge()
+			local hrp = getHRP()
+			local myPos = hrp and hrp.Position or Vector3.zero
+			local best, bestCF, bestD = nil, nil, math.huge
+			for _, inst in ipairs(CollectionService:GetTagged("CraftStation")) do
+				if inst:GetAttribute("Skill") == "Smithing" and inst:IsA("PVInstance") then
+					local cf = inst:GetPivot()
+					local d = (cf.Position - myPos).Magnitude
+					if d < bestD then
+						best, bestCF, bestD = inst, cf, d
+					end
+				end
+			end
+			return best, bestCF
+		end
+
+		GearMaint.countInvItem = countInvItem
+		GearMaint.findNearestForge = findNearestForge
+		GearMaint.glideToNPC = glideToNPC
+
+		-- Craft an item from `targetItems` (list of itemIds) at a Smithing forge for Main Quest objectives (e.g. FirstIngots, ADaggerOfYourOwn).
+		-- Returns: ("crafted") | ("need_gather", itemId) | ("busy") | ("fail")
+		function GearMaint.tryCraftQuestItem(targetItems, giverNpc, abortFn, depth)
+			depth = depth or 0
+			if depth > 2 then return "fail" end
+			local inv = LS.ps("InventoryState")
+			local ldata = LS.shared("LifeSkillData")
+			local rem = LS.getRemotes()
+			if not (inv and ldata and type(ldata.recipesFor) == "function" and rem and rem.LifeSkillRequest) then
+				return "fail"
+			end
+			local wantSet = {}
+			for _, id in ipairs(targetItems or {}) do
+				if type(id) == "string" and id ~= "" then wantSet[id] = true end
+			end
+			if not next(wantSet) then return "fail" end
+
+			local smithLvl = tonumber(LocalPlayer:GetAttribute("SmithingSkill")) or 0
+			local okR, recs = pcall(ldata.recipesFor, "Smithing")
+			if not (okR and type(recs) == "table") then return "fail" end
+
+			-- Pick best matching recipe: prefer recipes where we already have all inputs, then fewest missing inputs
+			local bestRec, bestMissing, bestScore = nil, nil, math.huge
+			for _, r in ipairs(recs) do
+				if type(r) == "table" and wantSet[r.item] and smithLvl >= (tonumber(r.proficiency) or 0) then
+					local missItem, missTotal, totalIn = nil, 0, 0
+					for _, inp in ipairs(r.inputs or {}) do
+						local req = tonumber(inp.count) or 1
+						local have = countInvItem(inv, inp.item)
+						totalIn = totalIn + req
+						if have < req then
+							missTotal = missTotal + (req - have)
+							if not missItem then missItem = inp.item end
+						end
+					end
+					local sc = (missTotal * 100) + totalIn
+					if sc < bestScore then
+						bestScore = sc
+						bestRec = r
+						bestMissing = missItem
+					end
+				end
+			end
+			if not bestRec then return "fail" end
+
+			-- Missing an input: either recursively smelt/craft it (e.g. IronIngot for IronDagger) or ask caller to mine/gather it!
+			if bestMissing then
+				for _, r2 in ipairs(recs) do
+					if type(r2) == "table" and r2.item == bestMissing and smithLvl >= (tonumber(r2.proficiency) or 0) then
+						return GearMaint.tryCraftQuestItem({ bestMissing }, giverNpc, abortFn, depth + 1)
+					end
+				end
+				return "need_gather", bestMissing
+			end
+
+			-- Stream forge if needed by gliding to giverNpc (e.g. Blacksmith Hagen)
+			local forge, forgeCF = findNearestForge()
+			if not (forge and forgeCF) and type(giverNpc) == "string" then
+				glideToNPC(giverNpc, abortFn)
+				task.wait(0.25)
+				forge, forgeCF = findNearestForge()
+			end
+			if not (forge and forgeCF) then return "fail" end
+
+			-- Ensure furnace has fuel
+			local furnace = ReplicatedStorage:FindFirstChild("Furnace")
+			local curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or 0
+			local fuelCfg = type(ldata.Fuel) == "table" and ldata.Fuel or nil
+			local perMake = (fuelCfg and tonumber(fuelCfg.perMake)) or 5
+			local fuelItem = nil
+			if curFuel < perMake then
+				local order = (fuelCfg and type(fuelCfg.order) == "table") and fuelCfg.order or { "Coal", "PineLog", "OakLog" }
+				for _, fId in ipairs(order) do
+					if countInvItem(inv, fId) >= 1 then
+						fuelItem = fId
+						break
+					end
+				end
+				if not fuelItem then
+					return "need_gather", "Coal"
+				end
+			end
+
+			local hrp = getHRP()
+			if hrp and (forgeCF.Position - hrp.Position).Magnitude > 10 then
+				moveToCFrame(forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
+			end
+			hrp = getHRP()
+			if not hrp or (forgeCF.Position - hrp.Position).Magnitude > 16 then
+				return "busy"
+			end
+			if fuelItem then
+				pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "AddFuel", fuelItem, 1)
+				task.wait(0.35)
+			end
+			local ch = getChar()
+			local shMod = LS.shared("Sheathe")
+			if ch and rem.CombatRequest and shMod and type(shMod.isSheathed) == "function" then
+				local okSh, isSh = pcall(shMod.isSheathed, ch)
+				if okSh and isSh == false then
+					pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
+					task.wait(0.30)
+				end
+			end
+			local fdata = LS.shared("ForgeData")
+			local barCF = nil
+			if fdata and type(fdata.barFor) == "function" then
+				local okB, b = pcall(fdata.barFor, forge, hrp.Position)
+				if okB then barCF = b end
+			end
+			local beforeCnt = countInvItem(inv, bestRec.item)
+			pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Craft", bestRec.id, 1, barCF)
+			local deadline = os.clock() + 4.5
+			while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
+				if countInvItem(inv, bestRec.item) > beforeCnt then
+					return "crafted"
+				end
+				task.wait(0.2)
+			end
+			return "busy"
+		end
+
+		local function pickBestWeaponUpgrade(eq, myLevel)
+			local inv = LS.ps("InventoryState")
+			local idata = LS.shared("ItemData")
+			local sdata = LS.shared("ShopData")
+			local ldata = LS.shared("LifeSkillData")
+			local ndata = LS.shared("NPCData")
+			local vdata = LS.shared("VillagerData")
+			if not (inv and idata and type(idata.Items) == "table") then return nil end
+
+			local curAtk = eq.baseAtk
+			local wType = eq.wType
+			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+			local smithLvl = tonumber(LocalPlayer:GetAttribute("SmithingSkill")) or 0
+			local best = nil
+
+			local function consider(cand)
+				if not best
+					or cand.atk > best.atk + 0.05
+					or (math.abs(cand.atk - best.atk) <= 0.05 and cand.mode == "craft" and best.mode ~= "craft") then
+					best = cand
+				end
+			end
+
+			-- 1) Craftable Smithing weapon upgrade (0 Col + chance to roll higher WeaponTier)
+			if ldata and type(ldata.recipesFor) == "function" then
+				local forge, forgeCF = findNearestForge()
+				if forge and forgeCF then
+					local furnace = game:GetService("ReplicatedStorage"):FindFirstChild("Furnace")
+					local curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or 0
+					local fuelCfg = type(ldata.Fuel) == "table" and ldata.Fuel or nil
+					local perMake = (fuelCfg and tonumber(fuelCfg.perMake)) or 5
+					local fuelItem = nil
+					if curFuel < perMake and fuelCfg and type(fuelCfg.order) == "table" then
+						for _, fId in ipairs(fuelCfg.order) do
+							if countInvItem(inv, fId) >= 1 then
+								fuelItem = fId
+								break
+							end
+						end
+					end
+					if curFuel >= perMake or fuelItem ~= nil then
+						local okR, recs = pcall(ldata.recipesFor, "Smithing")
+						if okR and type(recs) == "table" then
+							for _, r in ipairs(recs) do
+								if type(r) == "table" and type(r.item) == "string" then
+									local def = idata.Items[r.item]
+									if type(def) == "table" and (def.kind == "Weapon" or def.slot == "Weapon") and def.weaponType == wType then
+										local reqLvl = tonumber(def.level) or tonumber(def.minLevel) or 1
+										local profReq = tonumber(r.proficiency) or 0
+										if reqLvl <= myLevel and smithLvl >= profReq and not hasItemIdInInv(inv, r.item) then
+											local atk = getWeaponBaseAttack(inv, def, nil)
+											if atk > curAtk + 0.05 then
+												local isKnown = true
+												if type(ldata.known) == "function" then
+													local okK, resK = pcall(ldata.known, r, inv.materials)
+													isKnown = (okK and resK == true)
+												end
+												if isKnown and type(r.inputs) == "table" then
+													local hasAll = true
+													for _, inp in ipairs(r.inputs) do
+														if countInvItem(inv, inp.item) < (tonumber(inp.count) or 1) then
+															hasAll = false
+															break
+														end
+													end
+													if hasAll then
+														consider({
+															mode = "craft",
+															recipe = r,
+															itemId = r.item,
+															def = def,
+															atk = atk,
+															forge = forge,
+															forgeCF = forgeCF,
+															fuelItem = fuelItem,
+														})
+													end
+												end
+											end
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+
+			-- 2) Buyable Shop weapon upgrade on current floor (safe town shops preferred)
+			if type(sdata) == "table" and type(ndata) == "table" and type(vdata) == "table" then
+				local curFloor = getCurrentFloor()
+				local seenShops = {}
+				for townName, town in pairs(vdata) do
+					if type(town) == "table" and type(town.villagers) == "table" and (tonumber(town.floor) or 1) == curFloor then
+						local isOutlaw = tostring(townName):lower():find("outlaw", 1, true) ~= nil
+						for _, v in ipairs(town.villagers) do
+							local npcId = type(v) == "table" and v.id or nil
+							local npcDef = npcId and ndata[npcId]
+							local shopId = npcDef and npcDef.shop
+							local shopDef = shopId and sdata[shopId]
+							if type(shopDef) == "table" and type(shopDef.stock) == "table" and (not isOutlaw or not seenShops[shopId]) then
+								if not isOutlaw then seenShops[shopId] = npcId end
+								if getNPCCFrame(npcId) then
+									for _, entry in ipairs(shopDef.stock) do
+										local itemId = type(entry) == "table" and (entry.id or entry.itemId) or entry
+										local def = type(itemId) == "string" and idata.Items[itemId]
+										if type(def) == "table" and (def.kind == "Weapon" or def.slot == "Weapon") and def.weaponType == wType then
+											local reqLvl = tonumber(def.level) or tonumber(def.minLevel) or 1
+											local price = (type(entry) == "table" and tonumber(entry.price)) or tonumber(def.price) or 0
+											if reqLvl <= myLevel and price > 0 and col >= price and not hasItemIdInInv(inv, itemId) then
+												local atk = getWeaponBaseAttack(inv, def, nil)
+												if atk > curAtk + 0.05 then
+													consider({
+														mode = "buy",
+														npcId = npcId,
+														shopId = shopId,
+														itemId = itemId,
+														def = def,
+														atk = atk,
+														price = price,
+													})
+												end
+											end
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+
+			return best
+		end
+
+		function GearMaint.tryUpgradeWeapon(now, myLevel)
+			if now < (LV.upgradeFailUntil or 0) then return false end
+			local eq = getEquippedWeapon()
+			if not eq then return false end
+			local cooldown = (eq.ratio <= 0.20) and 4.5 or 12.0
+			if (now - (LV.lastUpgradeAt or 0)) < cooldown then return false end
+			LV.lastUpgradeAt = now
+
+			local cand = pickBestWeaponUpgrade(eq, myLevel)
+			if not cand then return false end
+
+			local rem = LS.getRemotes()
+			local inv = LS.ps("InventoryState")
+			if not (rem and inv) then return false end
+			local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
+
+			if cand.mode == "craft" and rem.LifeSkillRequest then
+				LV.status = "Auto Craft Weapon"
+				LV.targetText = tostring(cand.def.name or cand.itemId)
+				local hrp = getHRP()
+				if hrp and (cand.forgeCF.Position - hrp.Position).Magnitude > 10 then
+					moveToCFrame(cand.forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
+				end
+				hrp = getHRP()
+				if not hrp or (cand.forgeCF.Position - hrp.Position).Magnitude > 16 then
+					LV.upgradeFailUntil = os.clock() + 30
+					return false
+				end
+				if cand.fuelItem then
+					pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "AddFuel", cand.fuelItem, 1)
+					task.wait(0.35)
+				end
+				local ch = getChar()
+				local shMod = LS.shared("Sheathe")
+				if ch and rem.CombatRequest and shMod and type(shMod.isSheathed) == "function" then
+					local okSh, isSh = pcall(shMod.isSheathed, ch)
+					if okSh and isSh == false then
+						pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
+						task.wait(0.35)
+					end
+				end
+				local fdata = LS.shared("ForgeData")
+				local barCF = nil
+				if fdata and type(fdata.barFor) == "function" then
+					local okB, b = pcall(fdata.barFor, cand.forge, hrp.Position)
+					if okB then barCF = b end
+				end
+				pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Craft", cand.recipe.id, 1, barCF)
+				local deadline = os.clock() + 6.5
+				while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
+					if hasItemIdInInv(inv, cand.itemId) then break end
+					task.wait(0.25)
+				end
+				if hasItemIdInInv(inv, cand.itemId) then
+					tryAutoEquipBetterGear(os.clock(), myLevel, true)
+					local eqWait = os.clock() + 1.2
+					while os.clock() < eqWait and isAliveEpoch() do
+						local curEq = getEquippedWeapon()
+						if curEq and curEq.item.id == cand.itemId then break end
+						task.wait(0.08)
+					end
+					notify("Auto Upgrade", "Crafted & equipped " .. tostring(cand.def.name or cand.itemId), 3.5)
+					return true
+				end
+				LV.upgradeFailUntil = os.clock() + 45
+				return false
+			elseif cand.mode == "buy" and rem.InventoryRequest then
+				LV.status = "Auto Buy Weapon"
+				LV.targetText = ("%s (%d Col)"):format(tostring(cand.def.name or cand.itemId), cand.price)
+				if not glideToNPC(cand.npcId, abortFn) then
+					LV.upgradeFailUntil = os.clock() + 30
+					return false
+				end
+				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", cand.shopId, cand.itemId)
+				local deadline = os.clock() + 2.2
+				while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
+					if hasItemIdInInv(inv, cand.itemId) then break end
+					task.wait(0.15)
+				end
+				-- Fallback: if server requires opening shop dialogue first, talk + OpenShop + retry once
+				if not hasItemIdInInv(inv, cand.itemId) and rem.QuestRequest then
+					QR.desiredAction = "OpenShop"
+					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", cand.npcId)
+					task.wait(0.65)
+					QR.desiredAction = nil
+					pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", cand.shopId, cand.itemId)
+					local d2 = os.clock() + 2.0
+					while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
+						if hasItemIdInInv(inv, cand.itemId) then break end
+						task.wait(0.15)
+					end
+					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+				end
+				if hasItemIdInInv(inv, cand.itemId) then
+					tryAutoEquipBetterGear(os.clock(), myLevel, true)
+					local eqWait = os.clock() + 1.2
+					while os.clock() < eqWait and isAliveEpoch() do
+						local curEq = getEquippedWeapon()
+						if curEq and curEq.item.id == cand.itemId then break end
+						task.wait(0.08)
+					end
+					notify("Auto Upgrade", ("Bought & equipped %s (%d Col)"):format(tostring(cand.def.name or cand.itemId), cand.price), 3.5)
+					return true
+				end
+				LV.upgradeFailUntil = os.clock() + 45
+				return false
+			end
+			return false
+		end
+
+		function GearMaint.tryRepairWeapon(now)
+			if now < (LV.repairFailUntil or 0) or (now - (LV.lastRepairAt or 0)) < 8.0 then
+				return false
+			end
+			local eq = getEquippedWeapon()
+			if not eq or eq.maxDur <= 0 then return false end
+			local scfg = LS.shared("SmithConfig")
+			local warnRatio = (scfg and tonumber(scfg.WornWarning)) or 0.20
+			if eq.ratio > warnRatio then return false end
+
+			local missing = math.max(0, eq.maxDur - eq.curDur)
+			if missing <= 0 then return false end
+			local cost = missing
+			if scfg and type(scfg.repairCost) == "function" then
+				local okC, c = pcall(scfg.repairCost, missing)
+				if okC and type(c) == "number" then cost = c end
+			end
+			local sskills = LS.shared("StatSkills")
+			if cost > 0 and sskills and type(sskills.has) == "function" then
+				local okT, hasThrift = pcall(sskills.has, LocalPlayer, "Thrift")
+				if okT and hasThrift and type(sskills.Thrift) == "table" and tonumber(sskills.Thrift.repair) then
+					cost = math.max(1, math.ceil(cost * tonumber(sskills.Thrift.repair)))
+				end
+			end
+			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+			if cost <= 0 or col < cost then return false end
+
+			local rem = LS.getRemotes()
+			if not (rem and rem.SmithRequest) then return false end
+			local npcId = findNearestFloorNPC(function(_, npcDef)
+				return npcDef.smith == true
+			end)
+			if not npcId then return false end
+
+			LV.lastRepairAt = now
+			LV.status = "Auto Repair"
+			LV.targetText = ("%s (%d/%d)"):format(tostring(eq.def.name or eq.item.id), eq.curDur, eq.maxDur)
+			local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
+			if not glideToNPC(npcId, abortFn) then
+				LV.repairFailUntil = os.clock() + 30
+				return false
+			end
+
+			local oldDur = eq.curDur
+			pcall(rem.SmithRequest.FireServer, rem.SmithRequest, "Repair", eq.item.uid)
+			local function isRepaired()
+				local nowEq = getEquippedWeapon()
+				return nowEq ~= nil and nowEq.item.uid == eq.item.uid and nowEq.curDur > oldDur
+			end
+			local deadline = os.clock() + 2.2
+			while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
+				if isRepaired() then break end
+				task.wait(0.15)
+			end
+			if not isRepaired() and rem.QuestRequest then
+				QR.desiredAction = "OpenSmith"
+				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
+				task.wait(0.65)
+				QR.desiredAction = nil
+				pcall(rem.SmithRequest.FireServer, rem.SmithRequest, "Repair", eq.item.uid)
+				local d2 = os.clock() + 2.0
+				while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
+					if isRepaired() then break end
+					task.wait(0.15)
+				end
+				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+			end
+			if isRepaired() then
+				notify("Auto Repair", ("Repaired %s (%d Col)"):format(tostring(eq.def.name or eq.item.id), cost), 3.5)
+				return true
+			end
+			LV.repairFailUntil = os.clock() + 45
+			return false
+		end
+	end
+
+	-- Built-in: Auto travel to next unlocked floor when current floor mobs are outleveled by >= 3 levels
+	local function tryAutoAdvanceFloor(now, myLevel, maxFloorMobLvl)
+		if (now - LV.lastFloorCheckAt) < 15 then return false end
+		LV.lastFloorCheckAt = now
+		if type(maxFloorMobLvl) ~= "number" or myLevel < (maxFloorMobLvl + 3) then return false end
+
+		local curFloor = getCurrentFloor()
+		local nextFloor = curFloor + 1
+		local visitedStr = tostring(LocalPlayer:GetAttribute("VisitedFloors") or "")
+		local unlocked = false
+		for tok in visitedStr:gmatch("%d+") do
+			if tonumber(tok) == nextFloor then unlocked = true; break end
+		end
+		if not unlocked then return false end
+
+		local fd = LS.shared("FloorData")
+		if fd and type(fd.Floors) == "table" then
+			local fDef = fd.Floors[nextFloor] or fd.Floors[tostring(nextFloor)]
+			if not fDef or fDef.closed == true or fDef.hidden == true then return false end
+		end
+
+		local rem = LS.getRemotes()
+		if rem and rem.GateRequest then
+			LV.status = "Traveling -> Floor " .. tostring(nextFloor)
+			LV.targetText = "Outleveled Floor " .. tostring(curFloor)
+			notify("Auto Leveling", "Outleveled Floor " .. curFloor .. " — traveling to Floor " .. nextFloor .. "...", 3.5)
+			pcall(rem.GateRequest.FireServer, rem.GateRequest, "Travel", nextFloor)
+			task.wait(2)
+			return true
+		end
+		return false
+	end
+
+	-- Find an active uncompleted Daily Board combat contract whose target mob is safe on this floor
+	local function pickActiveDailyMob(myLevel)
+		local ds = LV.dailyState
+		if type(ds) ~= "table" or type(ds.offers) ~= "table" then return nil end
+		local md = LS.shared("MobData") or {}
+		local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
+		for _, offer in ipairs(ds.offers) do
+			if type(offer) == "table" and offer.taken and not offer.claimed and (tonumber(offer.have) or 0) < (tonumber(offer.count) or 1) then
+				if offer.kind == "kill" and type(offer.mob) == "string" then
+					local mInfo = md[offer.mob]
+					local mLvl = (mInfo and tonumber(mInfo.level)) or 1
+					local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+					if mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
+						local zcf, zName = getSpawnZoneForMob(offer.mob)
+						local live = findFreshMobById(offer.mob, os.clock())
+						if zcf or live then
+							return offer.mob, offer.have, offer.count, zcf, zName, live
+						end
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	-- Track XP & Level gains cleanly for live XP/hr telemetry
+	do
+		local prevLvl = getPlayerLevel()
+		local prevXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
+		local prevXpNext = tonumber(LocalPlayer:GetAttribute("XPToNext")) or 100
+
+		local function syncXpTelemetry()
+			local curLvl = getPlayerLevel()
+			local curXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
+			local curNext = tonumber(LocalPlayer:GetAttribute("XPToNext")) or prevXpNext
+			if S.level.enabled and LV.startTime > 0 then
+				if curLvl > prevLvl then
+					LV.totalXpGained = LV.totalXpGained + math.max(0, prevXpNext - prevXp) + curXp
+					LV.levelsGained = math.max(0, curLvl - LV.startLevel)
+				elseif curLvl == prevLvl and curXp > prevXp then
+					LV.totalXpGained = LV.totalXpGained + (curXp - prevXp)
+				end
+				local elapsed = math.max(1, os.clock() - LV.startTime)
+				LV.xpPerHour = math.floor((LV.totalXpGained / elapsed) * 3600)
+			end
+			prevLvl, prevXp, prevXpNext = curLvl, curXp, curNext
+		end
+
+		regConn(LocalPlayer:GetAttributeChangedSignal("XP"):Connect(syncXpTelemetry))
+		regConn(LocalPlayer:GetAttributeChangedSignal("Level"):Connect(syncXpTelemetry))
+	end
+
+	-- Listen to DailyEvent for built-in Daily Board streak & contract auto-claim
+	task.spawn(function()
+		local rem = LS.getRemotes()
+		local de = rem and rem.DailyEvent
+		if not de then return end
+		regConn(de.OnClientEvent:Connect(function(_, payload)
+			if not isAliveEpoch() or type(payload) ~= "table" then return end
+			LV.dailyState = payload
+		end))
+	end)
+
+	local function resetLevelSession()
+		LV.startLevel = getPlayerLevel()
+		LV.startTime = os.clock()
+		LV.totalXpGained = 0
+		LV.xpPerHour = 0
+		LV.levelsGained = 0
+		LV.retreating = false
+		local rem = LS.getRemotes()
+		if rem and rem.DailyRequest then
+			pcall(rem.DailyRequest.FireServer, rem.DailyRequest, "State")
+		end
+	end
+	ClientCtx.resetLevelSession = resetLevelSession
+
+	local function tryAutoSpendStats(now)
+		local build = S.level.statBuild
+		if not build or build == "Off" then return end
+		if (now - LV.lastStatAt) < 1.5 then return end
+		local pts = tonumber(LocalPlayer:GetAttribute("StatPoints")) or 0
+		if pts <= 0 then return end
+
+		local rem = LS.getRemotes()
+		local pr = rem and rem.ProfileRequest
+		if not pr then return end
+
+		local sd = LS.shared("StatData")
+		local trait = LocalPlayer:GetAttribute("Trait")
+		local openAll = LocalPlayer:GetAttribute("StatsOpen") == true
+		local function getCap(statId)
+			if sd and type(sd.capOf) == "function" then
+				local ok, c = pcall(sd.capOf, statId, trait, openAll)
+				if ok and type(c) == "number" then return c end
+			end
+			return (sd and tonumber(sd.Cap)) or 75
+		end
+		local function getRoom(statId)
+			local cur = tonumber(LocalPlayer:GetAttribute("Stat" .. statId)) or 0
+			return math.max(0, getCap(statId) - cur), cur
+		end
+
+		local TRAIT_STAT_PLANS = {
+			Warrior         = { { "Prowess", 50 }, { "Agility", 25 }, { "Prowess", 100 }, { "Survival", 25 }, { "Intelligence", 75 } },
+			Rogue           = { { "Agility", 25 }, { "Prowess", 25 }, { "Agility", 50 }, { "Prowess", 50 }, { "Agility", 100 }, { "Prowess", 75 } },
+			Survivalist     = { { "Prowess", 25 }, { "Survival", 25 }, { "Prowess", 50 }, { "Survival", 100 }, { "Agility", 25 } },
+			Leader          = { { "Prowess", 25 }, { "Command", 25 }, { "Command", 50 }, { "Prowess", 50 }, { "Command", 100 } },
+			Scholar         = { { "Prowess", 25 }, { "Intelligence", 25 }, { "Prowess", 50 }, { "Intelligence", 75 }, { "Intelligence", 100 } },
+			Blacksmith      = { { "Prowess", 25 }, { "Smithing", 25 }, { "Smithing", 50 }, { "Smithing", 100 }, { "Prowess", 50 } },
+			Alchemist       = { { "Prowess", 25 }, { "Brewing", 25 }, { "Brewing", 75 }, { "Brewing", 100 }, { "Prowess", 50 } },
+			Beasttamer      = { { "Taming", 25 }, { "Prowess", 25 }, { "Taming", 50 }, { "Taming", 100 }, { "Prowess", 50 } },
+			JackOfAllTrades = { { "Prowess", 25 }, { "Agility", 25 }, { "Prowess", 50 }, { "Survival", 25 }, { "Prowess", 75 }, { "Agility", 50 }, { "Intelligence", 50 } },
+		}
+
+		local alloc = {}
+		if build == "Smart (Auto Trait)" then
+			local plan = TRAIT_STAT_PLANS[tostring(trait or "")] or TRAIT_STAT_PLANS.JackOfAllTrades
+			local remPts = pts
+			local spent = {}
+			for _, step in ipairs(plan) do
+				if remPts <= 0 then break end
+				local stId, goal = step[1], step[2]
+				local room, cur = getRoom(stId)
+				local curEff = cur + (spent[stId] or 0)
+				local roomEff = math.max(0, room - (spent[stId] or 0))
+				local need = math.max(0, math.min(goal, cur + room) - curEff)
+				local give = math.min(remPts, roomEff, need)
+				if give > 0 then
+					alloc[stId] = (alloc[stId] or 0) + give
+					spent[stId] = (spent[stId] or 0) + give
+					remPts = remPts - give
+				end
+			end
+			-- Spillover after plan complete: invest into trait's primary stat or Prowess
+			if remPts > 0 then
+				local fallbackOrder = { "Prowess", "Agility", "Survival", "Intelligence" }
+				for _, stId in ipairs(fallbackOrder) do
+					if remPts <= 0 then break end
+					local room = math.max(0, (select(1, getRoom(stId))) - (spent[stId] or 0))
+					local give = math.min(remPts, room)
+					if give > 0 then
+						alloc[stId] = (alloc[stId] or 0) + give
+						spent[stId] = (spent[stId] or 0) + give
+						remPts = remPts - give
+					end
+				end
+			end
+		elseif build == "Balanced (Prowess+Survival)" then
+			local rP, cP = getRoom("Prowess")
+			local rS, cS = getRoom("Survival")
+			local remPts = pts
+			while remPts > 0 and (rP > 0 or rS > 0) do
+				if rP > 0 and (rS <= 0 or cP <= cS) then
+					alloc.Prowess = (alloc.Prowess or 0) + 1
+					rP, cP, remPts = rP - 1, cP + 1, remPts - 1
+				elseif rS > 0 then
+					alloc.Survival = (alloc.Survival or 0) + 1
+					rS, cS, remPts = rS - 1, cS + 1, remPts - 1
+				else
+					break
+				end
+			end
+		else
+			local room = getRoom(build)
+			local give = math.min(pts, room)
+			if give > 0 then alloc[build] = give end
+		end
+
+		if next(alloc) then
+			LV.lastStatAt = now
+			pcall(pr.FireServer, pr, "Stats", alloc)
+		end
+	end
+
+	local function tryUseHealPotionNow(now)
+		if (now - LV.lastPotAt) < 2.2 then return false end
+		local rem = LS.getRemotes()
+		local inv = LS.ps("InventoryState")
+		local idata = LS.shared("ItemData")
+		local itemsDef = idata and idata.Items or {}
+		if not (rem and rem.InventoryRequest and inv and type(inv.items) == "table") then return false end
+		for _, item in ipairs(inv.items) do
+			local def = itemsDef[item.id]
+			local isCons = (def and def.kind == "Consumable") or false
+			local nameStr = tostring((def and def.name) or item.id or ""):lower()
+			if (isCons or nameStr:find("potion", 1, true)) and (nameStr:find("heal", 1, true) or nameStr:find("potion", 1, true) or nameStr:find("hp", 1, true)) then
+				LV.lastPotAt = now
+				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", item.uid)
+				return true
+			end
+		end
+		return false
+	end
+
+	local function tryProcessDailyBoard(now, myLevel)
+		local rem = LS.getRemotes()
+		local dr = rem and rem.DailyRequest
+		if not dr then return false end
+		if not LV.dailyState then
+			if (now - LV.lastDailyReq) >= 8 then
+				LV.lastDailyReq = now
+				pcall(dr.FireServer, dr, "State")
+			end
+			return false
+		end
+		if (now - LV.lastDailyAt) < 3.0 then return false end
+
+		local ds = LV.dailyState
+		if ds.streakClaimed == false then
+			LV.lastDailyAt = now
+			pcall(dr.FireServer, dr, "Streak")
+			return false
+		end
+		if type(ds.offers) == "table" then
+			for idx, offer in ipairs(ds.offers) do
+				if type(offer) == "table" and offer.taken and not offer.claimed and (tonumber(offer.have) or 0) >= (tonumber(offer.count) or 1) then
+					LV.lastDailyAt = now
+					pcall(dr.FireServer, dr, "Claim", idx)
+					return false
+				end
+			end
+			-- If player has free daily slots and a DailyBoard is on this floor, take matching combat contracts
+			local taken = tonumber(ds.taken) or 0
+			local perDay = tonumber(ds.perDay) or 3
+			if taken < perDay then
+				local md = LS.shared("MobData") or {}
+				local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
+				local wantIdx = nil
+				for idx, offer in ipairs(ds.offers) do
+					if type(offer) == "table" and not offer.taken and not offer.claimed then
+						local mobId = offer.mob
+						local mInfo = mobId and md[mobId]
+						local okKind = (offer.kind == "hunt") or (offer.kind == "kill" and (not mInfo or (tonumber(mInfo.level) or 1) <= maxLvl))
+						if okKind then
+							wantIdx = idx
+							break
+						end
+					end
+				end
+				if wantIdx then
+					local board = CollectionService:GetTagged("DailyBoard")[1]
+					local hrp = getHRP()
+					if board and board:IsA("PVInstance") and hrp then
+						local bcf = board:GetPivot()
+						if (bcf.Position - hrp.Position).Magnitude > 14 then
+							LV.status = "Daily Board"
+							LV.targetText = "Taking Daily Contract"
+							moveToCFrame(bcf * CFrame.new(0, 2, -5), nil, function()
+								return (not S.level.enabled) or isGuardPaused()
+							end)
+						end
+						hrp = getHRP()
+						if hrp and (bcf.Position - hrp.Position).Magnitude <= 18 then
+							LV.lastDailyAt = now
+							pcall(dr.FireServer, dr, "Take", wantIdx)
+							task.wait(0.35)
+							return true
+						end
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local function isLevelQuestSafe(def, myLevel, qId, now, allowMainSub)
+		if type(def) ~= "table" or type(def.objectives) ~= "table" or #def.objectives == 0 then
+			return false
+		end
+		if qId and LV.questBlacklist[qId] and now and now < LV.questBlacklist[qId] then
+			return false
+		end
+		local md = LS.shared("MobData") or {}
+		local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
+		for _, obj in ipairs(def.objectives) do
+			if type(obj) ~= "table" or not LEVEL_QUEST_KINDS[obj.kind] then
+				return false
+			end
+			if obj.kind == "kill" and type(obj.mob) == "string" then
+				local mInfo = md[obj.mob]
+				if type(mInfo) == "table" then
+					local mLvl = tonumber(mInfo.level) or 1
+					local isFullBoss = mInfo.boss == true
+					local isMini = mInfo.miniboss == true
+					if isFullBoss then
+						if not S.level.includeBosses and myLevel < mLvl then return false end
+					elseif isMini then
+						-- Allow Main Quest minibosses (e.g. RazorbackBoar Lv.7 for TheRazorback / BigGame) once player meets quest level!
+						if not S.level.includeBosses then
+							if not (allowMainSub and myLevel >= (tonumber(def.minLevel) or 1) and mLvl <= maxLvl) then
+								return false
+							end
+						end
+					end
+					if mLvl > maxLvl then return false end
+				end
+			elseif obj.kind == "collect" then
+				-- Only accept collect quests whose item drops from a safe mob on the current floor
+				if not resolveCollectQuestMob(obj.item, myLevel) then
+					return false
+				end
+			elseif obj.kind == "gather" or obj.kind == "craft" or obj.kind == "carry" then
+				-- Only auto-run gather/craft/carry when driven by Main Quest chain (prevents detouring into random side crafts)
+				if not allowMainSub then
+					return false
+				end
+			end
+		end
+		return true
+	end
+
+	-- Resolve the highest-priority actionable Main Quest (or its required prerequisite sub-quest) on the current floor.
+	-- Ensures Auto Leveling clears all doable Main Quests first before falling back to one-time/repeatable quests!
+	local function resolveMainQuestStep(qs, qd, curFloor, myLevel, now)
+		if not (qs and type(qs.quests) == "table" and type(qd) == "table") then return nil end
+
+		local function resolveSubQuest(subId, mainName, depth)
+			if depth > 4 or type(subId) ~= "string" then return nil end
+			local subQ = qs.quests[subId]
+			local subDef = qd[subId]
+			if type(subQ) ~= "table" or type(subDef) ~= "table" then return nil end
+			if subQ.state == "done" then return nil end
+			if LV.questBlacklist[subId] and now < LV.questBlacklist[subId] then return nil end
+
+			if subQ.state == "ready" then
+				local npcId = subDef.turnIn or subDef.giver
+				if type(npcId) == "string" and getNPCCFrame(npcId) then
+					return { action = "turnin", qId = subId, def = subDef, npcId = npcId, mainName = mainName }
+				end
+				return nil
+			elseif subQ.state == "active" then
+				if isLevelQuestSafe(subDef, myLevel, subId, now, true) then
+					local subObj = getIncompleteObjective(subQ, subDef)
+					if subObj and LEVEL_QUEST_KINDS[subObj.kind] then
+						return { action = "do", qId = subId, def = subDef, qState = subQ, mainName = mainName }
+					end
+				end
+				return nil
+			elseif subQ.state == "available" then
+				if (tonumber(subDef.minLevel) or 1) <= myLevel
+					and isLevelQuestSafe(subDef, myLevel, subId, now, true)
+					and type(subDef.giver) == "string" and getNPCCFrame(subDef.giver) then
+					return { action = "accept", qId = subId, def = subDef, npcId = subDef.giver, mainName = mainName }
+				end
+				return nil
+			elseif subQ.state == "hidden" and type(subDef.after) == "string" then
+				return resolveSubQuest(subDef.after, mainName, depth + 1)
+			end
+			return nil
+		end
+
+		for qId, q in pairs(qs.quests) do
+			local def = qd[qId]
+			if type(q) == "table" and type(def) == "table" then
+				local isMain = (type(qs.isMain) == "function" and qs.isMain(qId)) or def.main == true
+				if isMain and getQuestFloor(qs, qId, def) == curFloor then
+					if q.state == "ready" then
+						local npcId = def.turnIn or def.giver
+						if type(npcId) == "string" and getNPCCFrame(npcId) then
+							return { action = "turnin", qId = qId, def = def, npcId = npcId, mainName = def.name or qId }
+						end
+					elseif q.state == "active" then
+						local counts = (type(q.counts) == "table") and q.counts or {}
+						for idx, obj in ipairs(def.objectives or {}) do
+							if type(obj) == "table" then
+								local need = tonumber(obj.count) or 1
+								local cur = tonumber(counts[idx]) or 0
+								if cur < need then
+									if obj.kind == "quest" and type(obj.quest) == "string" then
+										local step = resolveSubQuest(obj.quest, def.name or qId, 0)
+										if step then return step end
+									elseif obj.kind == "level" then
+										-- Level gate not yet reached: stop walking if inOrder, fall back to XP quests/mobs!
+										if def.inOrder then break end
+									elseif LEVEL_QUEST_KINDS[obj.kind] then
+										if isLevelQuestSafe(def, myLevel, qId, now, true) then
+											return { action = "do", qId = qId, def = def, qState = q, mainName = def.name or qId }
+										end
+									end
+									if def.inOrder then break end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	-- Shared helper to mine/gather an item node (e.g. Coal / IronOre) with StreamingEnabled fallback to giverNpc
+	local function doGatherItemStep(itemId, giverNpc, abortFn)
+		local node, reach = findGatherNodeForItem(itemId)
+		if not node then
+			if type(giverNpc) == "string" then
+				local ncf = getNPCCFrame(giverNpc)
+				local hrp = getHRP()
+				if ncf and hrp and (ncf.Position - hrp.Position).Magnitude > 45 then
+					LV.status = "Glide -> " .. tostring(giverNpc)
+					LV.targetText = "Stream " .. tostring(itemId) .. " nodes"
+					moveToCFrame(ncf + Vector3.new(0, 1.5, 4), nil, abortFn)
+					task.wait(0.35)
+					node, reach = findGatherNodeForItem(itemId)
+				end
+			end
+		end
+		if not node then return false end
+
+		local np = node:GetPivot().Position
+		local hrp = getHRP()
+		if hrp and (np - hrp.Position).Magnitude > math.max((reach or 7) - 1.5, 4.5) then
+			moveToCFrame(CFrame.new(np + Vector3.new(0, 2, 3.5)), nil, abortFn)
+		end
+		hrp = getHRP()
+		if not hrp or (np - hrp.Position).Magnitude > (reach or 7) + 4 then
+			return false
+		end
+		local rem = LS.getRemotes()
+		local ch = getChar()
+		local shMod = LS.shared("Sheathe")
+		if ch and rem and rem.CombatRequest and shMod and type(shMod.isSheathed) == "function" then
+			local okSh, isSh = pcall(shMod.isSheathed, ch)
+			if okSh and isSh == false then
+				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
+				task.wait(0.25)
+			end
+		end
+		if rem and rem.LifeSkillRequest then
+			setFlatFacing(ch, np)
+			pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Gather", node)
+			local deadline = os.clock() + 8.0
+			while os.clock() < deadline and isAliveEpoch() and S.level.enabled and not isGuardPaused() do
+				if not node.Parent or node:GetAttribute("Depleted") == true then
+					break
+				end
+				task.wait(0.2)
+			end
+			return true
+		end
+		return false
+	end
+
+	local function talkWithFailGuard(qId, npcId, now)
+		local ok = ClientCtx.talkToNPC(npcId, function() return not S.level.enabled end)
+		if not ok then
+			LV.questFailCount[qId] = (LV.questFailCount[qId] or 0) + 1
+			if LV.questFailCount[qId] >= 3 then
+				LV.questBlacklist[qId] = now + 90
+				LV.questFailCount[qId] = 0
+			end
+		else
+			LV.questFailCount[qId] = 0
+		end
+		return ok
+	end
+
+	-- Dynamically pick the highest-XP safe mob on the current floor using Workspace.SpawnZones + MobData
+	local function pickBestLevelingMob(myLevel, now)
+		local md = LS.shared("MobData") or {}
+		local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
+		local hrp = getHRP()
+		local myPos = hrp and hrp.Position or Vector3.zero
+
+		-- Gather candidate mob types from SpawnZones + live mobs on current floor
+		local candidates = {} -- [mobId] = { mobId, level, xp, hp, boss, zoneCF, zoneName, liveMob, liveDist }
+		local maxNonBossLvl = 1
+		local sz = Workspace:FindFirstChild("SpawnZones")
+		if sz then
+			for _, p in ipairs(sz:GetChildren()) do
+				if p:IsA("BasePart") then
+					local mId = p:GetAttribute("Mob")
+					if type(mId) == "string" and mId ~= "" then
+						local info = md[mId]
+						local mLvl = (info and tonumber(info.level)) or 1
+						local isBoss = (info and (info.boss == true or info.miniboss == true)) or false
+						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
+						local entry = candidates[mId]
+						local dZone = (p.Position - myPos).Magnitude
+						if not entry then
+							entry = {
+								mobId = mId,
+								level = mLvl,
+								xp    = (info and tonumber(info.xp)) or 10,
+								hp    = (info and tonumber(info.hp)) or 100,
+								boss  = isBoss,
+								zoneCF = p.CFrame,
+								zoneName = p.Name,
+								zoneDist = dZone,
+								liveMob = nil,
+								liveDist = math.huge,
+							}
+							candidates[mId] = entry
+						elseif dZone < entry.zoneDist then
+							entry.zoneCF = p.CFrame
+							entry.zoneName = p.Name
+							entry.zoneDist = dZone
+						end
+					end
+				end
+			end
+		end
+
+		for _, h in ipairs(getAllMobs(nil)) do
+			if not isMobBlacklisted(h, now) and not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
+				local mId = getMobId(h)
+				if type(mId) == "string" and mId ~= "" then
+					local cf = getMobCF(h)
+					if cf then
+						local d = (cf.Position - myPos).Magnitude
+						local info = md[mId]
+						local mLvl = (info and tonumber(info.level)) or 1
+						local isBoss = isBossModel(h) or (info and (info.boss == true or info.miniboss == true)) or false
+						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
+						local entry = candidates[mId]
+						if not entry then
+							entry = {
+								mobId = mId,
+								level = mLvl,
+								xp    = (info and tonumber(info.xp)) or 10,
+								hp    = (info and tonumber(info.hp)) or 100,
+								boss  = isBoss,
+								zoneCF = cf,
+								zoneName = getMobDisplayName(h),
+								zoneDist = d,
+								liveMob = h,
+								liveDist = d,
+							}
+							candidates[mId] = entry
+						elseif d < entry.liveDist then
+							entry.liveMob = h
+							entry.liveDist = d
+						end
+					end
+				end
+			end
+		end
+
+		-- Prefer highest-XP safe mobs (level <= maxLvl); fallback to lowest-level non-boss mob if player is underleveled for floor
+		local bestSafe, bestSafeScore = nil, -math.huge
+		local bestFallback, lowestLvl = nil, math.huge
+
+		for _, c in pairs(candidates) do
+			if (not c.boss) or S.level.includeBosses then
+				if c.level < lowestLvl or (c.level == lowestLvl and bestFallback and c.xp > bestFallback.xp) then
+					lowestLvl = c.level
+					bestFallback = c
+				end
+				if c.level <= maxLvl then
+					-- Score favors high XP per mob + matching level + slight bonus if already alive nearby
+					local xpScore = c.xp * 10 + c.level * 15
+					local liveBonus = c.liveMob and (c.liveDist <= 140 and 35 or 10) or 0
+					local distPen = math.min((c.liveMob and c.liveDist or c.zoneDist) * 0.04, 25)
+					local score = xpScore + liveBonus - distPen
+					if score > bestSafeScore then
+						bestSafeScore = score
+						bestSafe = c
+					end
+				end
+			end
+		end
+
+		return bestSafe or bestFallback, maxNonBossLvl
+	end
+
+	spawnLoop("AutoLeveler", function()
+		local now = os.clock()
+		local dt = math.clamp(now - LV.lastLoopT, 0.01, 0.25)
+		LV.lastLoopT = now
+
+		if not S.level.enabled or isGuardPaused() or not isLocalAlive() then
+			if not S.level.enabled then
+				LV.status = "Idle"
+				LV.targetText = "-"
+				LV.retreating = false
+			else
+				LV.status = isGuardPaused() and "Guard Paused" or "Waiting Respawn"
+			end
+			task.wait(0.25)
+			return
+		end
+
+		if LV.startTime <= 0 then
+			resetLevelSession()
+		end
+
+		local myLevel = getPlayerLevel()
+		local targetLvl = tonumber(S.level.targetLevel) or 0
+		if targetLvl > 0 and myLevel >= targetLvl then
+			LV.status = "Reached Lv." .. tostring(myLevel)
+			LV.targetText = "Target Complete"
+			S.level.enabled = false
+			ClientCtx.cancelMove()
+			if ClientCtx.Toggles and ClientCtx.Toggles.LevelEnabled then
+				pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
+			end
+			notify("Auto Leveling", "Reached Target Level " .. tostring(myLevel) .. "!", 4)
+			task.wait(0.5)
+			return
+		end
+
+		-- Built-in: Auto-spend StatPoints & equip stronger gear drops
+		tryAutoSpendStats(now)
+		tryAutoEquipBetterGear(now, myLevel)
+
+		-- Built-in: Safe low-HP retreat (<38% HP -> heal back to >=75%) to avoid -10% DeathXPLoss
+		local ch = getChar()
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local hrp = getHRP(ch)
+		if hum and hum.MaxHealth > 0 and hrp then
+			local hpPct = (hum.Health / hum.MaxHealth) * 100
+			if hpPct <= 38 then
+				LV.retreating = true
+			elseif hpPct >= 75 then
+				LV.retreating = false
+			end
+			if LV.retreating then
+				tryUseHealPotionNow(now)
+				LV.status = ("Healing (%.0f%% HP)"):format(hpPct)
+				LV.targetText = "Disengaging to regen"
+				local nearMobs = {}
+				local sumPos, cnt = Vector3.zero, 0
+				for _, m in ipairs(getAllMobs(44)) do
+					local mcf = getMobCF(m)
+					if mcf then
+						nearMobs[#nearMobs + 1] = mcf.Position
+						sumPos = sumPos + mcf.Position
+						cnt = cnt + 1
+					end
+				end
+				if cnt > 0 then
+					-- Sample 12 radial escape directions & verify SOLID ground + wall-free path (NEVER retreat into hollow cliffs/void!)
+					local standH = ClientCtx.getStandHeight and ClientCtx.getStandHeight(ch) or 2.8
+					local centroid = sumPos / cnt
+					local awayVec = Vector3.new(hrp.Position.X - centroid.X, 0, hrp.Position.Z - centroid.Z)
+					local baseAng = awayVec.Magnitude > 0.2 and math.atan2(awayVec.Z, awayVec.X) or 0
+					local bestPos, bestScore = nil, -math.huge
+
+					local function evalRetreatPath(dir, dist)
+						local prevY = hrp.Position.Y
+						local endPos = nil
+						for stepIdx = 1, 4 do
+							local d = dist * (stepIdx / 4)
+							local prevP = hrp.Position + dir * (dist * ((stepIdx - 1) / 4))
+							if ClientCtx.hasWallAhead and ClientCtx.hasWallAhead(Vector3.new(prevP.X, prevY, prevP.Z), dir, (dist / 4) + 2.0) then
+								return nil
+							end
+							local wx = hrp.Position.X + dir.X * d
+							local wz = hrp.Position.Z + dir.Z * d
+							local wy = ClientCtx.findGroundY and ClientCtx.findGroundY(wx, wz, prevY) or nil
+							if wy == nil then
+								return nil
+							end
+							local targetY = wy + standH
+							-- Reject steep uphill cliff walls (+9) or deep abyss drops (-22)
+							if (targetY - prevY) > 9 or (prevY - targetY) > 22 then
+								return nil
+							end
+							prevY = targetY
+							endPos = Vector3.new(wx, targetY, wz)
+						end
+						if not endPos then return nil end
+						local minMobD = math.huge
+						for _, mp in ipairs(nearMobs) do
+							local md = Vector3.new(endPos.X - mp.X, 0, endPos.Z - mp.Z).Magnitude
+							if md < minMobD then minMobD = md end
+						end
+						-- Prefer maximizing distance from mobs + slightly preferring flat/downhill open ground over uphill cliffs
+						local hillBonus = math.clamp((hrp.Position.Y - endPos.Y) * 0.4, -6, 8)
+						return endPos, minMobD + hillBonus
+					end
+
+					for _, dist in ipairs({ 36, 22 }) do
+						for k = 0, 11 do
+							local ang = baseAng + (k * math.pi / 6)
+							local candDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+							local pos, sc = evalRetreatPath(candDir, dist)
+							if pos and sc > bestScore then
+								bestPos, bestScore = pos, sc
+							end
+						end
+						if bestPos then break end
+					end
+
+					if bestPos then
+						moveToCFrame(CFrame.new(bestPos), nil, function()
+							return (not S.level.enabled) or isGuardPaused() or (not LV.retreating)
+						end)
+					else
+						-- Cornered near cliff: drop noclip so character stays solidly planted on terrain while healing
+						ClientCtx.setNoclipOwner("Combat", false)
+					end
+				end
+				task.wait(0.35)
+				return
+			end
+		end
+
+		-- Built-in: Auto upgrade next-tier weapon (Craft/Buy) & Auto Repair when durability <= 20%
+		if GearMaint.tryUpgradeWeapon(now, myLevel) then
+			return
+		end
+		if GearMaint.tryRepairWeapon(now) then
+			return
+		end
+
+		-- Built-in: Daily Board streak / claim / contract pick
+		if tryProcessDailyBoard(now, myLevel) then
+			return
+		end
+
+		-- Phase 1 (Smart Mode): Turn-in READY quests, finish ACTIVE safe quests, or accept highest-XP AVAILABLE safe quest
+		if S.level.mode ~= "Mobs Only" then
+			local qs = LS.ps("QuestState")
+			local qd = LS.shared("QuestData")
+			if qs and type(qs.quests) == "table" and type(qd) == "table" then
+				local curFloor = getCurrentFloor()
+
+				-- 1A) Turn in READY quests immediately
+				for qId, q in pairs(qs.quests) do
+					local def = qd[qId]
+					if type(q) == "table" and q.state == "ready" and type(def) == "table" and getQuestFloor(qs, qId, def) == curFloor then
+						if not (LV.questBlacklist[qId] and now < LV.questBlacklist[qId]) then
+							local npcId = def.turnIn or def.giver
+							if type(npcId) == "string" and getNPCCFrame(npcId) then
+								QR.desiredQuestId = qId
+								LV.status = "Quest Turn-In"
+								LV.targetText = tostring(def.name or qId)
+								if (now - QR.lastTalkAt) >= 1.2 then
+									talkWithFailGuard(qId, npcId, now)
+								end
+								task.wait(0.45)
+								return
+							end
+						end
+					end
+				end
+
+				-- 1A.5) PRIORITY #1: Active Main Quest chain on current floor!
+				-- Always progress/complete Main Quest prerequisites first (unlocking huge Main Quest XP chains),
+				-- then smoothly fall back to one-time & repeatable quests once all doable Main Quest steps are depleted.
+				local mainStep = resolveMainQuestStep(qs, qd, curFloor, myLevel, now)
+				if mainStep then
+					if mainStep.action == "turnin" then
+						QR.desiredQuestId = mainStep.qId
+						LV.status = "Main Turn-In"
+						LV.targetText = tostring(mainStep.def.name or mainStep.qId)
+						if (now - QR.lastTalkAt) >= 1.2 then
+							talkWithFailGuard(mainStep.qId, mainStep.npcId, now)
+						end
+						task.wait(0.45)
+						return
+					elseif mainStep.action == "accept" then
+						QR.desiredQuestId = mainStep.qId
+						LV.status = "Main Accept"
+						LV.targetText = tostring(mainStep.def.name or mainStep.qId) .. " (" .. tostring(mainStep.mainName) .. ")"
+						if (now - QR.lastTalkAt) >= 1.2 then
+							talkWithFailGuard(mainStep.qId, mainStep.npcId, now)
+						end
+						task.wait(0.5)
+						return
+					end
+				end
+
+				-- Pre-scan best AVAILABLE safe leveling quest (prefer one-time quests over repeatables, then highest XP)
+				local bestQId, bestQDef, bestQScore = nil, nil, -1
+				if not mainStep then
+					for qId, q in pairs(qs.quests) do
+						local def = qd[qId]
+						if type(q) == "table" and q.state == "available" and type(def) == "table" then
+							if getQuestFloor(qs, qId, def) == curFloor and (tonumber(def.minLevel) or 1) <= myLevel then
+								if type(def.giver) == "string" and isLevelQuestSafe(def, myLevel, qId, now, false) and getNPCCFrame(def.giver) then
+									local qScore = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 50
+									if not def.repeatable then
+										qScore = qScore + 5000
+									end
+									if def.objectives[1] and (def.objectives[1].kind == "kill" or def.objectives[1].kind == "collect") then
+										qScore = qScore + 100
+									end
+									if qScore > bestQScore then
+										bestQScore = qScore
+										bestQId = qId
+										bestQDef = def
+									end
+								end
+							end
+						end
+					end
+				end
+
+				-- 1B) Pick Main Quest active sub-quest FIRST; otherwise pick highest-priority ACTIVE safe quest
+				local actId, actDef, actState, actScore, actPrefix = nil, nil, nil, -1, "Quest: "
+				if mainStep and mainStep.action == "do" then
+					actId, actDef, actState, actScore = mainStep.qId, mainStep.def, mainStep.qState, 1000000
+					actPrefix = "Main: "
+				else
+					for qId, q in pairs(qs.quests) do
+						local def = qd[qId]
+						if type(q) == "table" and q.state == "active" and type(def) == "table" and getQuestFloor(qs, qId, def) == curFloor then
+							if isLevelQuestSafe(def, myLevel, qId, now, false) then
+								local obj = getIncompleteObjective(q, def)
+								if obj and LEVEL_QUEST_KINDS[obj.kind] then
+									local qScore = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 50
+									if not def.repeatable then
+										qScore = qScore + 5000
+									end
+									if qScore > actScore then
+										actId, actDef, actState, actScore = qId, def, q, qScore
+									end
+								end
+							end
+						end
+					end
+				end
+
+				-- If no Main Quest step is active and an available quest outranks our active repeatable/low-XP quest, grab it first
+				if (not mainStep) and bestQId and bestQDef and (not actId or bestQScore >= math.max(actScore * 2, actScore + 150)) then
+					QR.desiredQuestId = bestQId
+					LV.status = "Accept Quest"
+					LV.targetText = tostring(bestQDef.name or bestQId)
+					if (now - QR.lastTalkAt) >= 1.2 then
+						talkWithFailGuard(bestQId, bestQDef.giver, now)
+					end
+					task.wait(0.5)
+					return
+				end
+
+				if actId and actDef then
+					local obj = getIncompleteObjective(actState, actDef)
+					if obj then
+						QR.desiredQuestId = actId
+						LV.status = actPrefix .. tostring(actDef.name or actId)
+						LV.targetText = tostring(obj.text or obj.kind)
+
+						local huntMobId = nil
+						if obj.kind == "kill" and type(obj.mob) == "string" then
+							huntMobId = obj.mob
+						elseif obj.kind == "collect" and type(obj.item) == "string" then
+							huntMobId = resolveCollectQuestMob(obj.item, myLevel)
+						end
+
+						if huntMobId then
+							local mob = findFreshMobById(huntMobId, now)
+							if mob and isMobAlive(mob) then
+								engageWithStuckGuard(mob, dt, now)
+								RunService.Heartbeat:Wait()
+								return
+							else
+								local zcf, zName = getSpawnZoneForMob(huntMobId)
+								if zcf and hrp and (hrp.Position - zcf.Position).Magnitude > 24 and not isMoveActive() then
+									LV.status = "Running -> " .. tostring(zName or huntMobId)
+									moveToCFrame(zcf + Vector3.new(0, 2, 0), nil, function()
+										return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(huntMobId, os.clock()) ~= nil)
+									end)
+								end
+								task.wait(0.2)
+								return
+							end
+						elseif obj.kind == "carry" and type(obj.who) == "string" then
+							local carrying = LocalPlayer:GetAttribute("Carrying")
+							local npcTarget = (carrying == obj.who) and (actDef.turnIn or actDef.giver) or (obj.from or obj.who)
+							LV.status = (carrying == obj.who) and ("Carry -> " .. tostring(npcTarget)) or ("Pick Up " .. tostring(obj.who))
+							if type(npcTarget) == "string" and (now - QR.lastTalkAt) >= 1.2 then
+								talkWithFailGuard(actId, npcTarget, now)
+							end
+							task.wait(0.45)
+							return
+						elseif obj.kind == "gather" and type(obj.item) == "string" then
+							local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
+							if not doGatherItemStep(obj.item, actDef.giver, abortFn) then
+								LV.questFailCount[actId] = (LV.questFailCount[actId] or 0) + 1
+								if LV.questFailCount[actId] >= 4 then
+									LV.questBlacklist[actId] = now + 90
+									LV.questFailCount[actId] = 0
+								end
+								task.wait(0.5)
+							end
+							return
+						elseif obj.kind == "craft" then
+							local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
+							local targets = (type(obj.items) == "table" and #obj.items > 0) and obj.items or { obj.item }
+							local res, extra = GearMaint.tryCraftQuestItem(targets, actDef.giver, abortFn)
+							if res == "need_gather" and type(extra) == "string" then
+								LV.status = "Mine " .. extra .. " (Main)"
+								doGatherItemStep(extra, "MinerBrock", abortFn)
+							elseif res == "fail" then
+								LV.questFailCount[actId] = (LV.questFailCount[actId] or 0) + 1
+								if LV.questFailCount[actId] >= 3 then
+									LV.questBlacklist[actId] = now + 90
+									LV.questFailCount[actId] = 0
+								end
+								task.wait(0.5)
+							else
+								task.wait(0.35)
+							end
+							return
+						elseif (obj.kind == "talk" or obj.kind == "deliver") and type(obj.who) == "string" then
+							if (now - QR.lastTalkAt) >= 1.2 then
+								talkWithFailGuard(actId, obj.who, now)
+							end
+							task.wait(0.45)
+							return
+						elseif obj.kind == "reach" then
+							local pos = parseVec3(obj.at)
+							if pos and hrp and (hrp.Position - pos).Magnitude > 6 then
+								moveToCFrame(CFrame.new(pos + Vector3.new(0, 2, 0)), nil, function()
+									return (not S.level.enabled) or isGuardPaused()
+								end)
+							end
+							task.wait(0.35)
+							return
+						elseif obj.kind == "train" then
+							local dummy = findTrainingDummy()
+							if dummy then
+								engageWithStuckGuard(dummy, dt, now)
+								RunService.Heartbeat:Wait()
+								return
+							end
+						end
+					end
+				end
+
+				-- 1C) Fallback accept if no active quest
+				if bestQId and bestQDef then
+					QR.desiredQuestId = bestQId
+					LV.status = "Accept Quest"
+					LV.targetText = tostring(bestQDef.name or bestQId)
+					if (now - QR.lastTalkAt) >= 1.2 then
+						talkWithFailGuard(bestQId, bestQDef.giver, now)
+					end
+					task.wait(0.5)
+					return
+				end
+			end
+		end
+
+		-- Phase 1D: Prioritize active Daily Board combat contract target before generic mob grind
+		local dMobId, dHave, dCount, dZoneCF, dZoneName, dLive = pickActiveDailyMob(myLevel)
+		if dMobId then
+			LV.targetText = ("Daily: %s (%d/%d)"):format(dMobId, tonumber(dHave) or 0, tonumber(dCount) or 1)
+			local dTarget = (dLive and isMobAlive(dLive)) and dLive or findFreshMobById(dMobId, now)
+			if dTarget and isMobAlive(dTarget) then
+				LV.status = "Daily Grind: " .. getMobDisplayName(dTarget)
+				engageWithStuckGuard(dTarget, dt, now)
+				RunService.Heartbeat:Wait()
+				return
+			elseif dZoneCF and hrp and (hrp.Position - dZoneCF.Position).Magnitude > 24 and not isMoveActive() then
+				LV.status = "Daily Glide -> " .. tostring(dZoneName or dMobId)
+				moveToCFrame(dZoneCF + Vector3.new(0, 3.5, 0), nil, function()
+					return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(dMobId, os.clock()) ~= nil)
+				end)
+				return
+			end
+		end
+
+		-- Phase 2: Grind highest-XP level-matched mob on current floor (or auto-advance floor if outleveled)
+		local pick, maxNonBossLvl = pickBestLevelingMob(myLevel, now)
+		if tryAutoAdvanceFloor(now, myLevel, maxNonBossLvl) then
+			return
+		end
+		if not pick then
+			LV.status = "No Mobs Found"
+			LV.targetText = "-"
+			task.wait(0.5)
+			return
+		end
+
+		LV.targetText = ("%s (Lv.%d · %d XP)"):format(pick.mobId, pick.level, pick.xp)
+		local targetMob = (pick.liveMob and isMobAlive(pick.liveMob) and not isMobBlacklisted(pick.liveMob, now)) and pick.liveMob or findFreshMobById(pick.mobId, now)
+
+		if targetMob and isMobAlive(targetMob) then
+			LV.status = "Grinding " .. getMobDisplayName(targetMob)
+			engageWithStuckGuard(targetMob, dt, now)
+			RunService.Heartbeat:Wait()
+		elseif pick.zoneCF and hrp then
+			if (hrp.Position - pick.zoneCF.Position).Magnitude > 24 and not isMoveActive() then
+				LV.status = "Gliding -> " .. tostring(pick.zoneName or pick.mobId)
+				moveToCFrame(pick.zoneCF + Vector3.new(0, 3.5, 0), nil, function()
+					return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(pick.mobId, os.clock()) ~= nil)
+				end)
+			else
+				LV.status = "Waiting Spawn (" .. pick.mobId .. ")"
+				task.wait(0.25)
+			end
+		else
+			task.wait(0.25)
+		end
+	end)
+end)() end

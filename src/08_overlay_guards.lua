@@ -1,7 +1,7 @@
 -- ============================================================================
 -- FLUFFY (LINK START) — 08 ANTI-DETECT GUARDS, CHARACTER ENHANCEMENTS & ESP
 -- ============================================================================
-do
+do (function()
 	local Players           = game:GetService("Players")
 	local RunService        = game:GetService("RunService")
 	local Workspace         = game:GetService("Workspace")
@@ -9,6 +9,8 @@ do
 	local VirtualUser       = game:GetService("VirtualUser")
 	local CollectionService = game:GetService("CollectionService")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local UserInputService  = game:GetService("UserInputService")
+	local CoreGui           = game:GetService("CoreGui")
 	local LocalPlayer       = Players.LocalPlayer
 
 	local S, LS             = ClientCtx.S, ClientCtx.LS
@@ -357,4 +359,314 @@ do
 		end
 		task.wait(0.18)
 	end)
-end
+
+	-- ========================================================================
+	-- 5. MULTI-ACCOUNT LOW-POWER ENGINE (SMART 3D OFF, FPS CAP, POTATO & AFK)
+	-- ========================================================================
+	local perfState = {
+		threeDOff     = false,
+		fpsCap        = 0,
+		windowFocused = true,
+		potatoActive  = false,
+	}
+	ClientCtx.PerfState = perfState
+
+	if type(iswindowactive) == "function" then
+		local okA, act = pcall(iswindowactive)
+		if okA and type(act) == "boolean" then
+			perfState.windowFocused = act
+		end
+	end
+
+	local applied3dOff = false
+	local appliedFpsCap = nil
+	local appliedPotato = false
+	local origPotatoLight = nil
+	local origPotatoTerrain = nil
+	local origPostFx = setmetatable({}, { __mode = "k" })
+	local origWorldVfx = setmetatable({}, { __mode = "k" })
+	local overlayGui, overlayTitle, overlayBody, overlaySub = nil, nil, nil, nil
+
+	local function ensureLowPowerOverlay()
+		if overlayGui and overlayGui.Parent then return overlayGui end
+		local parent = nil
+		if type(gethui) == "function" then
+			local okH, hui = pcall(gethui)
+			if okH and hui then parent = hui end
+		end
+		if not parent then
+			parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
+		end
+		if not parent then return nil end
+
+		local sg = Instance.new("ScreenGui")
+		sg.Name = "ClientLowPowerOverlay"
+		sg.ResetOnSpawn = false
+		sg.IgnoreGuiInset = true
+		sg.DisplayOrder = 50
+		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
+		sg.Parent = parent
+
+		local bg = Instance.new("Frame")
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
+		bg.BorderSizePixel = 0
+		bg.Parent = sg
+
+		local card = Instance.new("Frame")
+		card.Size = UDim2.fromOffset(420, 190)
+		card.AnchorPoint = Vector2.new(0.5, 0.5)
+		card.Position = UDim2.fromScale(0.5, 0.5)
+		card.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+		card.BorderSizePixel = 0
+		card.Parent = bg
+		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+		local stroke = Instance.new("UIStroke", card)
+		stroke.Color = Color3.fromRGB(52, 58, 70)
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -24, 0, 28)
+		title.Position = UDim2.fromOffset(12, 14)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.GothamBold
+		title.TextSize = 16
+		title.TextColor3 = Color3.fromRGB(163, 230, 53)
+		title.Text = "FLUFFY · LOW-POWER AFK"
+		title.Parent = card
+
+		local body = Instance.new("TextLabel")
+		body.Size = UDim2.new(1, -24, 0, 54)
+		body.Position = UDim2.fromOffset(12, 46)
+		body.BackgroundTransparency = 1
+		body.Font = Enum.Font.GothamMedium
+		body.TextSize = 13
+		body.TextColor3 = Color3.fromRGB(235, 238, 244)
+		body.TextWrapped = true
+		body.Text = "3D Rendering paused to save GPU & RAM."
+		body.Parent = card
+
+		local sub = Instance.new("TextLabel")
+		sub.Size = UDim2.new(1, -24, 0, 36)
+		sub.Position = UDim2.fromOffset(12, 102)
+		sub.BackgroundTransparency = 1
+		sub.Font = Enum.Font.Gotham
+		sub.TextSize = 12
+		sub.TextColor3 = Color3.fromRGB(154, 160, 174)
+		sub.TextWrapped = true
+		sub.Text = "Press RightShift for Hub Menu"
+		sub.Parent = card
+
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.fromOffset(170, 30)
+		btn.AnchorPoint = Vector2.new(0.5, 1)
+		btn.Position = UDim2.new(0.5, 0, 1, -14)
+		btn.BackgroundColor3 = Color3.fromRGB(38, 44, 56)
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 12
+		btn.TextColor3 = Color3.fromRGB(240, 242, 246)
+		btn.Text = "Restore 3D View"
+		btn.AutoButtonColor = true
+		btn.BorderSizePixel = 0
+		btn.Parent = card
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+		btn.MouseButton1Click:Connect(function()
+			S.perf.disable3d = false
+			local lib = ClientCtx.Library
+			if lib and lib.Toggles and lib.Toggles.PerfDisable3d then
+				pcall(lib.Toggles.PerfDisable3d.SetValue, lib.Toggles.PerfDisable3d, false)
+			end
+			if type(ClientCtx.syncLowPower) == "function" then
+				ClientCtx.syncLowPower()
+			end
+		end)
+
+		overlayGui, overlayTitle, overlayBody, overlaySub = sg, title, body, sub
+		return sg
+	end
+
+	local function isVfxClass(inst)
+		return inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam")
+			or inst:IsA("Fire") or inst:IsA("Smoke") or inst:IsA("Sparkles")
+	end
+
+	local function applyPotatoGraphics(enable)
+		if enable and not appliedPotato then
+			appliedPotato = true
+			perfState.potatoActive = true
+			pcall(function()
+				origPotatoLight = { GlobalShadows = Lighting.GlobalShadows }
+				Lighting.GlobalShadows = false
+				for _, ch in ipairs(Lighting:GetChildren()) do
+					if ch:IsA("PostEffect") then
+						origPostFx[ch] = ch.Enabled
+						ch.Enabled = false
+					end
+				end
+				local ter = Workspace:FindFirstChildOfClass("Terrain")
+				if ter then
+					origPotatoTerrain = {
+						WaterWaveSize = ter.WaterWaveSize,
+						WaterWaveSpeed = ter.WaterWaveSpeed,
+						WaterReflectance = ter.WaterReflectance,
+						WaterTransparency = ter.WaterTransparency,
+					}
+					ter.WaterWaveSize = 0
+					ter.WaterWaveSpeed = 0
+					ter.WaterReflectance = 0
+					ter.WaterTransparency = 0
+				end
+				local myChar = getChar()
+				for _, inst in ipairs(Workspace:GetDescendants()) do
+					if isVfxClass(inst) then
+						local skip = (myChar and inst:IsDescendantOf(myChar))
+							or (espHolder and inst:IsDescendantOf(espHolder))
+						if not skip and inst.Enabled == true then
+							origWorldVfx[inst] = true
+							inst.Enabled = false
+						end
+					end
+				end
+			end)
+		elseif (not enable) and appliedPotato then
+			appliedPotato = false
+			perfState.potatoActive = false
+			pcall(function()
+				if origPotatoLight then
+					Lighting.GlobalShadows = origPotatoLight.GlobalShadows
+					origPotatoLight = nil
+				end
+				for fx, wasOn in pairs(origPostFx) do
+					if fx and fx.Parent then pcall(function() fx.Enabled = wasOn end) end
+					origPostFx[fx] = nil
+				end
+				if origPotatoTerrain then
+					local ter = Workspace:FindFirstChildOfClass("Terrain")
+					if ter then
+						ter.WaterWaveSize = origPotatoTerrain.WaterWaveSize
+						ter.WaterWaveSpeed = origPotatoTerrain.WaterWaveSpeed
+						ter.WaterReflectance = origPotatoTerrain.WaterReflectance
+						ter.WaterTransparency = origPotatoTerrain.WaterTransparency
+					end
+					origPotatoTerrain = nil
+				end
+				for vfx, wasOn in pairs(origWorldVfx) do
+					if vfx and vfx.Parent then pcall(function() vfx.Enabled = wasOn end) end
+					origWorldVfx[vfx] = nil
+				end
+			end)
+		end
+	end
+
+	local function updateLowPowerOverlayText()
+		if not (overlayGui and overlayGui.Enabled and overlayTitle and overlayBody and overlaySub) then return end
+		local pName = S.ui.hideName and "Hidden" or tostring(LocalPlayer.Name)
+		local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+		local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+		local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+		local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+		local fs = ClientCtx.FishState
+		local line1
+		if S.fish.enabled and fs then
+			line1 = ("Fish: %s | Catches: %d (%d/hr) | Perf: %d | 2x: %d"):format(
+				tostring(fs.status or "Idle"), fs.catches or 0, fs.fishPerHour or 0, fs.perfects or 0, fs.doubles or 0
+			)
+		elseif S.level.enabled and ClientCtx.Leveler then
+			line1 = ("Leveler: %s | Target: %s"):format(tostring(ClientCtx.Leveler.status or "Idle"), tostring(ClientCtx.Leveler.targetText or "-"))
+		else
+			line1 = "Status: Running in Low-Power Mode (3D Rendering OFF)"
+		end
+		overlayTitle.Text = ("FLUFFY · %s (Lv.%d · %d Col)"):format(pName, lv, col)
+		overlayBody.Text = line1
+		overlaySub.Text = ("Fish Lv.%d · Cook Lv.%d · Blue Carp: %d · Hearts: %d · FPS Cap: %s"):format(
+			fProf, cProf, (fs and fs.blueCarps) or 0, (fs and fs.cardinals) or 0,
+			perfState.fpsCap > 0 and tostring(perfState.fpsCap) or "Default"
+		)
+	end
+
+	local function syncLowPower()
+		if not isAliveEpoch() then return end
+		local lp = S.perf
+		if type(lp) ~= "table" then return end
+
+		local active = (lp.lowPower == true)
+		local want3dOff = active and (lp.disable3d == true) and ((lp.disable3dBgOnly ~= true) or (not perfState.windowFocused))
+		if want3dOff ~= applied3dOff then
+			applied3dOff = want3dOff
+			perfState.threeDOff = want3dOff
+			pcall(RunService.Set3dRenderingEnabled, RunService, not want3dOff)
+		end
+
+		local wantFps = nil
+		if active and lp.fpsCapEnabled == true then
+			if perfState.windowFocused then
+				wantFps = math.clamp(math.floor(tonumber(lp.fpsFocused) or 60), 15, 240)
+			else
+				wantFps = math.clamp(math.floor(tonumber(lp.fpsBackground) or 20), 15, 120)
+			end
+		end
+		if type(setfpscap) == "function" then
+			if wantFps and wantFps ~= appliedFpsCap then
+				appliedFpsCap = wantFps
+				perfState.fpsCap = wantFps
+				pcall(setfpscap, wantFps)
+			elseif (not wantFps) and appliedFpsCap ~= nil then
+				local restoreFps = math.max(60, math.floor(tonumber(lp.fpsFocused) or 60))
+				appliedFpsCap = nil
+				perfState.fpsCap = 0
+				pcall(setfpscap, restoreFps)
+			end
+		else
+			perfState.fpsCap = 0
+		end
+
+		applyPotatoGraphics(active and lp.potatoGraphics == true)
+
+		local wantOverlay = active and (lp.blackOverlay == true) and applied3dOff
+		if wantOverlay then
+			local sg = ensureLowPowerOverlay()
+			if sg then
+				sg.Enabled = true
+				updateLowPowerOverlayText()
+			end
+		elseif overlayGui and overlayGui.Parent then
+			overlayGui.Enabled = false
+		end
+	end
+	ClientCtx.syncLowPower = syncLowPower
+
+	regConn(UserInputService.WindowFocused:Connect(function()
+		if not isAliveEpoch() then return end
+		perfState.windowFocused = true
+		syncLowPower()
+	end))
+	regConn(UserInputService.WindowFocusReleased:Connect(function()
+		if not isAliveEpoch() then return end
+		perfState.windowFocused = false
+		syncLowPower()
+	end))
+
+	regCleanup(function()
+		if applied3dOff then
+			applied3dOff = false
+			pcall(RunService.Set3dRenderingEnabled, RunService, true)
+		end
+		if appliedFpsCap ~= nil and type(setfpscap) == "function" then
+			local restoreFps = math.max(60, math.floor(tonumber(S.perf and S.perf.fpsFocused) or 60))
+			appliedFpsCap = nil
+			pcall(setfpscap, restoreFps)
+		end
+		applyPotatoGraphics(false)
+		if overlayGui then pcall(function() overlayGui:Destroy() end); overlayGui = nil end
+	end)
+
+	spawnLoop("PerfSaverLoop", function()
+		if type(iswindowactive) == "function" then
+			local okA, act = pcall(iswindowactive)
+			if okA and type(act) == "boolean" then
+				perfState.windowFocused = act
+			end
+		end
+		syncLowPower()
+		task.wait(0.75)
+	end)
+end)() end

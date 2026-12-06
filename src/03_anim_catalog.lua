@@ -9,7 +9,7 @@
 --   5. ReplicatedStorage.Shared.MobClips (251 procedural mob clips with windup/impact/length)
 --   6. ReplicatedStorage.Animations & KeyframeSequence markers
 --   7. Universal AnimationPlayed hook + Runtime Auto-Learn for ANY unseen AnimationId
-do
+do (function()
 	local S  = ClientCtx.S
 	local LS = ClientCtx.LS
 	local isAliveEpoch = ClientCtx.isAliveEpoch
@@ -715,4 +715,4 @@ do
 	regCleanup(function()
 		PE.flushCalibrations(true)
 	end)
-end
+end)() end

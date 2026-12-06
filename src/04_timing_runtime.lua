@@ -1,7 +1,7 @@
 -- ============================================================================
 -- FLUFFY (LINK START) — 04 TIMING RUNTIME, ALL BOSS/PVP MOVES, CLASH & 3D HITBOX
 -- ============================================================================
-do
+do (function()
 	local Players           = game:GetService("Players")
 	local RunService        = game:GetService("RunService")
 	local Workspace         = game:GetService("Workspace")
@@ -64,6 +64,82 @@ do
 	local lastParryAttacker = nil
 	local lastDefendedAnimId = nil
 	local blockSeqToken = 0
+
+	-- Built-in Auto Feint-Cancel state (tracks both manual CombatClient & bot M1/Heavy/Skill windups!)
+	local localAttackKind = nil          -- "m1" | "heavy" | "skill"
+	local localAttackFeintUntil = 0
+	local nextFeintAt = { m1 = 0, heavy = 0, skill = 0 }
+
+	do
+		local pa = LS.shared("PoseAnimator")
+		if type(pa) == "table" and type(pa.playAction) == "function" and type(pa.windup) == "function" then
+			local origPlayAction = pa.playAction
+			local origWindup = pa.windup
+			local sd = LS.shared("SkillData")
+			local ccMod = LS.shared("CombatConfig")
+			local tol = (ccMod and tonumber(ccMod.TimingTolerance)) or 0.10
+
+			pa.playAction = function(charArg, mv, ...)
+				if isAliveEpoch() and charArg == getChar() and type(mv) == "table" then
+					local nowT = os.clock()
+					local wu = tonumber(mv.windup) or 0
+					if wu > 0.04 then
+						local h1 = type(mv.hits) == "table" and mv.hits[1]
+						local hitAt = (h1 and tonumber(h1.at)) or tonumber(mv.motion) or 0.05
+						local isSkill = type(mv.id) == "string" and type(sd) == "table" and sd[mv.id] ~= nil
+						local isHeavy = (not isSkill) and (mv.m2 ~= nil)
+						localAttackKind = isSkill and "skill" or (isHeavy and "heavy" or "m1")
+						localAttackFeintUntil = nowT + math.max(wu + hitAt - (tol * 0.5), wu * 0.85)
+					end
+				end
+				return origPlayAction(charArg, mv, ...)
+			end
+
+			pa.windup = function(charArg, sk, ...)
+				if isAliveEpoch() and charArg == getChar() and type(sk) == "table" then
+					local nowT = os.clock()
+					local wu = tonumber(sk.windup) or 0.45
+					if wu > 0.04 then
+						localAttackKind = "skill"
+						localAttackFeintUntil = nowT + wu
+					end
+				end
+				return origWindup(charArg, sk, ...)
+			end
+
+			regCleanup(function()
+				if pa.playAction ~= origPlayAction then pa.playAction = origPlayAction end
+				if pa.windup ~= origWindup then pa.windup = origWindup end
+			end)
+		end
+	end
+
+	local function tryFeintCancelBeforeParry(char, cr, now)
+		if not localAttackKind or now >= localAttackFeintUntil then return false end
+		local kind = localAttackKind
+		if now < (nextFeintAt[kind] or 0) then return false end
+
+		local ccMod = LS.shared("CombatConfig")
+		local fCfg = (ccMod and type(ccMod.Feint) == "table") and ccMod.Feint or {}
+		local cd = (kind == "m1" and (tonumber(fCfg.m1Cooldown) or 1.0))
+			or (kind == "heavy" and (tonumber(fCfg.heavyCooldown) or 3.0))
+			or (tonumber(fCfg.skillCooldown) or 4.0)
+		local rec = tonumber(fCfg.recovery) or 0.20
+
+		local ok
+		if kind == "m1" then
+			ok = pcall(cr.FireServer, cr, "Feint", "m1")
+		else
+			ok = pcall(cr.FireServer, cr, "Feint")
+		end
+		if not ok then return false end
+
+		nextFeintAt[kind] = now + cd
+		localAttackFeintUntil = 0
+		localAttackKind = nil
+		LS.playFeintAnim(char, rec)
+		return true
+	end
 	local lastTelegraphByAttacker = setmetatable({}, { __mode = "k" })
 	local lastHandledByAttacker   = setmetatable({}, { __mode = "k" })
 	local activeProjectiles = {}
@@ -189,9 +265,16 @@ do
 			local outerR = (tonumber(geo.outerRadius) or rng) + pad
 			return horizDist >= innerR and horizDist <= outerR
 		elseif shape == "lane" or shape == "box" then
-			local wid = (tonumber(geo.width) or 8) + pad * 1.4
-			local zMin = -rng - off
-			local zMax = 2.5 + pad * 0.5 - off
+			local rawRng = tonumber(geo.range) or 10
+			local effPad = geo.tightMelee and math.min(pad, 1.35) or math.min(pad, 2.2)
+			local effRng = rawRng + effPad
+			-- Close omnidirectional catch ONLY inside true strike reach (<= 5.5m) so attachBehind at 6.3m doesn't trigger ghost parries & burn 1.2s CD!
+			if horizDist <= math.min(rawRng * 0.92, 5.5) then
+				return true
+			end
+			local wid = (tonumber(geo.width) or 8) + effPad
+			local zMin = -effRng - off
+			local zMax = (geo.tightMelee and 2.2 or 3.0) - off
 			return math.abs(localPt.X) <= wid * 0.5 and localPt.Z >= zMin and localPt.Z <= zMax
 		else -- "cone"
 			if horizDist > rng then return false end
@@ -292,6 +375,7 @@ do
 		if not blockingActive then return end
 		blockingActive = false
 		blockSeqToken = blockSeqToken + 1
+		LS.playUnblockAnim(getChar())
 		local rem = LS.getRemotes()
 		local cr = rem and rem.CombatRequest
 		if cr and cr:IsA("RemoteEvent") then
@@ -396,7 +480,7 @@ do
 			if acf then
 				local toAtt = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
 				if toAtt.Magnitude > 0.2 then
-					char:PivotTo(CFrame.lookAt(hrp.Position, hrp.Position + toAtt.Unit))
+					hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toAtt.Unit)
 				end
 			end
 		end
@@ -409,6 +493,7 @@ do
 			local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF)
 			local ok = pcall(cr.FireServer, cr, "Dodge", dDir)
 			if not ok then return false end
+			LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
 			nextDodgeAt = now + cc.dodgeCooldown
 			nextDefense = now + 0.20
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
@@ -445,9 +530,14 @@ do
 
 			local stunAttr = char:GetAttribute("StunnedUntil")
 			local isStunned = type(stunAttr) == "number" and srvNow < stunAttr
+			local feinted = (not isStunned) and tryFeintCancelBeforeParry(char, cr, now) or false
 			local blockArg = isStunned and "parry" or true
 			local ok = pcall(cr.FireServer, cr, "Block", blockArg)
 			if not ok then return false end
+			LS.playParryAnim(char, isStunned, cc.parryWindow)
+			if feinted then
+				PE.pushLog("FEINT_PARRY", attLabel, item.source, { note = "Feint->Parry" })
+			end
 
 			local holdSec = math.clamp((tonumber(S.parry.holdMs) or 210) / 1000, 0.14, cc.parryWindow + cc.tapBlock)
 			blockingActive = true
@@ -682,7 +772,13 @@ do
 						local dir = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
 						if dir.Magnitude > 0.1 then
 							task.defer(function()
-								pcall(cr.FireServer, cr, "Attack", "Combo1", dir.Unit, 9001 + (nextSeq % 900))
+								local cbt = ClientCtx.Combat
+								local seq = (cbt and type(cbt.nextAttackSeq) == "function") and cbt.nextAttackSeq() or (9001 + (nextSeq % 900))
+								if cbt and type(cbt.notifyExternalSwing) == "function" then
+									cbt.notifyExternalSwing(0.62)
+								end
+								pcall(cr.FireServer, cr, "Attack", "Combo1", dir.Unit, seq)
+								LS.playAttackAnim(char, "Combo1", 1)
 							end)
 						end
 					end
@@ -749,9 +845,10 @@ do
 				lastTelegraphByAttacker[handle] = now + totalWindup
 			end
 
+			-- Note: Boss Deathblows (tell == "deathblow") cannot be dodged/blocked and MUST be parried.
 			local isUnblockable = (atk and atk.unblockable)
-				or (tellStr == "unblockable" or tellStr == "deathblow")
-				or (attackId == "deathblow" or attackId == "unblockable")
+				or (tellStr == "unblockable")
+				or (attackId == "unblockable")
 			local scale = tonumber(handle:GetAttribute("Scale")) or 1
 			local atLeft  = (atk and atk.atLeft or 0) * scale
 			local atAhead = (atk and atk.atAhead or 0) * scale
@@ -809,16 +906,21 @@ do
 					unblockable = isUnblockable,
 					hitFired    = false,
 				}
-				-- Also enqueue initial telegraph if already point-blank
-				enqueueThreat({
-					attacker    = handle,
-					source      = moveLabel,
-					geoSource   = "MOBDATA_CHARGE",
-					geo         = { shape = "lane", range = math.min((atk.range or 18) * scale, 16), width = wid, offset = 0 },
-					hitAt       = now + totalWindup,
-					forceDodge  = isUnblockable,
-					unblockable = isUnblockable,
-				})
+				-- Only enqueue immediate point-blank impact if attacker is already within 5.5 studs;
+				-- mid/long-range charges are handled accurately per-frame by activeCharges swept-capsule TTC!
+				local acfNow = getActorCF(handle)
+				local myHrp = getHRP()
+				if acfNow and myHrp and (acfNow.Position - myHrp.Position).Magnitude <= 5.5 then
+					enqueueThreat({
+						attacker    = handle,
+						source      = moveLabel,
+						geoSource   = "MOBDATA_CHARGE",
+						geo         = { shape = "lane", range = 5.5, width = wid, offset = 0 },
+						hitAt       = now + totalWindup,
+						forceDodge  = isUnblockable,
+						unblockable = isUnblockable,
+					})
+				end
 				return
 			end
 
@@ -891,7 +993,7 @@ do
 				elseif atk.kind == "hammerThrow" or atk.kind == "throw" or atk.kind == "growth" then
 					geo = { shape = "lane", range = (atk.range or 30) * scale, width = (atk.width or 9) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0 }
 				else
-					geo = { shape = "lane", range = (atk.range or 10) * scale, width = (atk.width or 9) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0 }
+					geo = { shape = "lane", range = (atk.range or 10) * scale, width = (atk.width or 9) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0, tightMelee = true }
 				end
 			else
 				geo = { shape = "cone", range = 12 * scale, angle = 155, offset = 0 }
@@ -902,9 +1004,9 @@ do
 			local clip = (clipMap and type(clipName) == "string") and clipMap[clipName] or nil
 
 			if clip and type(clip.impact) == "table" and #clip.impact > 1 then
-				local wu = clip.windup > 0 and clip.windup or totalWindup
+				local firstImp = tonumber(clip.impact[1]) or (clip.windup > 0 and clip.windup or totalWindup)
 				for hIdx, impT in ipairs(clip.impact) do
-					local delta = math.max(impT - wu, 0)
+					local delta = math.max((tonumber(impT) or firstImp) - firstImp, 0)
 					enqueueThreat({
 						attacker    = handle,
 						source      = moveLabel .. "#" .. hIdx,
@@ -998,7 +1100,7 @@ do
 		if evName == "AoE" and S.parry.parryAoE then
 			local pos, radius, duration, tell, srcMob = args[1], args[2], args[3], args[4], args[5]
 			if typeof(pos) == "Vector3" and type(radius) == "number" and type(duration) == "number" then
-				local isUnblock = (tell == "unblockable" or tell == "deathblow")
+				local isUnblock = (tell == "unblockable")
 				enqueueThreat({
 					attacker      = srcMob or "AoE",
 					source        = "AoE Zone",
@@ -1099,14 +1201,16 @@ do
 			return
 		end
 
-		-- Full PvP Player & Bot Actions ("Action", actor, subKind, weaponType, moveKey, speedTag)
+		-- Full PvP Player & Bot Actions ("Action", actor, subKind, moveKey, weaponType, speedTag)
+		-- Verified against CombatClient L4535: local v1, text_7, text_8, v2, v3 = ... (text_8=moveKey, v2=weaponType)
 		if evName == "Action" then
-			local rawActor, subKind, weaponType, moveKey, speedTag = args[1], args[2], args[3], args[4], args[5]
+			local rawActor, subKind, moveKey, weaponType, speedTag = args[1], args[2], args[3], args[4], args[5]
 			if not actorAllowed(rawActor) then return end
 			local cc = LS.shared("CombatConfig")
 			local po = LS.shared("PlayerOf")
 			local hs = LS.shared("HolySword")
-			local pl = po and type(po.character) == "function" and po.character(rawActor) or Players:GetPlayerFromCharacter(rawActor)
+			local actorModel = resolveMobModel(rawActor) or rawActor
+			local pl = po and type(po.character) == "function" and po.character(actorModel) or Players:GetPlayerFromCharacter(actorModel)
 			local wpId = pl and pl:GetAttribute("WeaponId") or nil
 			local haste = (cc and type(cc.hasteOf) == "function") and cc.hasteOf(pl) or nil
 			local shield = (cc and type(cc.shieldOf) == "function") and cc.shieldOf(pl) or false
@@ -1358,24 +1462,40 @@ do
 		local hrp = getHRP()
 		if not hrp then return end
 
-		-- Swept-capsule TTC for active charging mobs (Boar, Bear, Illfang Rush, SkullReaper Charge)
+		local pingComp = effectivePingComp()
+		local leadSec = (tonumber(S.parry.leadMs) or 10) / 1000
+		local minReact = (tonumber(S.parry.minReactMs) or 15) / 1000
+		local cc = getCombatConsts()
+		local parryOpenWindow = math.clamp((cc.parryWindow * 0.42) + leadSec + pingComp, 0.08, cc.parryWindow + 0.04)
+		local dodgeOpenWindow = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp, 0.08, cc.dodgeIFrames)
+
+		-- Swept-capsule TTC for active charging mobs (MountainRam, Boar, Bear, Illfang Rush, SkullReaper Charge)
 		for handle, ch in pairs(activeCharges) do
 			if now >= ch.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
 				activeCharges[handle] = nil
-			elseif now >= ch.startsAt - 0.05 and not ch.hitFired then
+			elseif now >= ch.startsAt - math.max(0.30, parryOpenWindow + 0.08) and not ch.hitFired then
 				local acf = getActorCF(handle)
 				if acf then
-					local vel = getActorVel(handle)
-					if vel.Magnitude < 5 then vel = acf.LookVector * ch.speed end
-					local ttc = computeProjectileTTC(acf.Position, vel, ch.width * 0.5, hrp.Position, hrp.AssemblyLinearVelocity, 2.6, 0.9)
-					if ttc then
+					local rawVel = getActorVel(handle)
+					local dir = (rawVel.Magnitude >= (ch.speed * 0.55)) and rawVel.Unit or acf.LookVector
+					local chargeVel = dir * math.max(rawVel.Magnitude, ch.speed)
+					local waitBeforeStart = math.max(0, ch.startsAt - now)
+					local ttc = computeProjectileTTC(acf.Position, chargeVel, ch.width * 0.5 + 1.2, hrp.Position, Vector3.zero, 2.8, 0.9)
+					local effTtc = ttc and (ttc + waitBeforeStart) or nil
+					local curDist = (acf.Position - hrp.Position).Magnitude
+					-- Close-range charge (including when attached behind mob so LookVector points away until charge start):
+					-- trigger by parryOpenWindow + 0.05 (RTT-compensated), NOT fixed 0.08s which arrives late at >=70ms ping!
+					if now >= ch.startsAt - (parryOpenWindow + 0.05) and curDist <= (ch.width * 0.5 + 9.5) then
+						effTtc = math.min(effTtc or waitBeforeStart, waitBeforeStart)
+					end
+					if effTtc and effTtc <= (parryOpenWindow + 0.07) then
 						ch.hitFired = true
 						enqueueThreat({
 							attacker    = handle,
 							source      = ch.source,
 							geoSource   = "SWEPT_CHARGE_TTC",
-							geo         = { shape = "circle", range = ch.width + 6, offset = 0 },
-							hitAt       = now + ttc,
+							geo         = { shape = "circle", range = ch.width + 8, offset = 0 },
+							hitAt       = now + effTtc,
 							forceDodge  = ch.unblockable,
 							unblockable = ch.unblockable,
 						})
@@ -1435,13 +1555,6 @@ do
 
 		table.sort(queue, function(a, b) return a.hitAt < b.hitAt end)
 
-		local pingComp = effectivePingComp()
-		local leadSec = (tonumber(S.parry.leadMs) or 10) / 1000
-		local minReact = (tonumber(S.parry.minReactMs) or 15) / 1000
-		local cc = getCombatConsts()
-		local parryOpenWindow = math.clamp((cc.parryWindow * 0.42) + leadSec + pingComp, 0.08, cc.parryWindow + 0.04)
-		local dodgeOpenWindow = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp, 0.08, cc.dodgeIFrames)
-
 		for _, item in ipairs(queue) do
 			local eta = item.hitAt - now
 			local triggerWin = item.forceDodge and dodgeOpenWindow or parryOpenWindow
@@ -1460,6 +1573,58 @@ do
 
 		updateHitboxVisuals(now, parryOpenWindow)
 	end))
+
+	-- Expose soonest incoming threat ETA so Auto Farm / Auto Leveling holds swings instead of locking out Block/Parry
+	function PE.getSoonestIncomingEta(maxLookahead)
+		if not S.parry.enabled then return nil end
+		local now = os.clock()
+		local cap = tonumber(maxLookahead) or 0.85
+		local soonest = nil
+		for _, item in ipairs(queue) do
+			if not item.handled then
+				local eta = item.hitAt - now
+				if eta >= -0.04 and eta <= cap then
+					if threatInside(item, math.max(eta, 0)) then
+						if not soonest or eta < soonest then
+							soonest = eta
+						end
+					end
+				end
+			end
+		end
+		-- Also hold bot swings when an active charge (e.g. RamCharge / Boar) is closing in so M1 doesn't lock out Block
+		local hrp = getHRP()
+		if hrp then
+			for handle, ch in pairs(activeCharges) do
+				if not ch.hitFired and now < ch.endsAt and handle.Parent and not isFriendlyOrDead(handle) then
+					local acf = getActorCF(handle)
+					if acf then
+						local waitStart = math.max(0, ch.startsAt - now)
+						if waitStart <= cap then
+							local curDist = (acf.Position - hrp.Position).Magnitude
+							if curDist <= (ch.width * 0.5 + 8.5) then
+								if not soonest or waitStart < soonest then
+									soonest = waitStart
+								end
+							else
+								local rawVel = getActorVel(handle)
+								local dir = (rawVel.Magnitude >= (ch.speed * 0.55)) and rawVel.Unit or acf.LookVector
+								local chargeVel = dir * math.max(rawVel.Magnitude, ch.speed)
+								local ttc = computeProjectileTTC(acf.Position, chargeVel, ch.width * 0.5 + 1.5, hrp.Position, Vector3.zero, 3.0, cap)
+								if ttc then
+									local eta = ttc + waitStart
+									if eta <= cap and (not soonest or eta < soonest) then
+										soonest = eta
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return soonest
+	end
 
 	-- ========================================================================
 	-- 8. LIVE PARRY TELEMETRY HUD
@@ -1637,4 +1802,4 @@ do
 		PE.flushCalibrations(false)
 		task.wait(0.12)
 	end)
-end
+end)() end

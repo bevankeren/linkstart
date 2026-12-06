@@ -1,7 +1,7 @@
 -- ============================================================================
--- FLUFFY (LINK START) — 10 UI BUILDER (10-TAB UX, STATUS & SAVEMANAGER)
+-- FLUFFY (LINK START) — 10 UI BUILDER (CLEAN 10-TAB UX, BUILT-INS & SAVEMANAGER)
 -- ============================================================================
-do
+do (function()
 	_G.__ClientPreUIId = type(getthreadidentity) == "function" and getthreadidentity() or -1
 	if type(setthreadidentity) == "function" then
 		pcall(setthreadidentity, 8)
@@ -22,6 +22,34 @@ do
 		local spawnLoop   = ClientCtx.spawnLoop
 		local getPingSec  = ClientCtx.getPingSec
 		local notify      = ClientCtx.notify
+
+		-- Enforce built-in engine defaults (always active, no clutter toggles needed)
+		S.farm.autoCombo          = true
+		S.farm.autoUnsheathe      = true
+		S.farm.useSmoothGlide     = true
+		S.parry.supportAllAnims   = true
+		S.parry.autoLearn         = true
+		S.parry.skipFeints        = true
+		S.parry.skipZeroDamage    = true
+		S.parry.dodgeUnblockables = true
+		S.parry.autoClash         = true
+		S.parry.autoPin           = true
+		S.parry.pingComp          = true
+		S.parry.predictVel        = true
+		S.parry.hitboxCheck       = true
+		S.quest.autoAccept        = true
+		S.quest.autoTurnIn        = true
+		S.quest.autoDialogue      = true
+		S.gather.autoStrike       = true
+		S.gather.autoMoveToNode   = true
+		S.fish.autoCast           = true
+		S.fish.autoHook           = true
+		S.fish.autoReel           = true
+		S.fish.perfectLand        = true
+		S.travel.autoSettle       = true
+		S.travel.wallAvoid        = true
+		S.player.antiAfk          = true
+		S.guard.serverMoveBackoff = true
 
 		local uiReady = false
 		local function notifyToggle(title, enabled, onText)
@@ -115,6 +143,7 @@ do
 			end
 		end
 
+		-- Clean multi-dropdown bound to a map table of string keys
 		local function bindMulti(box, id, text, tbl, key, keysOrder, tooltip)
 			local values, defaults = {}, {}
 			for _, k in ipairs(keysOrder) do
@@ -128,6 +157,28 @@ do
 					if not ready or type(selected) ~= "table" then return end
 					for _, k in ipairs(keysOrder) do
 						tbl[key][k] = (selected[k] == true)
+					end
+				end,
+			})
+			ready = true
+			return opt
+		end
+
+		-- Human-labeled multi-dropdown bound to boolean fields: { { "Label", "fieldKey" }, ... }
+		local function bindFlags(box, id, text, targetTbl, specs, tooltip)
+			local values, defaults = {}, {}
+			for _, sp in ipairs(specs) do
+				local label, field = sp[1], sp[2]
+				table.insert(values, label)
+				if targetTbl[field] == true then table.insert(defaults, label) end
+			end
+			local ready = false
+			local opt = box:AddDropdown(id, {
+				Text = text, Values = values, Default = defaults, Multi = true, Tooltip = tooltip,
+				Callback = function(selected)
+					if not ready or type(selected) ~= "table" then return end
+					for _, sp in ipairs(specs) do
+						targetTbl[sp[2]] = (selected[sp[1]] == true)
 					end
 				end,
 			})
@@ -162,13 +213,16 @@ do
 		do
 			local tab = catCombat:AddTab("Farm", "sword", "Mob targeting, positioning & rotation")
 			local gbL = tab:AddLeftGroupbox("Target & Position")
-			local gbR = tab:AddRightGroupbox("Combat Rotation")
+			local gbR = tab:AddRightGroupbox("Attack & Skills")
 
 			local tgFarm = gbL:AddToggle("FarmEnabled", {
 				Text = "Auto Farm", Default = S.farm.enabled,
-				Tooltip = "Smoothly engages mobs via MobState & CombatRequest",
+				Tooltip = "Engages mobs with built-in unsheathe, combo chain & smooth glide",
 				Callback = function(v)
 					S.farm.enabled = v
+					if v and S.level.enabled and ClientCtx.Toggles.LevelEnabled then
+						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
+					end
 					if not v then ClientCtx.cancelMove() end
 					notifyToggle("Auto Farm", v)
 				end,
@@ -202,34 +256,112 @@ do
 			depZone:SetupDependencies({ { ddMode, "Spawn Zone" } })
 
 			gbL:AddDropdown("FarmPosMode", {
-				Text = "Position Mode", Default = S.farm.positionMode,
-				Values = { "Behind", "Orbit", "Front", "Above" },
+				Text = "Position", Default = (S.farm.positionMode == "Above") and "Behind" or S.farm.positionMode,
+				Values = { "Behind", "Orbit", "Front" },
 				Callback = function(v) S.farm.positionMode = v end,
 			})
-			gbL:AddSlider("FarmDist", { Text = "Attack Distance", Default = S.farm.attackDist, Min = 2, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
+			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 2, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
 			gbL:AddSlider("FarmRange", { Text = "Scan Range", Default = S.farm.maxRange, Min = 40, Max = 450, Rounding = 0, Suffix = "m", Callback = function(v) S.farm.maxRange = v end })
 
-			gbR:AddToggle("FarmAutoAtk", { Text = "Auto Attack", Default = S.farm.autoAttack, Callback = function(v) S.farm.autoAttack = v end })
-			gbR:AddToggle("FarmAutoCombo", { Text = "Full Combo Chain", Default = S.farm.autoCombo, Callback = function(v) S.farm.autoCombo = v end })
-			gbR:AddToggle("FarmAutoHeavy", { Text = "Heavy Finisher", Default = S.farm.autoHeavy, Callback = function(v) S.farm.autoHeavy = v end })
-			gbR:AddToggle("FarmAutoSkills", { Text = "Auto Weapon Skills", Default = S.farm.autoSkills, Callback = function(v) S.farm.autoSkills = v end })
-			bindMulti(gbR, "FarmSkillSlots", "Skill Slots", S.farm, "skillSlots", { "1", "2", "3", "4", "5", "6" })
-			gbR:AddToggle("FarmAutoUnsheathe", { Text = "Auto Unsheathe", Default = S.farm.autoUnsheathe, Callback = function(v) S.farm.autoUnsheathe = v end })
-			gbR:AddToggle("FarmCollectDrops", { Text = "Auto Collect Drops", Default = S.farm.autoCollectDrops, Callback = function(v) S.farm.autoCollectDrops = v end })
-			gbR:AddToggle("FarmSmoothGlide", { Text = "Smooth Anti-Detect Glide", Default = S.farm.useSmoothGlide, Callback = function(v) S.farm.useSmoothGlide = v end })
+			bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
+				{ "Auto Attack", "autoAttack" },
+				{ "Heavy Finisher", "autoHeavy" },
+				{ "Auto Collect Drops", "autoCollectDrops" },
+			}, "Unsheathe, full combo chain & smooth glide are built in")
+
+			local tgSkills = gbR:AddToggle("FarmAutoSkills", {
+				Text = "Auto Weapon Skills", Default = S.farm.autoSkills,
+				Callback = function(v) S.farm.autoSkills = v end,
+			})
+			local depSkills = gbR:AddDependencyBox()
+			depSkills:SetupDependencies({ { tgSkills, true } })
+			depSkills:AddDropdown("FarmSkillMode", {
+				Text = "Rotation", Values = { "Priority", "Sequence" }, Default = S.farm.skillMode,
+				Callback = function(v) S.farm.skillMode = v end,
+			})
+			depSkills:AddInput("FarmSkillOrder", {
+				Text = "Slot Order", Default = S.farm.skillOrder, Placeholder = "1,2,3,4",
+				Callback = function(v) S.farm.skillOrder = tostring(v or "1,2,3,4") end,
+			})
+			bindMulti(depSkills, "FarmSkillSlots", "Active Slots", S.farm, "skillSlots", { "1", "2", "3", "4", "5", "6" })
 		end
 
 		-- ====================================================================
-		-- 2. COMBAT -> PARRY (UNIVERSAL AP + ALL ANIM IDs + HITBOXES)
+		-- 1B. COMBAT -> LEVELING (SMART QUESTS + LEVEL-MATCHED MOBS + DAILY + STATS)
 		-- ====================================================================
 		do
-			local tab = catCombat:AddTab("Parry", "shield", "Universal Auto Parry, All Anims & Hitboxes")
-			local gbL = tab:AddLeftGroupbox("Auto Parry & Dodge")
-			local gbR = tab:AddRightGroupbox("Timing, Hitboxes & Telemetry")
+			local tab = catCombat:AddTab("Leveling", "trending-up", "Auto leveling: smart quests, XP mobs & stats")
+			local gbL = tab:AddLeftGroupbox("Auto Leveling")
+			local gbR = tab:AddRightGroupbox("Live Progress")
+
+			local tgLevel = gbL:AddToggle("LevelEnabled", {
+				Text = "Auto Leveling", Default = S.level.enabled,
+				Tooltip = "Built-in: Daily Board auto-claim/take, safe HP retreat (<25%), auto heal potion, quests & level-matched XP mobs",
+				Callback = function(v)
+					S.level.enabled = v
+					if v then
+						if S.farm.enabled and ClientCtx.Toggles.FarmEnabled then
+							pcall(ClientCtx.Toggles.FarmEnabled.SetValue, ClientCtx.Toggles.FarmEnabled, false)
+						end
+						if S.quest.enabled and ClientCtx.Toggles.QuestEnabled then
+							pcall(ClientCtx.Toggles.QuestEnabled.SetValue, ClientCtx.Toggles.QuestEnabled, false)
+						end
+						if type(ClientCtx.resetLevelSession) == "function" then
+							ClientCtx.resetLevelSession()
+						end
+					else
+						ClientCtx.cancelMove()
+					end
+					notifyToggle("Auto Leveling", v)
+				end,
+			})
+			ClientCtx.Toggles.LevelEnabled = tgLevel
+			tgLevel:AddKeyPicker("LevelKey", { Default = "None", Mode = "Toggle", Text = "Auto Leveling", Callback = function(v) tgLevel:SetValue(v) end })
+
+			gbL:AddDropdown("LevelMode", {
+				Text = "Mode", Default = S.level.mode,
+				Values = { "Smart (Quests + Mobs)", "Mobs Only" },
+				Callback = function(v) S.level.mode = v end,
+			})
+			gbL:AddSlider("LevelTarget", {
+				Text = "Target Level (0 = ∞)", Default = S.level.targetLevel, Min = 0, Max = 100, Rounding = 0,
+				Callback = function(v) S.level.targetLevel = v end,
+			})
+			gbL:AddSlider("LevelMobDelta", {
+				Text = "Max Mob Level (+)", Default = S.level.maxMobDelta, Min = -2, Max = 5, Rounding = 0,
+				Tooltip = "Maximum mob level above your current level",
+				Callback = function(v) S.level.maxMobDelta = v end,
+			})
+			gbL:AddDropdown("LevelStatBuild", {
+				Text = "Auto Stat Build", Default = S.level.statBuild,
+				Values = { "Smart (Auto Trait)", "Off", "Balanced (Prowess+Survival)", "Prowess", "Survival", "Agility", "Intelligence", "Smithing", "Brewing", "Command", "Taming" },
+				Tooltip = "Smart (Auto Trait) allocates milestone stats matching your character's Trait automatically",
+				Callback = function(v) S.level.statBuild = v end,
+			})
+			gbL:AddToggle("LevelIncludeBoss", {
+				Text = "Include Floor Bosses", Default = S.level.includeBosses,
+				Callback = function(v) S.level.includeBosses = v end,
+			})
+
+			ui.lblLevelStatus = gbR:AddLabel("Status: Idle", true)
+			ui.lblLevelTarget = gbR:AddLabel("Target: -", true)
+			gbR:AddDivider()
+			ui.lblLevelXp     = gbR:AddLabel("Level: 1 | XP: 0 / 0 (0%)", true)
+			ui.lblLevelRate   = gbR:AddLabel("Rate: 0 XP/hr | Gained: +0 Lv", true)
+			ui.lblLevelStats  = gbR:AddLabel("Stat Points: 0 | Build: Off", true)
+		end
+
+		-- ====================================================================
+		-- 2. COMBAT -> PARRY (CLEAN UX — ALL SMART ENGINE DEFENSES BUILT IN)
+		-- ====================================================================
+		do
+			local tab = catCombat:AddTab("Parry", "shield", "Auto parry, dodge & hitboxes")
+			local gbL = tab:AddLeftGroupbox("Defense")
+			local gbR = tab:AddRightGroupbox("Timing & Debug")
 
 			local tgParry = gbL:AddToggle("ParryEnabled", {
-				Text = "Auto Parry / Dodge", Default = S.parry.enabled,
-				Tooltip = "Supports MobData telegraphs, AoEs, Projectiles, SkillData & ALL Animation IDs",
+				Text = "Auto Parry", Default = S.parry.enabled,
+				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp & all anims",
 				Callback = function(v)
 					S.parry.enabled = v
 					notifyToggle("Auto Parry", v)
@@ -239,38 +371,60 @@ do
 			tgParry:AddKeyPicker("ParryKey", { Default = "None", Mode = "Toggle", Text = "Auto Parry", Callback = function(v) tgParry:SetValue(v) end })
 
 			gbL:AddDropdown("ParryMode", {
-				Text = "Defense Mode", Default = S.parry.mode,
+				Text = "Style", Default = S.parry.mode,
 				Values = { "Smart (Parry+Dodge)", "Parry Only", "Dodge Only", "Block Then Dodge" },
 				Callback = function(v) S.parry.mode = v end,
 			})
-			gbL:AddToggle("ParryAllAnims", { Text = "Support ALL Animation IDs", Default = S.parry.supportAllAnims, Tooltip = "Hooks Animator.AnimationPlayed globally with dynamic timing fallback", Callback = function(v) S.parry.supportAllAnims = v end })
-			gbL:AddToggle("ParryAutoLearn", { Text = "Auto-Learn Unknown Anims", Default = S.parry.autoLearn, Callback = function(v) S.parry.autoLearn = v end })
-			gbL:AddToggle("ParrySkipFeints", { Text = "Ignore / Cancel Feints", Default = S.parry.skipFeints, Callback = function(v) S.parry.skipFeints = v end })
-			gbL:AddToggle("ParrySkipZeroDmg", { Text = "Skip Zero-Damage Roars", Default = S.parry.skipZeroDamage, Tooltip = "Skips non-damaging roars/summons (Roar, LifeforceStalks, Bellow)", Callback = function(v) S.parry.skipZeroDamage = v end })
-			gbL:AddToggle("ParryUnblockable", { Text = "Auto Dodge Unblockables", Default = S.parry.dodgeUnblockables, Callback = function(v) S.parry.dodgeUnblockables = v end })
-			gbL:AddToggle("ParryAutoClash", { Text = "Auto Clash (Timed)", Default = S.parry.autoClash, Tooltip = "Automatically times ClashPress on Boss & PvP Clashes", Callback = function(v) S.parry.autoClash = v end })
-			gbL:AddToggle("ParryAutoPin", { Text = "Auto Pin Escape", Default = S.parry.autoPin, Tooltip = "Automatically mashes ClashPress when pinned", Callback = function(v) S.parry.autoPin = v end })
-			gbL:AddToggle("ParryAutoCounter", { Text = "Auto Counter on Parry", Default = S.parry.autoCounter, Callback = function(v) S.parry.autoCounter = v end })
-			gbL:AddToggle("ParryFace", { Text = "Face Attacker on Parry", Default = S.parry.faceAttacker, Callback = function(v) S.parry.faceAttacker = v end })
-			bindMulti(gbL, "ParrySources", "Threat Sources", S, "parry", { "parryMobs", "parryPlayers", "parryFighters", "parryProjectiles", "parryAoE" })
 
-			gbR:AddSlider("ParryLeadMs", { Text = "Timing Lead", Default = S.parry.leadMs, Min = 0, Max = 160, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.leadMs = v end })
-			gbR:AddSlider("ParryHoldMs", { Text = "Parry Hold", Default = S.parry.holdMs, Min = 120, Max = 350, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.holdMs = v end })
-			gbR:AddSlider("ParryRange", { Text = "Threat Scan Range", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.parry.range = v end })
-			gbR:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = "m", Callback = function(v) S.parry.extraRange = v end })
-			gbR:AddToggle("ParryPingComp", { Text = "Ping Compensation", Default = S.parry.pingComp, Callback = function(v) S.parry.pingComp = v end })
-			gbR:AddToggle("ParryPredictVel", { Text = "Velocity Prediction", Default = S.parry.predictVel, Callback = function(v) S.parry.predictVel = v end })
-			gbR:AddToggle("ParryHitboxCheck", { Text = "Hitbox Geometry Check", Default = S.parry.hitboxCheck, Callback = function(v) S.parry.hitboxCheck = v end })
-			gbR:AddToggle("ParryShowHitboxes", { Text = "3D Hitbox Visualizer", Default = S.parry.showHitboxes, Callback = function(v) S.parry.showHitboxes = v end })
-			gbR:AddToggle("ParryNotify", { Text = "Live Response Notify", Default = S.parry.notifyResponse, Callback = function(v) S.parry.notifyResponse = v end })
-			gbR:AddToggle("ParryHud", { Text = "Telemetry HUD Window", Default = S.parry.logHud, Callback = function(v) S.parry.logHud = v end })
-			gbR:AddButton({ Text = "Export AP Logs (JSON)", Func = function()
+			bindFlags(gbL, "ParryTargets", "Defend Against", S.parry, {
+				{ "Mobs", "parryMobs" },
+				{ "Players", "parryPlayers" },
+				{ "Fighters", "parryFighters" },
+				{ "Projectiles", "parryProjectiles" },
+				{ "AoE", "parryAoE" },
+			})
+
+			bindFlags(gbL, "ParryAssists", "Assists", S.parry, {
+				{ "Auto Counter", "autoCounter" },
+				{ "Face Attacker", "faceAttacker" },
+			})
+
+			gbL:AddToggle("ParryShowHitboxes", {
+				Text = "3D Hitbox Visualizer", Default = S.parry.showHitboxes,
+				Callback = function(v) S.parry.showHitboxes = v end,
+			})
+			ui.lblParryStats = gbL:AddLabel("Parry: 0 | Dodge: 0 | Hit: 0 | Ping: 0ms", true)
+
+			gbR:AddSlider("ParryRange", {
+				Text = "Detect Range", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = "m",
+				Callback = function(v) S.parry.range = v end,
+			})
+
+			local tgAdvTiming = gbR:AddToggle("ParryAdvTiming", {
+				Text = "Advanced Timing", Default = false,
+				Tooltip = "Fine-tune parry lead, guard hold & hitbox padding",
+			})
+			local depAdv = gbR:AddDependencyBox()
+			depAdv:SetupDependencies({ { tgAdvTiming, true } })
+			depAdv:AddSlider("ParryLeadMs", { Text = "Timing Lead", Default = S.parry.leadMs, Min = 0, Max = 160, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.leadMs = v end })
+			depAdv:AddSlider("ParryHoldMs", { Text = "Guard Hold", Default = S.parry.holdMs, Min = 120, Max = 350, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.holdMs = v end })
+			depAdv:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = "m", Callback = function(v) S.parry.extraRange = v end })
+
+			local tgDebug = gbR:AddToggle("ParryDebugMenu", {
+				Text = "Telemetry & Logs", Default = false,
+				Tooltip = "Response alerts, telemetry HUD & JSON export",
+			})
+			local depDebug = gbR:AddDependencyBox()
+			depDebug:SetupDependencies({ { tgDebug, true } })
+			bindFlags(depDebug, "ParryDebugOpts", "Display", S.parry, {
+				{ "Response Alerts", "notifyResponse" },
+				{ "Telemetry HUD", "logHud" },
+			})
+			depDebug:AddButton({ Text = "Export Logs (JSON)", Func = function()
 				local ok = PE.saveLogsToFile()
 				if type(setclipboard) == "function" then pcall(setclipboard, PE.exportLogsJSON()) end
 				notify("AP Telemetry", ok and "Saved JSON + copied to clipboard." or "Copied JSON to clipboard.", 2.5)
 			end })
-			gbR:AddDivider()
-			ui.lblParryStats = gbR:AddLabel("Parry: 0 | Dodge: 0 | Hit: 0 | Ping: 0ms", true)
 		end
 
 		-- ====================================================================
@@ -279,36 +433,41 @@ do
 		do
 			local tab = catCombat:AddTab("Aim", "crosshair", "Target lock & camera assist")
 			local gbL = tab:AddLeftGroupbox("Lock & Targeting")
-			local gbR = tab:AddRightGroupbox("FOV & Visuals")
+			local gbR = tab:AddRightGroupbox("FOV & Overlays")
 
 			local tgAim = gbL:AddToggle("AimEnabled", { Text = "Aim Lock", Default = S.aim.enabled, Callback = function(v) S.aim.enabled = v; notifyToggle("Aim Lock", v) end })
 			tgAim:AddKeyPicker("AimKey", { Default = "RightAlt", Mode = "Toggle", Text = "Aim Lock", Callback = function(v) tgAim:SetValue(v) end })
-			gbL:AddDropdown("AimTargetMode", { Text = "Target Filter", Default = S.aim.targetMode, Values = { "Mobs", "Players", "Both" }, Callback = function(v) S.aim.targetMode = v end })
-			gbL:AddDropdown("AimMode", { Text = "Lock Mode", Default = S.aim.aimMode, Values = { "Camera + Face", "Face Target", "Camera Lock" }, Callback = function(v) S.aim.aimMode = v end })
+			gbL:AddDropdown("AimTargetMode", { Text = "Target", Default = S.aim.targetMode, Values = { "Mobs", "Players", "Both" }, Callback = function(v) S.aim.targetMode = v end })
+			gbL:AddDropdown("AimMode", { Text = "Mode", Default = S.aim.aimMode, Values = { "Camera + Face", "Face Target", "Camera Lock" }, Callback = function(v) S.aim.aimMode = v end })
 			gbL:AddSlider("AimSmooth", { Text = "Smoothness", Default = S.aim.smoothness, Min = 0.05, Max = 1, Rounding = 2, Callback = function(v) S.aim.smoothness = v end })
 			gbL:AddSlider("AimMaxDist", { Text = "Max Distance", Default = S.aim.maxDist, Min = 30, Max = 300, Rounding = 0, Suffix = "m", Callback = function(v) S.aim.maxDist = v end })
 
 			gbR:AddSlider("AimFov", { Text = "FOV Radius", Default = S.aim.fov, Min = 40, Max = 600, Rounding = 0, Suffix = "px", Callback = function(v) S.aim.fov = v end })
-			gbR:AddToggle("AimShowFov", { Text = "Show FOV Circle", Default = S.aim.showFov, Callback = function(v) S.aim.showFov = v end })
-			gbR:AddToggle("AimShowReticle", { Text = "Show Target Reticle", Default = S.aim.showReticle, Callback = function(v) S.aim.showReticle = v end })
-			gbR:AddToggle("AimShowTracer", { Text = "Show Tracer", Default = S.aim.showTracer, Callback = function(v) S.aim.showTracer = v end })
+			bindFlags(gbR, "AimOverlays", "Overlays", S.aim, {
+				{ "FOV Circle", "showFov" },
+				{ "Target Reticle", "showReticle" },
+				{ "Tracer", "showTracer" },
+			})
 		end
 
 		-- ====================================================================
-		-- 4. WORLD -> QUESTS
+		-- 4. WORLD -> QUESTS (ACCEPT / DIALOGUE / TURN-IN BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catWorld:AddTab("Quests", "scroll", "Full Auto Quest, objectives & NPC dialogue")
-			local gbL = tab:AddLeftGroupbox("Auto Quest Runner")
-			local gbR = tab:AddRightGroupbox("Quest Status & Controls")
+			local tab = catWorld:AddTab("Quests", "scroll", "Auto quest runner & objectives")
+			local gbL = tab:AddLeftGroupbox("Auto Quest")
+			local gbR = tab:AddRightGroupbox("Progress")
 
 			local questNames = type(ClientCtx.getQuestDropdownNames) == "function" and ClientCtx.getQuestDropdownNames() or { "Auto (Best Available)" }
 
 			local tgQuest = gbL:AddToggle("QuestEnabled", {
 				Text = "Auto Quest", Default = S.quest.enabled,
-				Tooltip = "Auto-accepts, glides to objectives (kill/talk/deliver/reach/gather/train), and turns in quests",
+				Tooltip = "Auto-accepts, advances dialogue, completes objectives & turns in automatically",
 				Callback = function(v)
 					S.quest.enabled = v
+					if v and S.level.enabled and ClientCtx.Toggles.LevelEnabled then
+						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
+					end
 					if not v then ClientCtx.cancelMove() end
 					notifyToggle("Auto Quest", v)
 				end,
@@ -321,9 +480,6 @@ do
 				Values = questNames,
 				Callback = function(v) S.quest.selectedQuest = v end,
 			})
-			gbL:AddToggle("QuestAutoAccept", { Text = "Auto Accept Quests", Default = S.quest.autoAccept, Callback = function(v) S.quest.autoAccept = v end })
-			gbL:AddToggle("QuestAutoTurnIn", { Text = "Auto Turn-In Quests", Default = S.quest.autoTurnIn, Callback = function(v) S.quest.autoTurnIn = v end })
-			gbL:AddToggle("QuestAutoDiag", { Text = "Auto Advance Dialogue", Default = S.quest.autoDialogue, Callback = function(v) S.quest.autoDialogue = v end })
 			gbL:AddToggle("QuestPreferKill", { Text = "Prefer Kill Quests", Default = S.quest.preferKillQuests, Callback = function(v) S.quest.preferKillQuests = v end })
 
 			ui.lblQuestStatus = gbR:AddLabel("Status: Idle | Active: 0 | Ready: 0", true)
@@ -331,76 +487,136 @@ do
 		end
 
 		-- ====================================================================
-		-- 5. WORLD -> GATHER & FISH
+		-- 5. WORLD -> GATHER & FISH (STRIKE / CAST / HOOK / REEL BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catWorld:AddTab("Gather & Fish", "pickaxe", "Perfect-strike gathering & fishing")
+			local tab = catWorld:AddTab("Gather & Fish", "pickaxe", "Auto gathering & fishing")
 			local gbL = tab:AddLeftGroupbox("Gathering")
 			local gbR = tab:AddRightGroupbox("Fishing")
 
-			gbL:AddToggle("GatherEnabled", { Text = "Auto Gather", Default = S.gather.enabled, Callback = function(v) S.gather.enabled = v; notifyToggle("Auto Gather", v) end })
-			gbL:AddToggle("GatherAutoStrike", { Text = "Perfect Beat Strike", Default = S.gather.autoStrike, Callback = function(v) S.gather.autoStrike = v end })
-			gbL:AddToggle("GatherMove", { Text = "Auto Glide to Nodes", Default = S.gather.autoMoveToNode, Callback = function(v) S.gather.autoMoveToNode = v end })
-			gbL:AddSlider("GatherBiasMs", { Text = "Strike Timing Bias", Default = S.gather.perfectBiasMs, Min = -80, Max = 80, Rounding = 0, Suffix = "ms", Callback = function(v) S.gather.perfectBiasMs = v end })
-			gbL:AddSlider("GatherRange", { Text = "Node Scan Range", Default = S.gather.maxRange, Min = 40, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.gather.maxRange = v end })
-			bindMulti(gbL, "GatherSkills", "Gather Skills", S.gather, "selectedSkills", { "Mining", "Lumbering", "Alchemy", "Looting" })
+			gbL:AddToggle("GatherEnabled", {
+				Text = "Auto Gather", Default = S.gather.enabled,
+				Tooltip = "Built-in: smooth glide to nodes & perfect server-beat strike timing",
+				Callback = function(v) S.gather.enabled = v; notifyToggle("Auto Gather", v) end,
+			})
+			bindMulti(gbL, "GatherSkills", "Skills", S.gather, "selectedSkills", { "Mining", "Lumbering", "Alchemy", "Looting" })
+			gbL:AddSlider("GatherRange", { Text = "Scan Range", Default = S.gather.maxRange, Min = 40, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.gather.maxRange = v end })
+			gbL:AddSlider("GatherBiasMs", { Text = "Strike Bias", Default = S.gather.perfectBiasMs, Min = -80, Max = 80, Rounding = 0, Suffix = "ms", Callback = function(v) S.gather.perfectBiasMs = v end })
 			ui.lblGatherStatus = gbL:AddLabel("Gather: Idle | Nodes: 0 | Strikes: 0", true)
 
-			gbR:AddToggle("FishEnabled", { Text = "Auto Fish", Default = S.fish.enabled, Callback = function(v) S.fish.enabled = v; notifyToggle("Auto Fish", v) end })
-			gbR:AddToggle("FishCast", { Text = "Auto Cast", Default = S.fish.autoCast, Callback = function(v) S.fish.autoCast = v end })
-			gbR:AddToggle("FishHook", { Text = "Auto Hook on Bite", Default = S.fish.autoHook, Callback = function(v) S.fish.autoHook = v end })
-			gbR:AddToggle("FishReel", { Text = "Auto Land Fish", Default = S.fish.autoReel, Callback = function(v) S.fish.autoReel = v end })
-			gbR:AddToggle("FishPerfect", { Text = "Perfect Land Flag", Default = S.fish.perfectLand, Callback = function(v) S.fish.perfectLand = v end })
+			gbR:AddToggle("FishEnabled", {
+				Text = "Auto Fish", Default = S.fish.enabled,
+				Tooltip = "Auto-buy/hold Fishing Rod, glide to water, instant hook & 100% Perfect Catch (1.5x XP + 25% 2x drop)",
+				Callback = function(v) S.fish.enabled = v; notifyToggle("Auto Fish", v) end,
+			})
+			gbR:AddDropdown("FishWaterFilter", {
+				Text = "Water Spot", Default = S.fish.waterFilter,
+				Values = { "Any", "Lake / Pond", "River / Stream" },
+				Tooltip = "Lake/Pond = Lake Perch; River/Stream = River Trout; Any = closest water (Blue Carp & Cardinal Heart everywhere)",
+				Callback = function(v) S.fish.waterFilter = v end,
+			})
+			local tgFishUG = gbR:AddToggle("FishUnderground", {
+				Text = "Underground Safe Fish", Default = S.fish.underground,
+				Tooltip = "Tucks beneath solid shoreline while fishing so mobs/players can't hit you (auto-surfaces on ServerMove)",
+				Callback = function(v) S.fish.underground = v; notifyToggle("Underground Fish", v) end,
+			})
+			local depFishUG = gbR:AddDependencyBox()
+			depFishUG:SetupDependencies({ { tgFishUG, true } })
+			depFishUG:AddSlider("FishUndergroundDepth", {
+				Text = "Underground Depth", Default = S.fish.undergroundDepth, Min = 4.5, Max = 9.5, Rounding = 1, Suffix = "m",
+				Callback = function(v) S.fish.undergroundDepth = v end,
+			})
+			gbR:AddToggle("FishAutoBuyRod", {
+				Text = "Auto Buy Rod (0-Col Ready)", Default = S.fish.autoBuyRod,
+				Tooltip = "Auto-earns 160 Col on fresh Lv.1 accounts (Lost by the Lake) and buys Fishing Rod (150 Col)",
+				Callback = function(v) S.fish.autoBuyRod = v end,
+			})
+			gbR:AddToggle("FishAutoCook", {
+				Text = "Auto Cook Fish (To 40 + Carp)", Default = S.fish.autoCookFish,
+				Tooltip = "Auto-visits nearest Campfire to batch-cook fish to Cooking 40, then cooks Blue Carp -> Grilled Blue Carp",
+				Callback = function(v) S.fish.autoCookFish = v end,
+			})
+			gbR:AddToggle("FishAutoEatLuck", {
+				Text = "Auto Eat Grilled Carp (+8 Luck)", Default = S.fish.autoEatLuckFood,
+				Tooltip = "Automatically eats Grilled Blue Carp every 15m for +8 Fishing Luck if in inventory",
+				Callback = function(v) S.fish.autoEatLuckFood = v end,
+			})
+			local tgFishWh = gbR:AddToggle("FishWebhookOn", {
+				Text = "Fishing Discord Webhook", Default = S.fish.webhookEnabled,
+				Tooltip = "Sends Discord alerts for Cardinal Heart (LifeCrystal), Blue Carp, Records, or all catches",
+				Callback = function(v) S.fish.webhookEnabled = v end,
+			})
+			local depFishWh = gbR:AddDependencyBox()
+			depFishWh:SetupDependencies({ { tgFishWh, true } })
+			depFishWh:AddDropdown("FishWebhookMode", {
+				Text = "Alert Mode", Default = S.fish.webhookMode,
+				Values = { "Rare & Records", "Cardinal Only", "All Catches" },
+				Callback = function(v) S.fish.webhookMode = v end,
+			})
+			depFishWh:AddInput("FishWebhookUrl", {
+				Text = "Fish Webhook URL", Default = S.fish.webhookUrl,
+				Placeholder = "Blank = uses Safety Webhook URL",
+				Callback = function(v) S.fish.webhookUrl = tostring(v or "") end,
+			})
+			depFishWh:AddButton({ Text = "Test Fish Webhook", Func = function()
+				local url = (tostring(S.fish.webhookUrl or "") ~= "" and S.fish.webhookUrl) or tostring(S.guard.webhookUrl or "")
+				local ok = ClientCtx.sendWebhook("🎣 Fluffy Auto Fish Test", "Fishing webhook connected! Ready for **Cardinal Heart**, **Blue Carp**, and **Record** alerts.", 3718648, {
+					url = url, force = true, username = "Fluffy · Auto Fish",
+				})
+				notify("Fish Webhook", ok and "Sent test fishing payload." or "Paste a Discord webhook URL first.", 2.5)
+			end })
+			gbR:AddButton({ Text = "Glide to Nearest Water", Func = function()
+				local hrp = ClientCtx.getHRP()
+				if not hrp then return end
+				if type(ClientCtx.findNearestShoreSpot) == "function" then
+					local shorePos, wPt = ClientCtx.findNearestShoreSpot(hrp.Position, S.fish.waterFilter)
+					if shorePos and wPt then
+						local d = (shorePos - hrp.Position).Magnitude
+						task.spawn(function() ClientCtx.moveToCFrame(CFrame.lookAt(shorePos, Vector3.new(wPt.X, shorePos.Y, wPt.Z))) end)
+						notify("Travel", ("Gliding to %s shore (%dm)"):format(tostring(S.fish.waterFilter), math.floor(d)), 2.5)
+						return
+					end
+				end
+				notify("Travel", "No matching water streamed nearby.", 2.5)
+			end })
 			ui.lblFishStatus = gbR:AddLabel("Fish: Idle | Catches: 0", true)
+			ui.lblFishStats  = gbR:AddLabel("Perf: 0 | 2x: 0 | Carp: 0 | Hearts: 0", true)
 		end
 
 		-- ====================================================================
-		-- 6. WORLD -> TRAVEL
+		-- 6. WORLD -> TRAVEL (HARDENED TERRAIN-HUGGING SMOOTH GLIDE)
 		-- ====================================================================
 		do
-			local tab = catWorld:AddTab("Travel", "compass", "Smooth glide, zones & floor gates")
-			local gbL = tab:AddLeftGroupbox("Zone & Floor Travel")
+			local tab = catWorld:AddTab("Travel", "compass", "Zones, floor gates & server")
+			local gbL = tab:AddLeftGroupbox("Destinations")
 			local gbR = tab:AddRightGroupbox("Glide & Server")
 
 			gbL:AddDropdown("TravelZone", { Text = "Spawn Zone", Default = S.travel.selectedZone, Values = zoneNames, Callback = function(v) S.travel.selectedZone = v end })
 			gbL:AddButton({ Text = "Glide to Spawn Zone", Func = function()
 				local zcf = ClientCtx.getSpawnZoneCFrame(S.travel.selectedZone)
 				if zcf then
-					task.spawn(function() ClientCtx.moveToCFrame(zcf + Vector3.new(0, 4, 0)) end)
+					task.spawn(function() ClientCtx.moveToCFrame(zcf) end)
 					notify("Travel", "Gliding to " .. tostring(S.travel.selectedZone), 2.5)
 				end
 			end })
 			gbL:AddDivider()
-			gbL:AddSlider("TravelFloor", { Text = "Floor Number", Default = S.travel.selectedFloor, Min = 1, Max = 10, Rounding = 0, Callback = function(v) S.travel.selectedFloor = v end })
+			gbL:AddSlider("TravelFloor", { Text = "Floor", Default = S.travel.selectedFloor, Min = 1, Max = 10, Rounding = 0, Callback = function(v) S.travel.selectedFloor = v end })
 			gbL:AddButton({ Text = "Gate Travel Floor", Func = function() ClientCtx.travelFloor(S.travel.selectedFloor) end })
 			gbL:AddDivider()
-			gbL:AddButton({ Text = "Glide to Nearest Water", Func = function()
-				local cs = game:GetService("CollectionService")
-				local hrp = ClientCtx.getHRP()
-				if not hrp then return end
-				local best, bestD = nil, math.huge
-				for _, p in ipairs(cs:GetTagged("Water")) do
-					if p:IsA("BasePart") then
-						local d = (p.Position - hrp.Position).Magnitude
-						if d < bestD then best = p; bestD = d end
-					end
-				end
-				if best then
-					task.spawn(function() ClientCtx.moveToCFrame(CFrame.new(best.Position + Vector3.new(0, best.Size.Y * 0.5 + 4, 0))) end)
-					notify("Travel", "Gliding to nearest water (" .. math.floor(bestD) .. "m)", 2.5)
-				end
-			end })
 			gbL:AddButton({ Text = "Glide to Daily Board", Func = function()
 				local cs = game:GetService("CollectionService")
 				local b = cs:GetTagged("DailyBoard")[1]
 				if b and b:IsA("PVInstance") then
-					task.spawn(function() ClientCtx.moveToCFrame(b:GetPivot() * CFrame.new(0, 2, -5)) end)
+					task.spawn(function() ClientCtx.moveToCFrame(b:GetPivot() * CFrame.new(0, 0, -5)) end)
 					notify("Travel", "Gliding to Daily Board...", 2.5)
 				end
 			end })
 
-			gbR:AddSlider("GlideSpeed", { Text = "Smooth Glide Speed", Default = S.travel.glideSpeed, Min = 20, Max = 110, Rounding = 0, Suffix = " st/s", Tooltip = "Keep <= 55 st/s to minimize ServerMove rubberbands", Callback = function(v) S.travel.glideSpeed = v; S.ui.glideSpeed = v end })
-			gbR:AddToggle("TravelSettle", { Text = "Terrain Ground Clamp", Default = S.travel.autoSettle, Callback = function(v) S.travel.autoSettle = v end })
+			gbR:AddSlider("GlideSpeed", {
+				Text = "Glide Speed", Default = S.travel.glideSpeed, Min = 20, Max = 85, Rounding = 0, Suffix = " st/s",
+				Tooltip = "Terrain-hugging safe glide (keep <= 48 st/s to avoid ServerMove)",
+				Callback = function(v) S.travel.glideSpeed = v; S.ui.glideSpeed = v end,
+			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
 			gbR:AddDivider()
 			gbR:AddButton({ Text = "Server Hop", Func = function() ClientCtx.hopServer() end })
@@ -408,43 +624,52 @@ do
 		end
 
 		-- ====================================================================
-		-- 7. PLAYER -> CHARACTER
+		-- 7. PLAYER -> CHARACTER (SAFE ANTI-AFK BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catPlayer:AddTab("Character", "user", "Movement, survival & visuals")
+			local tab = catPlayer:AddTab("Character", "user", "Movement, survival & camera")
 			local gbL = tab:AddLeftGroupbox("Survival & Movement")
 			local gbR = tab:AddRightGroupbox("Camera & Lighting")
 
-			gbL:AddToggle("CharAntiAfk", { Text = "Safe Anti-AFK", Default = S.player.antiAfk, Tooltip = "Uses VirtualUser without touching Player.Idled (TamperWatch safe)", Callback = function(v) S.player.antiAfk = v end })
-			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint (Official)", Default = S.player.autoSprint, Tooltip = "Uses CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
-			gbL:AddToggle("CharNoclip", { Text = "Noclip", Default = S.player.noclip, Callback = function(v) S.player.noclip = v end })
-			gbL:AddToggle("CharAutoPot", { Text = "Auto Use Healing Potion", Default = S.player.autoPotion, Callback = function(v) S.player.autoPotion = v end })
-			gbL:AddSlider("CharPotHp", { Text = "Potion HP Threshold", Default = S.player.potionHpPct, Min = 15, Max = 90, Rounding = 0, Suffix = "%", Callback = function(v) S.player.potionHpPct = v end })
+			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
+			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
+			local tgPot = gbL:AddToggle("CharAutoPot", { Text = "Auto Heal Potion", Default = S.player.autoPotion, Callback = function(v) S.player.autoPotion = v end })
+			local depPot = gbL:AddDependencyBox()
+			depPot:SetupDependencies({ { tgPot, true } })
+			depPot:AddSlider("CharPotHp", { Text = "HP Threshold", Default = S.player.potionHpPct, Min = 15, Max = 90, Rounding = 0, Suffix = "%", Callback = function(v) S.player.potionHpPct = v end })
 
-			gbR:AddToggle("CharFullbright", { Text = "Fullbright", Default = S.player.fullbright, Callback = function(v) S.player.fullbright = v end })
-			gbR:AddToggle("CharNoFog", { Text = "No Fog", Default = S.player.noFog, Callback = function(v) S.player.noFog = v end })
-			gbR:AddToggle("CharCamUnlock", { Text = "Unlock Max Zoom", Default = S.player.cameraUnlocked, Callback = function(v) S.player.cameraUnlocked = v end })
+			bindFlags(gbR, "CharVisuals", "Environment & Zoom", S.player, {
+				{ "Fullbright", "fullbright" },
+				{ "No Fog", "noFog" },
+				{ "Unlock Max Zoom", "cameraUnlocked" },
+			})
 			gbR:AddSlider("CharFov", { Text = "Camera FOV", Default = S.player.fov, Min = 50, Max = 110, Rounding = 0, Callback = function(v) S.player.fov = v end })
 		end
 
 		-- ====================================================================
-		-- 8. PLAYER -> SAFETY
+		-- 8. PLAYER -> SAFETY (SERVERMOVE BACKOFF BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catPlayer:AddTab("Safety", "shield-alert", "Anti-detect guards, staff & webhooks")
-			local gbL = tab:AddLeftGroupbox("Anti-Detect & Guards")
+			local tab = catPlayer:AddTab("Safety", "shield-alert", "Staff guard, proximity & webhook")
+			local gbL = tab:AddLeftGroupbox("Guards")
 			local gbR = tab:AddRightGroupbox("Discord Webhook")
 
-			gbL:AddToggle("GuardStaff", { Text = "Staff / GM Guard", Default = S.guard.staffGuard, Tooltip = "Watches ReplicatedStorage.Shared.Admins & GameMaster flags", Callback = function(v) S.guard.staffGuard = v end })
-			gbL:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Pause", "Notify", "Hop" }, Callback = function(v) S.guard.staffAction = v end })
-			gbL:AddToggle("GuardProx", { Text = "Player Proximity Pause", Default = S.guard.playerProximity, Callback = function(v) S.guard.playerProximity = v end })
-			gbL:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
-			gbL:AddToggle("GuardSmBackoff", { Text = "ServerMove Auto-Throttle", Default = S.guard.serverMoveBackoff, Tooltip = "Automatically steps down glide speed if ServerMove fires", Callback = function(v) S.guard.serverMoveBackoff = v end })
-			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Active | ServerMoves: 0", true)
+			local tgStaff = gbL:AddToggle("GuardStaff", { Text = "Staff / GM Guard", Default = S.guard.staffGuard, Tooltip = "Watches ReplicatedStorage.Shared.Admins & GameMaster flags", Callback = function(v) S.guard.staffGuard = v end })
+			local depStaff = gbL:AddDependencyBox()
+			depStaff:SetupDependencies({ { tgStaff, true } })
+			depStaff:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Pause", "Notify", "Hop" }, Callback = function(v) S.guard.staffAction = v end })
 
-			gbR:AddToggle("WebhookOn", { Text = "Enable Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
-			gbR:AddInput("WebhookUrl", { Text = "Webhook URL", Default = S.guard.webhookUrl, Placeholder = "https://discord.com/api/webhooks/...", Callback = function(v) S.guard.webhookUrl = tostring(v or "") end })
-			gbR:AddButton({ Text = "Test Webhook", Func = function()
+			local tgProx = gbL:AddToggle("GuardProx", { Text = "Player Proximity Pause", Default = S.guard.playerProximity, Callback = function(v) S.guard.playerProximity = v end })
+			local depProx = gbL:AddDependencyBox()
+			depProx:SetupDependencies({ { tgProx, true } })
+			depProx:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
+			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 48 | Corrections: 0", true)
+
+			local tgWh = gbR:AddToggle("WebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
+			local depWh = gbR:AddDependencyBox()
+			depWh:SetupDependencies({ { tgWh, true } })
+			depWh:AddInput("WebhookUrl", { Text = "Webhook URL", Default = S.guard.webhookUrl, Placeholder = "https://discord.com/api/webhooks/...", Callback = function(v) S.guard.webhookUrl = tostring(v or "") end })
+			depWh:AddButton({ Text = "Test Webhook", Func = function()
 				local ok = ClientCtx.sendWebhook("Fluffy Test", "Link Start safety webhook is connected.", 10742325)
 				notify("Webhook", ok and "Sent test payload." or "Check webhook toggle & URL.", 2.5)
 			end })
@@ -458,15 +683,19 @@ do
 			local gbL = tab:AddLeftGroupbox("World ESP")
 			local gbR = tab:AddRightGroupbox("Radar HUD")
 
-			gbL:AddToggle("EspMobs", { Text = "Mob ESP", Default = S.esp.mobs, Callback = function(v) S.esp.mobs = v end })
-			gbL:AddToggle("EspBosses", { Text = "Boss ESP", Default = S.esp.bosses, Callback = function(v) S.esp.bosses = v end })
-			gbL:AddToggle("EspPlayers", { Text = "Player ESP", Default = S.esp.players, Callback = function(v) S.esp.players = v end })
-			gbL:AddToggle("EspGather", { Text = "Gathering Node ESP", Default = S.esp.gathering, Callback = function(v) S.esp.gathering = v end })
-			gbL:AddToggle("EspDrops", { Text = "Ground Drop ESP", Default = S.esp.drops, Callback = function(v) S.esp.drops = v end })
-			gbL:AddSlider("EspDist", { Text = "ESP Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1200, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
+			bindFlags(gbL, "EspTargets", "Show ESP", S.esp, {
+				{ "Mobs", "mobs" },
+				{ "Bosses", "bosses" },
+				{ "Players", "players" },
+				{ "Gathering Nodes", "gathering" },
+				{ "Ground Drops", "drops" },
+			})
+			gbL:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1200, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
 
-			gbR:AddToggle("EspRadar", { Text = "2D Minimap Radar", Default = S.esp.radar, Callback = function(v) S.esp.radar = v end })
-			gbR:AddSlider("EspRadarRng", { Text = "Radar Range", Default = S.esp.radarRange, Min = 60, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.radarRange = v end })
+			local tgRadar = gbR:AddToggle("EspRadar", { Text = "2D Minimap Radar", Default = S.esp.radar, Callback = function(v) S.esp.radar = v end })
+			local depRadar = gbR:AddDependencyBox()
+			depRadar:SetupDependencies({ { tgRadar, true } })
+			depRadar:AddSlider("EspRadarRng", { Text = "Radar Range", Default = S.esp.radarRange, Min = 60, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.radarRange = v end })
 		end
 
 		-- ====================================================================
@@ -490,6 +719,130 @@ do
 			ui.lblAccount = gbUi:AddLabel("Level: ? | Trait: ? | Weapon: None", true)
 			ui.lblStats   = gbUi:AddLabel("Race: ? | SP: 0 | Col: 0 | Ping: 0ms", true)
 			ui.lblCatalog = gbUi:AddLabel("Catalog: 0 Anims | 0 MobAtks", true)
+
+			local gbPerf = tabCfg:AddLeftGroupbox("Multi-Account & Low-Power")
+			local function touchPerf()
+				if type(ClientCtx.syncLowPower) == "function" then
+					ClientCtx.syncLowPower()
+				end
+			end
+			local tgLp = gbPerf:AddToggle("PerfLowPower", {
+				Text = "Low-Power Multi-Account Mode", Default = S.perf.lowPower,
+				Tooltip = "Cuts GPU/CPU usage across 5+ windows via background 3D off, safe FPS cap & potato graphics",
+				Callback = function(v) S.perf.lowPower = v; touchPerf(); notifyToggle("Low-Power Mode", v) end,
+			})
+			local depLp = gbPerf:AddDependencyBox()
+			depLp:SetupDependencies({ { tgLp, true } })
+			depLp:AddToggle("PerfDisable3d", {
+				Text = "Disable 3D Rendering", Default = S.perf.disable3d,
+				Tooltip = "Calls RunService:Set3dRenderingEnabled(false) — Auto Fish & NavGlide keep running at near-0% GPU",
+				Callback = function(v) S.perf.disable3d = v; touchPerf() end,
+			})
+			depLp:AddToggle("PerfBgOnly", {
+				Text = "Background Windows Only", Default = S.perf.disable3dBgOnly,
+				Tooltip = "ON = resumes 3D automatically when you click this window; OFF = keeps 3D off even while focused",
+				Callback = function(v) S.perf.disable3dBgOnly = v; touchPerf() end,
+			})
+			depLp:AddToggle("PerfFpsCap", {
+				Text = "Auto FPS Cap", Default = S.perf.fpsCapEnabled,
+				Tooltip = "Caps background windows to save CPU while keeping >= 15 FPS for 100% Perfect fishing",
+				Callback = function(v) S.perf.fpsCapEnabled = v; touchPerf() end,
+			})
+			depLp:AddSlider("PerfFpsBg", {
+				Text = "Background FPS", Default = S.perf.fpsBackground, Min = 15, Max = 60, Rounding = 0, Suffix = " fps",
+				Callback = function(v) S.perf.fpsBackground = v; touchPerf() end,
+			})
+			depLp:AddSlider("PerfFpsFocused", {
+				Text = "Focused FPS", Default = S.perf.fpsFocused, Min = 20, Max = 240, Rounding = 0, Suffix = " fps",
+				Callback = function(v) S.perf.fpsFocused = v; touchPerf() end,
+			})
+			depLp:AddToggle("PerfPotato", {
+				Text = "Low-VRAM Potato Graphics", Default = S.perf.potatoGraphics,
+				Tooltip = "Reversibly strips shadows, post-FX, particles & water waves (restores cleanly on off/Unload)",
+				Callback = function(v) S.perf.potatoGraphics = v; touchPerf() end,
+			})
+			depLp:AddToggle("PerfBlackOverlay", {
+				Text = "AFK Stats Screen (When 3D Off)", Default = S.perf.blackOverlay,
+				Tooltip = "Covers frozen frame with live Fish/Cook/Col/Hearts overlay + Restore 3D button",
+				Callback = function(v) S.perf.blackOverlay = v; touchPerf() end,
+			})
+			gbPerf:AddToggle("PerfAutoMin", {
+				Text = "Auto-Minimize UI on Boot", Default = S.perf.autoMinimizeUi,
+				Tooltip = "Automatically collapses Fluffy into compact pill after launch/autoload (great for 5-account AFK)",
+				Callback = function(v) S.perf.autoMinimizeUi = v end,
+			})
+			gbPerf:AddDivider()
+			gbPerf:AddButton({
+				Text = "Save 5-Acc Auto Fish (Autoload All)",
+				Tooltip = "Enables Auto Fish + Underground + Auto Cook + Auto Eat + Auto Parry + Low-Power + Auto-Min, then saves 'MultiFish' as Autoload for ALL accounts (preserves your Webhook URL)",
+				Func = function()
+					local T = Library and Library.Toggles
+					local O = Library and Library.Options
+					local function setT(id, val)
+						if T and T[id] and type(T[id].SetValue) == "function" then
+							pcall(T[id].SetValue, T[id], val)
+						end
+					end
+					local function setO(id, val)
+						if O and O[id] and type(O[id].SetValue) == "function" then
+							pcall(O[id].SetValue, O[id], val)
+						end
+					end
+					setT("FarmEnabled", false)
+					setT("LevelEnabled", false)
+					setT("QuestEnabled", false)
+					setT("GatherEnabled", false)
+					setT("ParryEnabled", true)
+					setT("FishEnabled", true)
+					setT("FishUnderground", true)
+					setT("FishAutoBuyRod", true)
+					setT("FishAutoCook", true)
+					setT("FishAutoEatLuck", true)
+					setT("FishWebhookOn", true)
+					setT("PerfLowPower", true)
+					setT("PerfDisable3d", true)
+					setT("PerfBgOnly", true)
+					setT("PerfFpsCap", true)
+					setO("PerfFpsBg", 20)
+					setT("PerfPotato", true)
+					setT("PerfBlackOverlay", true)
+					setT("PerfAutoMin", true)
+					task.defer(function()
+						if not SaveManager then
+							notify("Multi-Account", "Preset applied (SaveManager unavailable).", 3.5)
+							return
+						end
+						local okS, errS = SaveManager:Save("MultiFish")
+						if not okS then
+							notify("Multi-Account", "Save failed: " .. tostring(errS), 4)
+							return
+						end
+						local okA, errA = SaveManager:SaveAutoloadConfig("MultiFish", "All")
+						if O and O.SaveManager_ConfigList then
+							pcall(function()
+								O.SaveManager_ConfigList:SetValues(SaveManager:RefreshConfigList())
+								O.SaveManager_ConfigList:SetValue("MultiFish")
+							end)
+						end
+						if okA then
+							notify("Multi-Account", "Saved 'MultiFish' as Autoload (All Accounts)! All windows will auto-fish on join.", 4.5)
+						else
+							notify("Multi-Account", "Saved 'MultiFish', but autoload failed: " .. tostring(errA), 4)
+						end
+					end)
+				end,
+			})
+			gbPerf:AddButton({
+				Text = "Clear All-Accounts Autoload",
+				Tooltip = "Removes shared autoload so new windows start Idle",
+				Func = function()
+					if SaveManager and type(SaveManager.DeleteAutoLoadConfig) == "function" then
+						local okD, errD = SaveManager:DeleteAutoLoadConfig("All")
+						notify("Multi-Account", okD and "Cleared All-Accounts autoload." or tostring(errD), 3)
+					end
+				end,
+			})
+			ui.lblPerfStatus = gbPerf:AddLabel("Perf: Normal | 3D: ON | Focus: Yes | Cap: Off", true)
 		end
 
 		if SaveManager then
@@ -504,6 +857,61 @@ do
 		end
 		applyHideName(S.ui.hideName)
 		uiReady = true
+
+		-- Optional auto-exec override table (getgenv().FLUFFY_CONFIG) & Auto-Minimize on boot
+		ClientCtx.regTask(task.spawn(function()
+			task.wait(0.25)
+			if not isAliveEpoch() then return end
+			local env = type(getgenv) == "function" and getgenv() or _G
+			local cfg = type(env) == "table" and rawget(env, "FLUFFY_CONFIG") or rawget(_G, "FLUFFY_CONFIG")
+			if type(cfg) == "table" then
+				local T = Library and Library.Toggles
+				local O = Library and Library.Options
+				local tMap = {
+					autoFish        = "FishEnabled",
+					underground     = "FishUnderground",
+					autoBuyRod      = "FishAutoBuyRod",
+					autoCook        = "FishAutoCook",
+					autoEatLuck     = "FishAutoEatLuck",
+					autoParry       = "ParryEnabled",
+					webhookEnabled  = "FishWebhookOn",
+					lowPower        = "PerfLowPower",
+					disable3d       = "PerfDisable3d",
+					disable3dBgOnly = "PerfBgOnly",
+					fpsCap          = "PerfFpsCap",
+					potatoGraphics  = "PerfPotato",
+					blackOverlay    = "PerfBlackOverlay",
+					autoMinimize    = "PerfAutoMin",
+					hideName        = "HideName",
+				}
+				local oMap = {
+					waterFilter      = "FishWaterFilter",
+					undergroundDepth = "FishUndergroundDepth",
+					webhookMode      = "FishWebhookMode",
+					webhookUrl       = "FishWebhookUrl",
+					fpsFocused       = "PerfFpsFocused",
+					fpsBackground    = "PerfFpsBg",
+				}
+				for k, id in pairs(tMap) do
+					if cfg[k] ~= nil and T and T[id] and type(T[id].SetValue) == "function" then
+						pcall(T[id].SetValue, T[id], cfg[k] == true)
+					end
+				end
+				for k, id in pairs(oMap) do
+					if cfg[k] ~= nil and O and O[id] and type(O[id].SetValue) == "function" then
+						pcall(O[id].SetValue, O[id], cfg[k])
+					end
+				end
+			end
+			task.wait(0.35)
+			if not isAliveEpoch() then return end
+			if S.perf.autoMinimizeUi and Window and type(Window.Minimize) == "function" then
+				pcall(Window.Minimize, Window)
+			end
+			if type(ClientCtx.syncLowPower) == "function" then
+				ClientCtx.syncLowPower()
+			end
+		end))
 
 		-- ====================================================================
 		-- LIVE HEARTBEAT & TELEMETRY REFRESH
@@ -536,16 +944,46 @@ do
 				end
 				if ui.lblFishStatus and ClientCtx.FishState then
 					local f = ClientCtx.FishState
-					ui.lblFishStatus:SetText(("Fish: %s | Catches: %d"):format(f.status, f.catches))
+					local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+					local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+					ui.lblFishStatus:SetText(("Fish: %s | Catches: %d (%d/hr)"):format(f.status, f.catches, f.fishPerHour or 0))
+					if ui.lblFishStats then
+						ui.lblFishStats:SetText(("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, fProf, cProf))
+					end
 				end
 				if ui.lblGuardStatus and ClientCtx.MovementStatus then
 					local ms = ClientCtx.MovementStatus
 					ui.lblGuardStatus:SetText(("Anti-Detect: Safe | Speed: %d | Corrections: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0))
 				end
+				if ui.lblPerfStatus and ClientCtx.PerfState then
+					local ps = ClientCtx.PerfState
+					ui.lblPerfStatus:SetText(("Perf: %s | 3D: %s | Focus: %s | Cap: %s"):format(
+						S.perf.lowPower and "Low-Power" or "Normal",
+						ps.threeDOff and "OFF" or "ON",
+						ps.windowFocused and "Yes" or "Bg",
+						ps.fpsCap > 0 and (tostring(ps.fpsCap) .. "fps") or "Off"
+					))
+				end
 				if ui.lblParryStats and PE then
 					ui.lblParryStats:SetText(("Parry: %d | Dodge: %d | Hit: %d | Ping: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
 				end
-				Window:SetScriptStatus("Ready", ("FPS %d · %dms"):format(math.floor(curFps), pingMs))
+				if ui.lblLevelStatus and ClientCtx.Leveler then
+					local lvState = ClientCtx.Leveler
+					local curXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
+					local maxXp = math.max(1, tonumber(LocalPlayer:GetAttribute("XPToNext")) or 1)
+					local xpPct = math.floor((curXp / maxXp) * 100)
+					local statPts = tonumber(LocalPlayer:GetAttribute("StatPoints")) or 0
+					ui.lblLevelStatus:SetText("Status: " .. tostring(lvState.status or "Idle"))
+					ui.lblLevelTarget:SetText("Target: " .. tostring(lvState.targetText or "-"))
+					ui.lblLevelXp:SetText(("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
+					ui.lblLevelRate:SetText(("Rate: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
+					ui.lblLevelStats:SetText(("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
+				end
+				local anyActive = S.level.enabled or S.farm.enabled or S.quest.enabled or S.parry.enabled or S.gather.enabled or S.fish.enabled
+				Window:SetScriptStatus(anyActive and "Running" or "Idle", ("FPS %d · %dms"):format(math.floor(curFps), pingMs))
+				if anyActive and type(Window.ReportScriptHeartbeat) == "function" then
+					Window:ReportScriptHeartbeat()
+				end
 				Window:SetFooterRight(("%s · %dfps"):format(editionBadge, math.floor(curFps)))
 			end)
 			task.wait(0.45)
@@ -559,4 +997,4 @@ do
 		_G.__ClientUIErr = errUI
 		warn("[Fluffy LinkStart UI ERROR] " .. tostring(errUI))
 	end
-end
+end)() end
