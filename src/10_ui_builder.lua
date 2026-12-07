@@ -626,6 +626,17 @@ do (function()
 					notify("Travel", "Gliding to Daily Board...", 2.5)
 				end
 			end })
+			gbL:AddDivider()
+			gbL:AddButton({ Text = "Glide to F1 Labyrinth (BaseCamp)", Func = function()
+				if type(ClientCtx.travelToF1Labyrinth) == "function" then
+					ClientCtx.travelToF1Labyrinth()
+				end
+			end })
+			gbL:AddButton({ Text = "Glide to F1 BossDoor (Safe)", Func = function()
+				if type(ClientCtx.travelToF1BossDoor) == "function" then
+					ClientCtx.travelToF1BossDoor()
+				end
+			end })
 
 			gbR:AddSlider("GlideSpeed", {
 				Text = "Glide Speed", Default = S.travel.glideSpeed, Min = 20, Max = 85, Rounding = 0, Suffix = " st/s",

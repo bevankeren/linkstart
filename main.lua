@@ -1833,6 +1833,107 @@ ClientCtx.isMoveActive      = isMoveActive
 ClientCtx.moveToCFrame      = moveToCFrame
 ClientCtx.moveToXZ          = moveToXZ
 
+local _bossTravelSeq = 0
+local _origCancelMove = cancelMove
+cancelMove = function()
+	_bossTravelSeq = _bossTravelSeq + 1
+	return _origCancelMove()
+end
+ClientCtx.cancelMove = cancelMove
+
+-- Safe grounded travel to Floor 1 Labyrinth BaseCamp (Aldric, outside Labyrinth entrance)
+function ClientCtx.travelToF1Labyrinth()
+	cancelMove()
+	local mySeq = _bossTravelSeq
+	task.spawn(function()
+		notify("Travel", "Gliding grounded to F1 Labyrinth (BaseCamp)...", 3.0)
+		if type(ClientCtx.talkToNPC) == "function" then
+			ClientCtx.talkToNPC("Aldric")
+		end
+		if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+		task.wait(0.3)
+		local rem = LS.getRemotes()
+		if rem and rem.QuestRequest then
+			pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+		end
+		notify("Travel", "Arrived at F1 Labyrinth BaseCamp (Aldric).", 3.0)
+	end)
+end
+
+-- Safe 2-step travel to Floor 1 BossDoor (Illfang):
+-- Step 1: 100% grounded glide to Aldric at BaseCamp (reaches Labyrinth elevation Y~47 without triggering anti-fly).
+-- Step 2: Noclip along Labyrinth floor (Y=48.5, <=46 st/s) directly to BossDoor (0, 48.5, -2152).
+function ClientCtx.travelToF1BossDoor()
+	cancelMove()
+	local mySeq = _bossTravelSeq
+	task.spawn(function()
+		local ch = getChar()
+		local hrp = getHRP(ch)
+		local hum = getHum(ch)
+		if not (hrp and hum and hum.Health > 0) then return end
+
+		-- Step 1: Reach BaseCamp / Labyrinth elevation grounded first (never lift HRP.Y into open air!)
+		if hrp.Position.Y < 42 or hrp.Position.Z > -1450 then
+			notify("Travel", "Step 1/2: Grounded glide -> BaseCamp (Aldric)...", 3.0)
+			if type(ClientCtx.talkToNPC) == "function" then
+				ClientCtx.talkToNPC("Aldric")
+			end
+			if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+			task.wait(0.35)
+			local rem = LS.getRemotes()
+			if rem and rem.QuestRequest then
+				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+			end
+		end
+
+		ch = getChar()
+		hrp = getHRP(ch)
+		hum = getHum(ch)
+		if not (isAliveEpoch() and _bossTravelSeq == mySeq and hrp and hum and hum.Health > 0) then return end
+
+		-- Step 2: Labyrinth floor Noclip along Y = 48.5 straight to BossDoor (0, 48.5, -2152)
+		notify("Travel", "Step 2/2: Labyrinth floor -> BossDoor...", 3.0)
+		local targetPos = Vector3.new(0, 48.5, -2152)
+		local speed = math.clamp(tonumber(S.travel.glideSpeed) or 44, 24, 46)
+		setNoclipOwner("Glide", true)
+		_moveActive = true
+		ClientCtx.MovementStatus.active = true
+		local lastT = os.clock()
+		local arrived = false
+
+		while isAliveEpoch() and _bossTravelSeq == mySeq and hrp.Parent and hum.Parent and hum.Health > 0 do
+			local dt = math.clamp(os.clock() - lastT, 0.005, 0.08)
+			lastT = os.clock()
+			local cur = hrp.Position
+			local delta = targetPos - cur
+			local dist = delta.Magnitude
+			if dist <= 3.0 then
+				hrp.CFrame = CFrame.new(targetPos, targetPos + Vector3.new(0, 0, -1))
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				arrived = true
+				break
+			end
+			local stepDist = math.min(speed * dt, dist)
+			local nextPos = cur + delta.Unit * stepDist
+			local look = Vector3.new(delta.X, 0, delta.Z)
+			if look.Magnitude > 0.05 then
+				hrp.CFrame = CFrame.new(nextPos, nextPos + look.Unit)
+			else
+				hrp.CFrame = CFrame.new(nextPos)
+			end
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			RunService.Heartbeat:Wait()
+		end
+
+		setNoclipOwner("Glide", false)
+		_moveActive = false
+		ClientCtx.MovementStatus.active = false
+		if arrived and _bossTravelSeq == mySeq then
+			notify("Travel", "Arrived at F1 BossDoor!", 3.5)
+		end
+	end)
+end
+
 -- ============================================================================
 -- FLUFFY (LINK START) — 02 COMBAT ACTION LOOP, AUTO FARM & DROP COLLECTION
 -- ============================================================================
@@ -11923,6 +12024,17 @@ do (function()
 				if b and b:IsA("PVInstance") then
 					task.spawn(function() ClientCtx.moveToCFrame(b:GetPivot() * CFrame.new(0, 0, -5)) end)
 					notify("Travel", "Gliding to Daily Board...", 2.5)
+				end
+			end })
+			gbL:AddDivider()
+			gbL:AddButton({ Text = "Glide to F1 Labyrinth (BaseCamp)", Func = function()
+				if type(ClientCtx.travelToF1Labyrinth) == "function" then
+					ClientCtx.travelToF1Labyrinth()
+				end
+			end })
+			gbL:AddButton({ Text = "Glide to F1 BossDoor (Safe)", Func = function()
+				if type(ClientCtx.travelToF1BossDoor) == "function" then
+					ClientCtx.travelToF1BossDoor()
 				end
 			end })
 
