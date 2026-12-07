@@ -41,6 +41,7 @@ do (function()
 		comboIdx          = 0,
 		attackSeq         = 100,
 		nextSwingAt       = 0,
+		comboCooldownUntil= 0,
 		nextHeavyAt       = 0,
 		lastSwingEndAt    = 0,
 		nextSkillAt       = 0,
@@ -48,6 +49,9 @@ do (function()
 		skillCooldowns    = {},
 		orbitAngle        = 0,
 		lastLoopT         = os.clock(),
+		swingsTotal       = 0,
+		hitsLanded        = 0,
+		refusedCount      = 0,
 	}
 	ClientCtx.Combat = Combat
 
@@ -56,12 +60,46 @@ do (function()
 		return Combat.attackSeq
 	end
 
-	function Combat.notifyExternalSwing(durationSec)
+	function Combat.getNetMargin()
+		local okP, ping = pcall(function() return LocalPlayer:GetNetworkPing() end)
+		local p = (okP and type(ping) == "number" and ping > 0) and ping or 0.08
+		return math.clamp(p * 0.38, 0.09, 0.16)
+	end
+
+	function Combat.notifyExternalSwing(durationSec, newComboIdx)
 		local now = os.clock()
-		local dur = tonumber(durationSec) or 0.62
+		local dur = tonumber(durationSec) or (0.57 + Combat.getNetMargin())
 		Combat.nextSwingAt = math.max(Combat.nextSwingAt, now + dur)
 		Combat.lastSwingEndAt = math.max(Combat.lastSwingEndAt, now + dur)
+		if type(newComboIdx) == "number" then
+			Combat.comboIdx = newComboIdx
+		end
 	end
+
+	-- Listen to official CombatEvent("Refused" / "Hit") so comboIdx & swing lockout never desync from server
+	task.spawn(function()
+		local rem = LS.getRemotes()
+		local ce = rem and rem.CombatEvent
+		if not ce then return end
+		ClientCtx.regConn(ce.OnClientEvent:Connect(function(evName, a1, a2, a3)
+			if not isAliveEpoch() then return end
+			if evName == "Refused" then
+				if a1 == "Attack" then
+					Combat.refusedCount = Combat.refusedCount + 1
+					if type(a3) == "number" then
+						Combat.comboIdx = a3
+					end
+					local now = os.clock()
+					Combat.nextSwingAt = math.max(Combat.nextSwingAt, now + 0.18)
+				end
+			elseif evName == "Hit" and type(a1) == "table" then
+				local ch = getChar()
+				if ch and a1.attacker == ch then
+					Combat.hitsLanded = Combat.hitsLanded + 1
+				end
+			end
+		end))
+	end)
 
 	local function isGuardPaused()
 		return Combat.playerGuardPaused == true or Combat.staffGuardPaused == true
@@ -121,6 +159,25 @@ do (function()
 	end
 
 	local function getFallbackFarmCFrame()
+		-- Inside an instanced Boss Room (X > 4000), never glide back to Floor 1 overworld SpawnZones (which slams into the left wall!)
+		local hrp = getHRP()
+		if hrp and hrp.Position.X > 4000 then
+			-- Walk straight toward the Throne / Arena trigger ahead (-Z) to wake the boss cleanly
+			local bestPart, bestD = nil, math.huge
+			for _, d in ipairs(Workspace:GetDescendants()) do
+				if d:IsA("BasePart") and (d.Name:lower():find("throne") or d.Name:lower():find("bosstrigger")) then
+					local dist = (d.Position - hrp.Position).Magnitude
+					if dist < 500 and dist < bestD then
+						bestD = dist
+						bestPart = d
+					end
+				end
+			end
+			if bestPart then
+				return CFrame.new(bestPart.Position + Vector3.new(0, 3, 18)), "Boss Throne"
+			end
+			return CFrame.new(hrp.Position.X, hrp.Position.Y, hrp.Position.Z - 140), "Boss Arena"
+		end
 		if S.farm.mode == "Spawn Zone" then
 			return getSpawnZoneCFrame(S.farm.selectedZone), tostring(S.farm.selectedZone)
 		elseif S.farm.mode == "Selected Mob" then
@@ -132,6 +189,27 @@ do (function()
 		end
 		-- Fallback for Nearest Mob / Boss Priority / unmapped mob: nearest SpawnZone on floor
 		return getSpawnZoneForMob(nil)
+	end
+
+	-- Find nearby non-boss adds (e.g. Illfang's Ruin Kobold Sentinels) so we clear kroco first & never get 4v1 dogpiled
+	local function findNearbyBossAdd(maxDist)
+		local hrp = getHRP()
+		if not hrp then return nil end
+		local limit = tonumber(maxDist) or 75
+		local best, bestD = nil, limit
+		for _, h in ipairs(getAllMobs(nil, false)) do
+			if isMobAlive(h) and not isBossModel(h) then
+				local cf = getMobCF(h)
+				if cf then
+					local d = (cf.Position - hrp.Position).Magnitude
+					if d < bestD then
+						best = h
+						bestD = d
+					end
+				end
+			end
+		end
+		return best
 	end
 
 	local function getMobHorizVel(mob)
@@ -148,8 +226,10 @@ do (function()
 	local function computeFarmTargetCF(mob, dt)
 		local cf = getMobCF(mob)
 		if not cf then return nil end
-		local reach = getMobReach(mob)
-		local dist = reach + (tonumber(S.farm.attackDist) or 3.5)
+		local rawReach = getMobReach(mob)
+		-- Cap effective Behind offset on huge bosses (e.g. Razorback Boar Z=16.1 -> reach=8.05) so we hug hindquarters cleanly inside weapon hitRange
+		local attachReach = (rawReach > 5.0) and (rawReach * 0.72) or rawReach
+		local dist = attachReach + (tonumber(S.farm.attackDist) or 3.5)
 		local mode = S.farm.positionMode or "Behind"
 		if mode == "Above" then mode = "Behind" end -- Grounded-only for anti-cheat safety
 
@@ -205,8 +285,15 @@ do (function()
 
 		if not ensureUnsheathed(cr, char) then return end
 
-		-- Skip swinging while stunned, ragdolled, bound, paralysed, or drinking potion
-		if char:GetAttribute("Ragdolled") == true then return end
+		-- Skip swinging while blocking, stunned, ragdolled, bound, paralysed, or drinking potion
+		if char:GetAttribute("Ragdolled") == true or char:GetAttribute("Blocking") == true then return end
+		local pe = ClientCtx.PE
+		if pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
+			local nextEta = pe.nextIncomingThreatEta()
+			if nextEta <= 0.62 then
+				return
+			end
+		end
 		local srvNow = Workspace:GetServerTimeNow()
 		for _, attrName in ipairs({ "StunnedUntil", "ParalysedUntil", "BoundUntil", "DrinkingUntil" }) do
 			local untilT = char:GetAttribute(attrName)
@@ -275,7 +362,7 @@ do (function()
 					pcall(cr.FireServer, cr, "Skill", chosenSlot, aimDir, seq)
 					Combat.skillCooldowns[chosenSk.id] = now + (tonumber(chosenSk.cooldown) or 6)
 					Combat.nextSkillAt = now + wu + mot + postD + endL + 0.45
-					Combat.nextSwingAt = now + wu + mot + postD + endL + 0.08
+					Combat.nextSwingAt = now + wu + mot + postD + endL + Combat.getNetMargin()
 					Combat.lastSwingEndAt = Combat.nextSwingAt
 					Combat.comboIdx = 0
 					task.delay(math.max(wu, 0.15), function()
@@ -315,6 +402,10 @@ do (function()
 			end
 
 			local nextIdx = S.farm.autoCombo and ((Combat.comboIdx % maxHits) + 1) or 1
+			-- Respect server's post-Combo4 cooldown (v35 in CombatClient) so Combo1 is never sent early & refused
+			if nextIdx == 1 and now < Combat.comboCooldownUntil then
+				return
+			end
 			local useHeavy = false
 			local heavyMv = nil
 			if S.farm.autoHeavy and nextIdx == maxHits and now >= Combat.nextHeavyAt then
@@ -370,13 +461,18 @@ do (function()
 			end
 
 			local seq = Combat.nextAttackSeq()
+			Combat.swingsTotal = Combat.swingsTotal + 1
 			setFlatFacing(char, mcf.Position)
 			pcall(cr.FireServer, cr, "Attack", moveTag, aimDir, seq)
 			LS.playAttackAnim(char, moveTag, nextIdx)
 
-			-- Exact server-matched lockout (+0.04s network margin) so every swing registers cleanly
+			-- Exact server-matched lockout (+ping-scaled jitter margin) so every swing registers cleanly without Refused
+			local margin = Combat.getNetMargin()
 			Combat.lastSwingEndAt = now + moveTotal
-			Combat.nextSwingAt = now + moveTotal + extraComboCd + 0.04
+			Combat.nextSwingAt = now + moveTotal + extraComboCd + margin
+			if extraComboCd > 0 then
+				Combat.comboCooldownUntil = now + moveTotal + extraComboCd + margin
+			end
 		end
 	end
 
@@ -384,7 +480,7 @@ do (function()
 	-- Direct HRP CFrame (no R6 Head sink), verified ground Y only (nil-safe, <= 1.2 stud/frame Y clamp -> impossible to rocket!).
 	-- Keeps Combat noclip owner active while attached so Behind/Orbit never snags on ruin pillars, rocks, or fences.
 	local lastCombatAttachAt = 0
-	local function engageTargetStep(target, dt, isActiveFn)
+	local function engageTargetStep(target, dt, isActiveFn, allowLurking)
 		local now = os.clock()
 		lastCombatAttachAt = now
 		setNoclipOwner("Combat", true)
@@ -401,27 +497,32 @@ do (function()
 		if hrp and ch and desiredCF then
 			local flatToGoal = Vector3.new(desiredCF.Position.X - hrp.Position.X, 0, desiredCF.Position.Z - hrp.Position.Z)
 			local horizDist = flatToGoal.Magnitude
-			if horizDist > 20 then
+			local mobR = getMobReach(target)
+			-- Long-range glide threshold scales with mob size so flipping Front->Behind on huge bosses never triggers moveToCFrame ping-pong!
+			local glideThresh = math.max(24, mobR * 2.2 + (tonumber(S.farm.attackDist) or 3.5) + 8)
+			if horizDist > glideThresh then
 				Combat.status = "Gliding -> " .. getMobDisplayName(target)
 				moveToCFrame(desiredCF, nil, function()
-					if (type(isActiveFn) == "function" and not isActiveFn()) or isGuardPaused() or (not isMobAlive(target)) then
+					if (type(isActiveFn) == "function" and not isActiveFn()) or isGuardPaused() or (not isMobAlive(target, allowLurking)) then
 						return true
 					end
 					local liveCF = getMobCF(target)
 					local curH = getHRP()
 					if liveCF and curH then
-						local dMob = Vector3.new(liveCF.Position.X - curH.Position.X, 0, liveCF.Position.Z - curH.Position.Z).Magnitude
-						if dMob <= (getMobReach(target) + (tonumber(S.farm.attackDist) or 3.5) + 2) then
+						-- Cancel long-range glide only when close to the ACTUAL desired Behind/Orbit point, not just mob center!
+						local dGoal = Vector3.new(desiredCF.Position.X - curH.Position.X, 0, desiredCF.Position.Z - curH.Position.Z).Magnitude
+						if dGoal <= 4.5 then
 							return true
 						end
-						if (liveCF.Position - desiredCF.Position).Magnitude > 22 then
+						if (liveCF.Position - desiredCF.Position).Magnitude > (mobR + 24) then
 							return true
 						end
 					end
 					return false
 				end)
 			elseif horizDist > 0.55 then
-				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 42, 22, 65)
+				Combat.status = "Fighting -> " .. getMobDisplayName(target)
+				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 46, 28, 48)
 				local step = math.min(horizDist, followSpd * dt, tonumber(S.travel.safeStepMax) or 3.2)
 				local flatDir = flatToGoal.Unit
 				local nextX = hrp.Position.X + flatDir.X * step
@@ -473,6 +574,7 @@ do (function()
 					setRootCFrame(ch, CFrame.lookAt(nextPos, look))
 				end
 			else
+				Combat.status = "Fighting -> " .. getMobDisplayName(target)
 				local mcf = getMobCF(target)
 				if mcf then
 					setFlatFacing(ch, mcf.Position)
@@ -514,10 +616,25 @@ do (function()
 		end
 
 		local target = Combat.currentTarget
+		-- If fighting a Boss (e.g. Illfang) and adds/kroco (Ruin Kobold Sentinel) spawn nearby, clear adds first!
+		if target and isMobAlive(target) and isBossModel(target) then
+			local addMob = findNearbyBossAdd(75)
+			if addMob then
+				target = addMob
+				Combat.currentTarget = addMob
+			end
+		end
 		if not target or not isMobAlive(target) then
-			-- 1) Prefer mobs inside Scan Range
-			target = pickFarmTarget(false)
-			-- 2) If none in range, search ALL live mobs on the floor & glide to them
+			-- 1) Prefer nearby boss adds if inside a Boss Room (X > 4000)
+			local curHrp = getHRP()
+			if curHrp and curHrp.Position.X > 4000 then
+				target = findNearbyBossAdd(75)
+			end
+			-- 2) Prefer mobs inside Scan Range
+			if not target then
+				target = pickFarmTarget(false)
+			end
+			-- 3) If none in range, search ALL live mobs on the floor & glide to them
 			if not target then
 				target = pickFarmTarget(true)
 			end

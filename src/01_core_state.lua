@@ -349,7 +349,7 @@ local S = {
 		enabled           = false,
 		autoAccept        = true,
 		autoTurnIn        = true,
-		autoDialogue      = true,
+		autoDialogue      = false,
 		selectedQuest     = "Auto (Best Available)",
 		preferKillQuests  = true,
 	},
@@ -418,8 +418,8 @@ local S = {
 		antiDetect        = true,              -- Strict anti-tamper & ServerMove protection
 		playerProximity   = false,
 		proximityRange    = 65,
-		staffGuard        = true,              -- Uses ReplicatedStorage.Shared.Admins, GameMaster, CmdrModerator & Invisible flags
-		staffAction       = "Hop",             -- "Hop" | "Pause" | "Notify"
+		staffGuard        = true,              -- Uses ReplicatedStorage.Shared.Admins, GameMaster & CmdrModerator flags
+		staffAction       = "Pause",           -- "Pause" (Stop Farm) | "Hop" | "Notify"
 		webhookEnabled    = false,
 		webhookUrl        = "",
 		serverMoveBackoff = true,              -- Auto throttle glide speed if ServerMove fires
@@ -905,11 +905,11 @@ local function getMobHP(mob)
 	return 0, 0
 end
 
-local function isMobAlive(mob)
+local function isMobAlive(mob, includeLurking)
 	if not mob or not mob.Parent then return false end
 	local h = resolveMobHandle(mob) or mob
 	if h:GetAttribute("Dead") == true then return false end
-	if S.farm.skipLurking and (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true) then
+	if (not includeLurking) and S.farm.skipLurking and (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true) then
 		return false
 	end
 	local forming = h:GetAttribute("FormingUntil")
@@ -941,14 +941,14 @@ local function getMobId(mob)
 	return type(id) == "string" and id or nil
 end
 
-local function getAllMobs(maxDist)
+local function getAllMobs(maxDist, includeLurking)
 	local out = {}
 	local mobsFolder = ReplicatedStorage:FindFirstChild("Mobs")
 	if not mobsFolder then return out end
 	local hrp = getHRP()
 	local origin = hrp and hrp.Position or nil
 	for _, h in ipairs(mobsFolder:GetChildren()) do
-		if h:IsA("CFrameValue") and isMobAlive(h) then
+		if h:IsA("CFrameValue") and isMobAlive(h, includeLurking) then
 			if maxDist and origin then
 				local pos = getModelPos(h)
 				if pos and (pos - origin).Magnitude <= maxDist then

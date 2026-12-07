@@ -75,7 +75,7 @@ do (function()
 		if pl:GetAttribute("CmdrModerator") == true then return "CmdrModerator" end
 		if pl:GetAttribute("Staff") == true then return "Staff" end
 		if pl:GetAttribute("ImmortalAllowed") == true then return "ImmortalAllowed" end
-		if pl:GetAttribute("Invisible") == true or pl:GetAttribute("HideBody") == true then return "Invisible/HideBody" end
+		-- NOTE: Do NOT flag HideBody/Invisible — normal players receive HideBody=true during character creation, intro, and cutscenes!
 		return nil
 	end
 	ClientCtx.getStaffReason = getStaffReason
@@ -85,7 +85,7 @@ do (function()
 	local function triggerStaffResponse(staffPl, reason)
 		if not S.guard.staffGuard or not staffPl then return end
 		local combat = ClientCtx.Combat
-		local act = tostring(S.guard.staffAction or "Hop")
+		local act = tostring(S.guard.staffAction or "Pause")
 		if combat then
 			combat.staffGuardPaused = (act == "Pause" or act == "Hop")
 		end
@@ -178,7 +178,7 @@ do (function()
 		end
 
 		if combat then
-			local act = tostring(S.guard.staffAction or "Hop")
+			local act = tostring(S.guard.staffAction or "Pause")
 			combat.staffGuardPaused = (staffPl ~= nil and (act == "Pause" or act == "Hop"))
 			combat.playerGuardPaused = (nearPlayer ~= nil)
 		end
@@ -223,6 +223,8 @@ do (function()
 	end
 	ClientCtx.isPlayerInCombat = isPlayerInCombat
 
+	local lastHealConsumableUntil = 0
+
 	function ClientCtx.useBestHealConsumable(hpPct)
 		local inv = LS.ps("InventoryState")
 		local idata = LS.shared("ItemData")
@@ -232,10 +234,12 @@ do (function()
 			return false, nil
 		end
 
+		local now = os.clock()
+		local pct = tonumber(hpPct) or 100
 		local inCombat = isPlayerInCombat()
-		local bestFood, bestFoodRegen = nil, -1
-		local bestPot, bestPotRegen = nil, -1
-		local bestCrystal, bestCrystalHeal = nil, -1
+		local bestFood, bestFoodDef, bestFoodRegen = nil, nil, -1
+		local bestPot, bestPotDef, bestPotRegen = nil, nil, -1
+		local bestCrystal, bestCrystalDef, bestCrystalHeal = nil, nil, -1
 
 		for _, item in ipairs(inv.items) do
 			if type(item) == "table" and item.uid and item.id ~= "LifeCrystal" then
@@ -246,21 +250,21 @@ do (function()
 					if def.food == true and regen > 0 then
 						-- Spare GrilledCarp (+8 FishingLuck buff) for fishing unless no other heal exists
 						if item.id ~= "GrilledCarp" and regen > bestFoodRegen then
-							bestFood, bestFoodRegen = item, regen
+							bestFood, bestFoodDef, bestFoodRegen = item, def, regen
 						end
 					elseif def.crystal ~= nil and cHeal > 0 then
 						if cHeal > bestCrystalHeal then
-							bestCrystal, bestCrystalHeal = item, cHeal
+							bestCrystal, bestCrystalDef, bestCrystalHeal = item, def, cHeal
 						end
 					elseif (def.kind == "Consumable" or def.liquid ~= nil) and regen > 0 then
 						if regen > bestPotRegen then
-							bestPot, bestPotRegen = item, regen
+							bestPot, bestPotDef, bestPotRegen = item, def, regen
 						end
 					elseif def.kind == "Consumable" then
 						local nameStr = tostring(def.name or item.id or ""):lower()
 						if (nameStr:find("heal", 1, true) or nameStr:find("potion", 1, true)) and not nameStr:find("mana", 1, true) and not nameStr:find("stamina", 1, true) then
 							if bestPot == nil then
-								bestPot, bestPotRegen = item, 1
+								bestPot, bestPotDef, bestPotRegen = item, def, 1
 							end
 						end
 					end
@@ -268,16 +272,35 @@ do (function()
 			end
 		end
 
-		local pick = nil
+		-- Emergency instant crystal bypasses HoT cooldown at <=25% HP
+		if pct <= 25 and bestCrystal then
+			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", bestCrystal.uid)
+			lastHealConsumableUntil = now + 2.5
+			return true, bestCrystal.id
+		end
+
+		-- Respect active HoT regenTime (e.g. 8s for HealingPotion) so we never spam-burn multiple potions back-to-back
+		if now < lastHealConsumableUntil then
+			return false, nil
+		end
+		-- Don't start a 1.5s potion drink animation right before an incoming parry window (non-emergency HP > 25%)
+		local pe = ClientCtx.PE
+		if inCombat and pct > 25 and pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
+			if pe.nextIncomingThreatEta() <= 0.85 then
+				return false, nil
+			end
+		end
+
+		local pick, pickDef = nil, nil
 		if not inCombat and bestFood then
-			pick = bestFood
+			pick, pickDef = bestFood, bestFoodDef
 		elseif bestPot then
-			pick = bestPot
-		elseif (tonumber(hpPct) or 100) <= 25 and bestCrystal then
-			pick = bestCrystal
+			pick, pickDef = bestPot, bestPotDef
 		end
 		if pick then
 			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", pick.uid)
+			local rTime = tonumber(pickDef and pickDef.regenTime) or 8.0
+			lastHealConsumableUntil = now + math.max(3.0, rTime + 0.5)
 			return true, pick.id
 		end
 		return false, nil
@@ -286,23 +309,47 @@ do (function()
 	-- ========================================================================
 	-- 3. SAFE AUTO SPRINT, AUTO POTION/FOOD & CHARACTER ENHANCEMENTS (NO WALKSPEED WRITE!)
 	-- ========================================================================
-	local lastSprintSent = nil
+	local lastSprintAt = 0
 	local lastPotionAt = 0
+	local function triggerOfficialSprintToggle()
+		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+		local hud = pgui and pgui:FindFirstChild("HUD")
+		local tb = hud and hud:FindFirstChild("TouchButtons")
+		local btn = tb and tb:FindFirstChild("SprintButton")
+		if btn then
+			if type(firesignal) == "function" then
+				local ok = pcall(firesignal, btn.Activated)
+				if ok then return true end
+			end
+			if type(getconnections) == "function" then
+				local ok, list = pcall(getconnections, btn.Activated)
+				if ok and type(list) == "table" and #list > 0 then
+					for _, conn in ipairs(list) do
+						pcall(function() conn:Fire() end)
+					end
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	spawnLoop("CharacterAssist", function()
 		if not isLocalAlive() then task.wait(0.4); return end
 		local ch = getChar()
 		local hum = getHum(ch)
 		local rem = LS.getRemotes()
 
-		-- Auto Sprint via official CombatRequest("Sprint", true) so WalkSpeed stays synced with state.wsWrote!
-		if S.player.autoSprint and rem and rem.CombatRequest then
-			local moving = hum and hum.MoveDirection.Magnitude > 0.1
-			local want = moving and (ch:GetAttribute("Sprinting") ~= true)
-			if want and lastSprintSent ~= true then
-				lastSprintSent = true
-				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sprint", true)
-			elseif (not moving) and lastSprintSent == true then
-				lastSprintSent = false
+		-- Auto Sprint via official HUD SprintButton.Activated (lets CombatClient update flag_10 + state.wsWrote + WalkSpeed=25.6 safely!)
+		if S.player.autoSprint and hum then
+			local isSprinting = LocalPlayer:GetAttribute("Sprinting") == true
+			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
+			local now = os.clock()
+			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.35 then
+				lastSprintAt = now
+				if not triggerOfficialSprintToggle() and rem and rem.CombatRequest then
+					pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sprint", true)
+				end
 			end
 		end
 

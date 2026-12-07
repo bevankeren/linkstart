@@ -332,16 +332,21 @@ do (function()
 
 		regConn(qe.OnClientEvent:Connect(function(evName, npc, node, opts, questList)
 			if not isAliveEpoch() then return end
-			if not (S.quest.autoDialogue or S.quest.enabled or S.level.enabled) then return end
 			if evName ~= "Dialogue" or type(npc) ~= "string" or type(node) ~= "string" then return end
 			if node == "End" then return end
-			QR.lastDialogueAt = os.clock()
+			local now = os.clock()
+			local scriptInitiated = (QR.desiredAction ~= nil) or ((S.quest.enabled or S.level.enabled) and (now - (QR.lastTalkAt or 0)) <= 4.5)
+			if not (scriptInitiated or S.quest.autoDialogue) then
+				-- Manual NPC interaction by the user: never hijack or close their dialogue!
+				return
+			end
+			QR.lastDialogueAt = now
 			task.delay(0.18, function()
 				if not isAliveEpoch() then return end
 				local idx = pickDialogueChoice(npc, node, opts, questList)
 				if idx then
 					pcall(qr.FireServer, qr, "Choose", npc, node, idx)
-				else
+				elseif scriptInitiated then
 					pcall(qr.FireServer, qr, "Close")
 				end
 			end)
@@ -437,19 +442,21 @@ do (function()
 		return names
 	end
 
-	local function findMobById(mobId)
+	local function findMobById(mobId, includeLurking)
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
-		local mobs = getAllMobs(nil)
-		local best, bestD = nil, math.huge
+		local mobs = getAllMobs(nil, includeLurking)
+		local best, bestScore = nil, math.huge
 		for _, h in ipairs(mobs) do
 			if getMobId(h) == mobId then
 				local cf = getMobCF(h)
 				if cf then
 					local d = (cf.Position - hrp.Position).Magnitude
-					if d < bestD then
+					local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
+					local score = d + (isLurk and 60 or 0)
+					if score < bestScore then
 						best = h
-						bestD = d
+						bestScore = score
 					end
 				end
 			end
@@ -648,11 +655,11 @@ do (function()
 				QR.status = (activeDef.name or activeId) .. " (" .. tostring(obj.kind) .. ")"
 
 				if obj.kind == "kill" and type(obj.mob) == "string" then
-					local mob = findMobById(obj.mob)
-					if mob and isMobAlive(mob) then
+					local mob = findMobById(obj.mob, true)
+					if mob and isMobAlive(mob, true) then
 						local combat = ClientCtx.Combat
 						if combat and type(combat.engageTargetStep) == "function" then
-							combat.engageTargetStep(mob, dt, function() return S.quest.enabled == true end)
+							combat.engageTargetStep(mob, dt, function() return S.quest.enabled == true end, true)
 						end
 						RunService.Heartbeat:Wait()
 						return
@@ -662,7 +669,7 @@ do (function()
 						if zcf and hrp and (hrp.Position - zcf.Position).Magnitude > 24 and not isMoveActive() then
 							QR.status = "Gliding -> " .. tostring(zName or obj.mob)
 							moveToCFrame(zcf + Vector3.new(0, 3.5, 0), nil, function()
-								return (not S.quest.enabled) or isGuardPaused() or (findMobById(obj.mob) ~= nil)
+								return (not S.quest.enabled) or isGuardPaused() or (findMobById(obj.mob, true) ~= nil)
 							end)
 						end
 						task.wait(0.25)
@@ -791,6 +798,9 @@ do (function()
 		repairFailUntil  = 0,
 		lastUpgradeAt    = 0,
 		upgradeFailUntil = 0,
+		lastPotBuyAt     = 0,
+		potBuyFailUntil  = 0,
+		lastSellAt       = 0,
 		lastSmithResult  = nil,
 		lastFloorCheckAt = 0,
 		lastDailyAt      = 0,
@@ -799,6 +809,8 @@ do (function()
 		mobBlacklist     = {}, -- [mobHandle] = expireClock
 		questBlacklist   = {}, -- [qId] = expireClock
 		questFailCount   = {}, -- [qId] = count
+		questNoMobSince  = {}, -- [qId] = clock when 0 live mobs + no spawn zone
+		lastSeenMobPos   = {}, -- [mobId] = Vector3 last known spawn/fight pos
 		stuckMob         = nil,
 		stuckSince       = 0,
 		stuckStartHp     = 0,
@@ -830,6 +842,18 @@ do (function()
 	end
 
 	-- Resolve a mob on the current floor (has SpawnZone or live spawn) that drops `itemId` within safe level cap
+	-- High-risk mobs (Bears hit hard / summon adds / grab) always skipped during Auto Leveling
+	local SKIP_DANGEROUS_LEVEL_MOBS = {
+		ForestBear  = true,
+		MotherBear  = true,
+		GrizzlyBear = true,
+		BlackBear   = true,
+	}
+	-- Steep-slope mobs (MountainRam) allowed ONLY when required by Main Quest chain (BigGame); skipped for all repeatables/collect/grind
+	local SKIP_NONMAIN_LEVEL_MOBS = {
+		MountainRam = true,
+	}
+
 	local function resolveCollectQuestMob(itemId, myLevel)
 		local droppers = getItemDropMobs(itemId)
 		if type(droppers) ~= "table" or #droppers == 0 then return nil end
@@ -840,7 +864,7 @@ do (function()
 			local mInfo = md[dr.mobId]
 			local mLvl = (mInfo and tonumber(mInfo.level)) or 1
 			local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
-			if mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
+			if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]) and mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
 				local hasHere = (getSpawnZoneForMob(dr.mobId) ~= nil) or (findMobById(dr.mobId) ~= nil)
 				if hasHere then
 					local score = dr.chance * 100 + mLvl
@@ -862,12 +886,12 @@ do (function()
 		return false
 	end
 
-	local function findFreshMobById(mobId, now)
+	local function findFreshMobById(mobId, now, includeLurking)
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
 		-- Target stickiness: stay locked on current target until it dies (prevents dropping 16 HP mobs & pulling 3v1!)
 		local cur = LV.stuckMob
-		if cur and isMobAlive(cur) and getMobId(cur) == mobId and not isMobBlacklisted(cur, now) then
+		if cur and isMobAlive(cur, includeLurking) and getMobId(cur) == mobId and not isMobBlacklisted(cur, now) then
 			if not (S.farm.skipShelled and cur:GetAttribute("Shelled") == true) then
 				local curCF = getMobCF(cur)
 				if curCF and (curCF.Position - hrp.Position).Magnitude <= 80 then
@@ -876,17 +900,18 @@ do (function()
 			end
 		end
 		local best, bestScore = nil, math.huge
-		for _, h in ipairs(getAllMobs(nil)) do
+		for _, h in ipairs(getAllMobs(nil, includeLurking)) do
 			if getMobId(h) == mobId and not isMobBlacklisted(h, now) then
 				if not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 					local cf = getMobCF(h)
 					if cf then
 						local d = (cf.Position - hrp.Position).Magnitude
-						-- Strongly prefer finishing already-damaged nearby mobs over pulling fresh full-HP mobs
+						-- Strongly prefer finishing already-damaged nearby awake mobs; still wake Lurking/Burrowed quest mobs if needed
 						local hp = ClientCtx.getMobHP(h)
 						local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
 						local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
-						local score = d + (d <= 45 and (hpPct * 35) or 0)
+						local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
+						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0)
 						if score < bestScore then best = h; bestScore = score end
 					end
 				end
@@ -895,26 +920,31 @@ do (function()
 		return best
 	end
 
-	-- Track engagement progress & blacklist mobs stuck unreachable/undamaged for >12s
-	local function engageWithStuckGuard(mob, dt, now)
+	-- Track engagement progress & blacklist mobs stuck unreachable/undamaged for >15s at close range (never while gliding from afar or defending!)
+	local function engageWithStuckGuard(mob, dt, now, allowLurking)
 		local curHp = ClientCtx.getMobHP(mob)
+		local hrp = getHRP()
+		local mcf = getMobCF(mob)
+		local dist = (hrp and mcf) and (mcf.Position - hrp.Position).Magnitude or math.huge
+		local pe = ClientCtx.PE
+		local isDefending = pe and type(pe.defendingUntil) == "number" and now < pe.defendingUntil
 		if LV.stuckMob ~= mob then
 			LV.stuckMob = mob
 			LV.stuckSince = now
 			LV.stuckStartHp = curHp
 		else
-			if curHp < (LV.stuckStartHp - 0.1) then
+			if curHp < (LV.stuckStartHp - 0.1) or dist > 28 or isMoveActive() or isDefending then
 				LV.stuckSince = now
 				LV.stuckStartHp = curHp
-			elseif (now - LV.stuckSince) >= 12 then
-				LV.mobBlacklist[mob] = now + 25
+			elseif (now - LV.stuckSince) >= 15 then
+				LV.mobBlacklist[mob] = now + 12
 				LV.stuckMob = nil
 				ClientCtx.cancelMove()
 				return false
 			end
 		end
 		if ClientCtx.Combat and type(ClientCtx.Combat.engageTargetStep) == "function" then
-			ClientCtx.Combat.engageTargetStep(mob, dt, function() return S.level.enabled == true end)
+			ClientCtx.Combat.engageTargetStep(mob, dt, function() return S.level.enabled == true end, allowLurking)
 		end
 		return true
 	end
@@ -1525,6 +1555,381 @@ do (function()
 			return false
 		end
 
+		local NEVER_SELL_IDS = {
+			GrilledCarp = true,
+			LifeCrystal = true,
+			HealingCrystal = true,
+			HealingPotion = true,
+			HealingPotion2 = true,
+			PotentHealingPotion = true,
+			PotentHealingPotion2 = true,
+			Coal = true,
+		}
+
+		local function buildQuestKeepSet()
+			local keep = {}
+			local qs = LS.ps("QuestState")
+			local qd = LS.shared("QuestData")
+			if qs and type(qs.quests) == "table" and type(qd) == "table" then
+				for qId, q in pairs(qs.quests) do
+					if type(q) == "table" and (q.state == "active" or q.state == "ready" or q.state == "available") then
+						local def = qd[qId]
+						if type(def) == "table" and type(def.objectives) == "table" then
+							for _, o in ipairs(def.objectives) do
+								if type(o) == "table" and type(o.item) == "string" and o.item ~= "" then
+									keep[o.item] = true
+								end
+							end
+						end
+					end
+				end
+			end
+			return keep
+		end
+
+		local function isRawFishItem(itemId, def)
+			if type(def) == "table" and (def.kind == "Fish" or def.fish == true or def.cookable == true) then
+				return true
+			end
+			local low = tostring(itemId or ""):lower()
+			return low:find("perch", 1, true) ~= nil
+				or low:find("minnow", 1, true) ~= nil
+				or low:find("trout", 1, true) ~= nil
+				or low:find("salmon", 1, true) ~= nil
+				or low:find("carp", 1, true) ~= nil
+				or low:find("bass", 1, true) ~= nil
+		end
+
+		local function isProtectedMaterial(itemId, def)
+			if NEVER_SELL_IDS[itemId] then return true end
+			local low = tostring(itemId or ""):lower()
+			if low:find("ore", 1, true) or low:find("ingot", 1, true) or low:find("crystal", 1, true)
+				or low:find("potion", 1, true) or low:find("shard", 1, true) or low:find("essence", 1, true)
+				or low:find("scroll", 1, true) or low:find("key", 1, true) or low:find("recipe", 1, true)
+				or low:find("blueprint", 1, true) or low:find("pickaxe", 1, true) or low:find("rod", 1, true) then
+				return true
+			end
+			if type(def) == "table" then
+				local k = tostring(def.kind or "")
+				if k == "Tool" or k == "Armor" or k == "Accessory" or k == "Potion" or k == "Crystal" or k == "Key" then
+					return true
+				end
+				if (k == "Weapon" or def.slot == "Weapon") and itemId ~= "BrokenSword" then
+					return true
+				end
+				if def.life or def.revive or def.crystal then
+					return true
+				end
+				-- Keep real healing food/consumables, but allow selling CharredMess junk
+				if itemId ~= "CharredMess" and (def.heal or def.hp or def.restore or def.buff or k == "Food" or k == "Consumable") then
+					return true
+				end
+			end
+			return false
+		end
+
+		local function countHealingPotions(inv)
+			if not (inv and type(inv.items) == "table") then return 0 end
+			local idata = LS.shared("ItemData")
+			local itemsDef = idata and idata.Items or {}
+			local total = 0
+			for _, it in ipairs(inv.items) do
+				if type(it) == "table" and type(it.id) == "string" then
+					local id = it.id
+					local def = itemsDef[id]
+					local isPot = (id == "HealingPotion" or id == "HealingPotion2" or id == "PotentHealingPotion" or id == "PotentHealingPotion2")
+					if (not isPot) and type(def) == "table" and def.kind == "Potion" and (tonumber(def.heal) or tonumber(def.hp) or 0) > 0 then
+						isPot = true
+					end
+					if isPot then
+						total = total + (tonumber(it.count) or tonumber(it.qty) or 1)
+					end
+				end
+			end
+			return total
+		end
+
+		function GearMaint.getSafeSellables(inv, allowRawFish)
+			local list = {}
+			local totalEst = 0
+			local idata = LS.shared("ItemData")
+			if not (inv and type(inv.items) == "table" and idata and type(idata.Items) == "table") then
+				return list, 0
+			end
+			local equipMap = type(inv.equipment) == "table" and inv.equipment or {}
+			local questKeep = buildQuestKeepSet()
+
+			for _, item in ipairs(inv.items) do
+				if type(item) == "table" and type(item.id) == "string" and item.uid ~= nil then
+					local def = idata.Items[item.id]
+					if type(def) == "table" and not questKeep[item.id] then
+						local isEq = (type(inv.isEquipped) == "function" and select(2, pcall(inv.isEquipped, item.uid)) == true)
+						if not isEq and type(def.slot) == "string" and equipMap[def.slot] == item.uid then
+							isEq = true
+						end
+						if not isEq and not isProtectedMaterial(item.id, def) then
+							local rawFish = isRawFishItem(item.id, def)
+							if (not rawFish) or allowRawFish then
+								local unitVal = tonumber(def.sell) or tonumber(def.sellPrice) or math.floor((tonumber(def.value) or tonumber(def.price) or 0) * 0.5)
+								local cnt = math.max(1, tonumber(item.count) or tonumber(item.qty) or 1)
+								if unitVal > 0 then
+									local stackVal = unitVal * cnt
+									totalEst = totalEst + stackVal
+									list[#list + 1] = {
+										item = item,
+										def = def,
+										count = cnt,
+										unitVal = unitVal,
+										stackVal = stackVal,
+										isRawFish = rawFish,
+									}
+								end
+							end
+						end
+					end
+				end
+			end
+
+			table.sort(list, function(a, b)
+				if a.isRawFish ~= b.isRawFish then
+					return (not a.isRawFish)
+				end
+				return a.stackVal > b.stackVal
+			end)
+			return list, totalEst
+		end
+
+		function GearMaint.sellAtShop(shopId, npcId, targetCol, abortFn)
+			local rem = LS.getRemotes()
+			local inv = LS.ps("InventoryState")
+			if not (rem and rem.InventoryRequest and inv) then
+				return false, tonumber(LocalPlayer:GetAttribute("Col")) or 0
+			end
+			local curCol = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+			if curCol >= targetCol then
+				return true, curCol
+			end
+
+			local list, estJunk = GearMaint.getSafeSellables(inv, false)
+			if (curCol + estJunk) < targetCol then
+				list = GearMaint.getSafeSellables(inv, true)
+			end
+			if #list == 0 then
+				return false, curCol
+			end
+
+			LV.status = "Auto Sell Junk"
+			local startCol = curCol
+			local soldStacks = 0
+			local shopOpened = false
+
+			local function hasUid(uid)
+				if not (inv and type(inv.items) == "table") then return false end
+				for _, it in ipairs(inv.items) do
+					if type(it) == "table" and it.uid == uid then return true end
+				end
+				return false
+			end
+
+			for _, entry in ipairs(list) do
+				curCol = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+				if curCol >= targetCol then break end
+				if (not isAliveEpoch()) or (not S.level.enabled) or (type(abortFn) == "function" and abortFn()) then
+					break
+				end
+				if hasUid(entry.item.uid) then
+					LV.targetText = ("%s x%d (+%d Col)"):format(tostring(entry.def.name or entry.item.id), entry.count, entry.stackVal)
+					local beforeCol = curCol
+					local function sendSell()
+						if entry.count > 1 then
+							pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Sell", shopId, entry.item.uid, "All")
+						else
+							pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Sell", shopId, entry.item.uid)
+						end
+					end
+					sendSell()
+					local d1 = os.clock() + 1.2
+					while os.clock() < d1 and isAliveEpoch() and S.level.enabled do
+						if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
+							break
+						end
+						task.wait(0.12)
+					end
+					if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) <= beforeCol and hasUid(entry.item.uid) and (not shopOpened) and rem.QuestRequest and npcId then
+						QR.desiredAction = "OpenShop"
+						pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
+						task.wait(0.65)
+						QR.desiredAction = nil
+						shopOpened = true
+						sendSell()
+						local d2 = os.clock() + 1.4
+						while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
+							if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
+								break
+							end
+							task.wait(0.12)
+						end
+					end
+					if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
+						soldStacks = soldStacks + 1
+						task.wait(0.12)
+					end
+				end
+			end
+
+			if shopOpened and rem.QuestRequest then
+				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+			end
+
+			local finalCol = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+			local earned = math.max(0, finalCol - startCol)
+			if soldStacks > 0 then
+				LV.lastSellAt = os.clock()
+				notify("Auto Sell", ("Sold %d junk stacks (+%d Col)"):format(soldStacks, earned), 3.0)
+			end
+			return earned > 0, finalCol
+		end
+
+		local function findNearestPotionShop()
+			local sdata = LS.shared("ShopData")
+			local idata = LS.shared("ItemData")
+			if type(sdata) ~= "table" then return nil end
+			local defPot = idata and type(idata.Items) == "table" and idata.Items.HealingPotion
+			local defaultPrice = (defPot and (tonumber(defPot.price) or tonumber(defPot.cost))) or 80
+
+			local foundShopId, foundPrice = nil, defaultPrice
+			local npcId, _, npcDef = findNearestFloorNPC(function(_, nDef)
+				local sid = nDef.shop
+				if type(sid) ~= "string" then return false end
+				local shop = sdata[sid]
+				if type(shop) ~= "table" or type(shop.stock) ~= "table" then return false end
+				for _, entry in ipairs(shop.stock) do
+					local eid = type(entry) == "table" and entry.id or entry
+					if eid == "HealingPotion" then
+						return true
+					end
+				end
+				return false
+			end)
+			if not (npcId and npcDef and type(npcDef.shop) == "string") then
+				return nil
+			end
+			foundShopId = npcDef.shop
+			local shop = sdata[foundShopId]
+			if type(shop) == "table" and type(shop.stock) == "table" then
+				for _, entry in ipairs(shop.stock) do
+					if type(entry) == "table" and entry.id == "HealingPotion" and tonumber(entry.price) then
+						foundPrice = tonumber(entry.price)
+						break
+					end
+				end
+			end
+			return npcId, foundShopId, foundPrice
+		end
+
+		function GearMaint.tryRestockPotions(now)
+			if now < (LV.potBuyFailUntil or 0) or (now - (LV.lastPotBuyAt or 0)) < 10.0 then
+				return false
+			end
+			if ClientCtx.isPlayerInCombat and ClientCtx.isPlayerInCombat() then
+				return false
+			end
+			local inv = LS.ps("InventoryState")
+			local rem = LS.getRemotes()
+			if not (inv and rem and rem.InventoryRequest) then
+				return false
+			end
+
+			local curPots = countHealingPotions(inv)
+			local TARGET_POTS = 5
+			if curPots >= 2 then
+				return false
+			end
+			local needPots = math.max(1, TARGET_POTS - curPots)
+
+			local npcId, shopId, price = findNearestPotionShop()
+			if not (npcId and shopId and price and price > 0) then
+				LV.potBuyFailUntil = now + 60
+				return false
+			end
+
+			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+			if col < price then
+				local _, estTotal = GearMaint.getSafeSellables(inv, true)
+				if (col + estTotal) < price then
+					LV.potBuyFailUntil = now + 45
+					return false
+				end
+			end
+
+			LV.lastPotBuyAt = now
+			LV.status = "Auto Restock"
+			LV.targetText = ("Healing Potion (%d/%d)"):format(curPots, TARGET_POTS)
+			local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
+			if not glideToNPC(npcId, abortFn) then
+				LV.potBuyFailUntil = os.clock() + 25
+				return false
+			end
+
+			-- If Col is short for full restock, liquidate safe junk/drops at this shop first
+			col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+			local desiredCol = needPots * price
+			if col < desiredCol then
+				_, col = GearMaint.sellAtShop(shopId, npcId, desiredCol, abortFn)
+			end
+
+			local canBuy = math.min(needPots, math.floor(col / price))
+			if canBuy <= 0 then
+				LV.potBuyFailUntil = os.clock() + 45
+				return false
+			end
+
+			LV.status = "Auto Restock"
+			local bought = 0
+			local shopOpened = false
+			for i = 1, canBuy do
+				if (not isAliveEpoch()) or (not S.level.enabled) or isGuardPaused() then break end
+				local before = countHealingPotions(inv)
+				LV.targetText = ("Buying Potion %d/%d (%d Col)"):format(i, canBuy, price)
+				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", shopId, "HealingPotion")
+				local d1 = os.clock() + 1.4
+				while os.clock() < d1 and isAliveEpoch() and S.level.enabled do
+					if countHealingPotions(inv) > before then break end
+					task.wait(0.12)
+				end
+				if countHealingPotions(inv) <= before and (not shopOpened) and rem.QuestRequest then
+					QR.desiredAction = "OpenShop"
+					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
+					task.wait(0.65)
+					QR.desiredAction = nil
+					shopOpened = true
+					pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", shopId, "HealingPotion")
+					local d2 = os.clock() + 1.5
+					while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
+						if countHealingPotions(inv) > before then break end
+						task.wait(0.12)
+					end
+				end
+				if countHealingPotions(inv) > before then
+					bought = bought + 1
+					task.wait(0.16)
+				else
+					break
+				end
+			end
+
+			if shopOpened and rem.QuestRequest then
+				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+			end
+
+			if bought > 0 then
+				notify("Auto Restock", ("Bought %dx Healing Potion (stock: %d)"):format(bought, countHealingPotions(inv)), 3.5)
+				return true
+			end
+			LV.potBuyFailUntil = os.clock() + 45
+			return false
+		end
+
 		function GearMaint.tryRepairWeapon(now)
 			if now < (LV.repairFailUntil or 0) or (now - (LV.lastRepairAt or 0)) < 8.0 then
 				return false
@@ -1550,7 +1955,29 @@ do (function()
 				end
 			end
 			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-			if cost <= 0 or col < cost then return false end
+			local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
+			if cost <= 0 then return false end
+			if col < cost then
+				local inv = LS.ps("InventoryState")
+				local _, estTotal = GearMaint.getSafeSellables(inv, true)
+				if (col + estTotal) < cost then
+					LV.repairFailUntil = now + 45
+					return false
+				end
+				local shopNpcId, _, shopNpcDef = findNearestFloorNPC(function(_, nDef)
+					return type(nDef.shop) == "string"
+				end)
+				if not (shopNpcId and shopNpcDef) then return false end
+				if not glideToNPC(shopNpcId, abortFn) then
+					LV.repairFailUntil = os.clock() + 30
+					return false
+				end
+				_, col = GearMaint.sellAtShop(shopNpcDef.shop, shopNpcId, cost, abortFn)
+				if col < cost then
+					LV.repairFailUntil = os.clock() + 45
+					return false
+				end
+			end
 
 			local rem = LS.getRemotes()
 			if not (rem and rem.SmithRequest) then return false end
@@ -1562,7 +1989,6 @@ do (function()
 			LV.lastRepairAt = now
 			LV.status = "Auto Repair"
 			LV.targetText = ("%s (%d/%d)"):format(tostring(eq.def.name or eq.item.id), eq.curDur, eq.maxDur)
-			local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
 			if not glideToNPC(npcId, abortFn) then
 				LV.repairFailUntil = os.clock() + 30
 				return false
@@ -1910,13 +2336,16 @@ do (function()
 				return false
 			end
 			if obj.kind == "kill" and type(obj.mob) == "string" then
+				if SKIP_DANGEROUS_LEVEL_MOBS[obj.mob] then return false end
+				if (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[obj.mob] then return false end
 				local mInfo = md[obj.mob]
 				if type(mInfo) == "table" then
 					local mLvl = tonumber(mInfo.level) or 1
 					local isFullBoss = mInfo.boss == true
 					local isMini = mInfo.miniboss == true
 					if isFullBoss then
-						if not S.level.includeBosses and myLevel < mLvl then return false end
+						-- Instanced Floor Bosses (e.g. Illfang behind BossDoor) cannot be farmed in overworld unless includeBosses is explicitly enabled
+						if not S.level.includeBosses then return false end
 					elseif isMini then
 						-- Allow Main Quest minibosses (e.g. RazorbackBoar Lv.7 for TheRazorback / BigGame) once player meets quest level!
 						if not S.level.includeBosses then
@@ -2173,7 +2602,7 @@ do (function()
 		local bestFallback, lowestLvl = nil, math.huge
 
 		for _, c in pairs(candidates) do
-			if (not c.boss) or S.level.includeBosses then
+			if (not SKIP_DANGEROUS_LEVEL_MOBS[c.mobId]) and (not SKIP_NONMAIN_LEVEL_MOBS[c.mobId]) and ((not c.boss) or S.level.includeBosses) then
 				if c.level < lowestLvl or (c.level == lowestLvl and bestFallback and c.xp > bestFallback.xp) then
 					lowestLvl = c.level
 					bestFallback = c
@@ -2241,6 +2670,10 @@ do (function()
 		local hrp = getHRP(ch)
 		if hum and hum.MaxHealth > 0 and hrp then
 			local hpPct = (hum.Health / hum.MaxHealth) * 100
+			-- Proactively drink HealingPotion mid-combat (<=62% HP) to avoid unnecessary retreats & deaths
+			if hpPct <= 62 then
+				tryUseHealPotionNow(now)
+			end
 			if hpPct <= 38 then
 				LV.retreating = true
 			elseif hpPct >= 75 then
@@ -2248,20 +2681,31 @@ do (function()
 			end
 			if LV.retreating then
 				tryUseHealPotionNow(now)
+				if not (ClientCtx.isPlayerInCombat and ClientCtx.isPlayerInCombat()) then
+					if GearMaint.tryRestockPotions(now) then
+						return
+					end
+				end
 				LV.status = ("Healing (%.0f%% HP)"):format(hpPct)
 				LV.targetText = "Disengaging to regen"
 				local nearMobs = {}
 				local sumPos, cnt = Vector3.zero, 0
-				for _, m in ipairs(getAllMobs(44)) do
+				for _, m in ipairs(getAllMobs(90)) do
 					local mcf = getMobCF(m)
 					if mcf then
-						nearMobs[#nearMobs + 1] = mcf.Position
-						sumPos = sumPos + mcf.Position
-						cnt = cnt + 1
+						local mMaxHp = tonumber(m:GetAttribute("MaxHealth")) or tonumber(m:GetAttribute("MaxHP")) or 0
+						local isHeavy = isBossModel(m) or mMaxHp >= 600
+						local distToMe = (mcf.Position - hrp.Position).Magnitude
+						nearMobs[#nearMobs + 1] = { pos = mcf.Position, heavy = isHeavy }
+						if distToMe <= 55 or isHeavy then
+							local w = isHeavy and 2.5 or 1.0
+							sumPos = sumPos + mcf.Position * w
+							cnt = cnt + w
+						end
 					end
 				end
 				if cnt > 0 then
-					-- Sample 12 radial escape directions & verify SOLID ground + wall-free path (NEVER retreat into hollow cliffs/void!)
+					-- Sample 12 radial escape directions & verify SOLID ground + wall-free path (NEVER retreat into hollow cliffs/void or bosses!)
 					local standH = ClientCtx.getStandHeight and ClientCtx.getStandHeight(ch) or 2.8
 					local centroid = sumPos / cnt
 					local awayVec = Vector3.new(hrp.Position.X - centroid.X, 0, hrp.Position.Z - centroid.Z)
@@ -2293,13 +2737,21 @@ do (function()
 						end
 						if not endPos then return nil end
 						local minMobD = math.huge
-						for _, mp in ipairs(nearMobs) do
-							local md = Vector3.new(endPos.X - mp.X, 0, endPos.Z - mp.Z).Magnitude
+						local bossPenalty = 0
+						for _, mo in ipairs(nearMobs) do
+							local md = Vector3.new(endPos.X - mo.pos.X, 0, endPos.Z - mo.pos.Z).Magnitude
 							if md < minMobD then minMobD = md end
+							if mo.heavy then
+								if md < 40 then
+									bossPenalty = bossPenalty + 60
+								elseif md < 58 then
+									bossPenalty = bossPenalty + 25
+								end
+							end
 						end
-						-- Prefer maximizing distance from mobs + slightly preferring flat/downhill open ground over uphill cliffs
+						-- Prefer maximizing distance from mobs + avoiding Boss/High-HP zones + slightly preferring flat/downhill open ground
 						local hillBonus = math.clamp((hrp.Position.Y - endPos.Y) * 0.4, -6, 8)
-						return endPos, minMobD + hillBonus
+						return endPos, minMobD + hillBonus - bossPenalty
 					end
 
 					for _, dist in ipairs({ 36, 22 }) do
@@ -2328,11 +2780,14 @@ do (function()
 			end
 		end
 
-		-- Built-in: Auto upgrade next-tier weapon (Craft/Buy) & Auto Repair when durability <= 20%
+		-- Built-in: Auto upgrade next-tier weapon (Craft/Buy), Auto Repair (<=20% dur), & Auto Restock Healing Potions (+Auto Sell junk if low Col)
 		if GearMaint.tryUpgradeWeapon(now, myLevel) then
 			return
 		end
 		if GearMaint.tryRepairWeapon(now) then
+			return
+		end
+		if GearMaint.tryRestockPotions(now) then
 			return
 		end
 
@@ -2394,7 +2849,7 @@ do (function()
 					end
 				end
 
-				-- Pre-scan best AVAILABLE safe leveling quest (prefer one-time quests over repeatables, then highest XP)
+				-- Pre-scan best AVAILABLE safe leveling quest (prefer one-time quests & guaranteed kill quests over RNG repeatable collect quests)
 				local bestQId, bestQDef, bestQScore = nil, nil, -1
 				if not mainStep then
 					for qId, q in pairs(qs.quests) do
@@ -2403,11 +2858,19 @@ do (function()
 							if getQuestFloor(qs, qId, def) == curFloor and (tonumber(def.minLevel) or 1) <= myLevel then
 								if type(def.giver) == "string" and isLevelQuestSafe(def, myLevel, qId, now, false) and getNPCCFrame(def.giver) then
 									local qScore = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 50
+									local firstKind = def.objectives and def.objectives[1] and def.objectives[1].kind
+									if def.repeatable and firstKind == "collect" then
+										-- RNG drop repeatables (e.g. WoolForTheWinter 20% drop) are much slower XP/hr than guaranteed kill repeatables
+										qScore = qScore * 0.40
+									elseif firstKind == "kill" then
+										qScore = qScore + 200
+									end
+									if qId == "TheWitheredGrove" then
+										-- CragLizard repeatable (3000 XP / 400 Col, very clean parries & flat ground): prioritize once unlocked!
+										qScore = qScore + 1500
+									end
 									if not def.repeatable then
 										qScore = qScore + 5000
-									end
-									if def.objectives[1] and (def.objectives[1].kind == "kill" or def.objectives[1].kind == "collect") then
-										qScore = qScore + 100
 									end
 									if qScore > bestQScore then
 										bestQScore = qScore
@@ -2433,6 +2896,14 @@ do (function()
 								local obj = getIncompleteObjective(q, def)
 								if obj and LEVEL_QUEST_KINDS[obj.kind] then
 									local qScore = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 50
+									if def.repeatable and obj.kind == "collect" then
+										qScore = qScore * 0.40
+									elseif obj.kind == "kill" then
+										qScore = qScore + 200
+									end
+									if qId == "TheWitheredGrove" then
+										qScore = qScore + 1500
+									end
 									if not def.repeatable then
 										qScore = qScore + 5000
 									end
@@ -2446,7 +2917,7 @@ do (function()
 				end
 
 				-- If no Main Quest step is active and an available quest outranks our active repeatable/low-XP quest, grab it first
-				if (not mainStep) and bestQId and bestQDef and (not actId or bestQScore >= math.max(actScore * 2, actScore + 150)) then
+				if (not mainStep) and bestQId and bestQDef and (not actId or bestQScore >= math.max(actScore * 1.5, actScore + 150)) then
 					QR.desiredQuestId = bestQId
 					LV.status = "Accept Quest"
 					LV.targetText = tostring(bestQDef.name or bestQId)
@@ -2472,18 +2943,47 @@ do (function()
 						end
 
 						if huntMobId then
-							local mob = findFreshMobById(huntMobId, now)
-							if mob and isMobAlive(mob) then
-								engageWithStuckGuard(mob, dt, now)
+							-- Support multi-mob quest objectives (e.g. "Kobold Troopers or Sentinels defeated")
+							local mob = findFreshMobById(huntMobId, now, true)
+							if not mob and type(obj.mobs) == "table" then
+								for _, altId in ipairs(obj.mobs) do
+									mob = findFreshMobById(altId, now, true)
+									if mob then huntMobId = altId; break end
+								end
+							end
+							if not mob and huntMobId == "RuinKoboldSentinel" and tostring(obj.text or ""):lower():find("trooper", 1, true) then
+								local alt = findFreshMobById("RuinKoboldTrooper", now, true)
+								if alt then mob = alt; huntMobId = "RuinKoboldTrooper" end
+							end
+							if mob and isMobAlive(mob, true) then
+								LV.questNoMobSince[actId] = nil
+								local mcf = getMobCF(mob)
+								if mcf then LV.lastSeenMobPos[huntMobId] = mcf.Position end
+								engageWithStuckGuard(mob, dt, now, true)
 								RunService.Heartbeat:Wait()
 								return
 							else
 								local zcf, zName = getSpawnZoneForMob(huntMobId)
+								if (not zcf) and LV.lastSeenMobPos[huntMobId] then
+									zcf = CFrame.new(LV.lastSeenMobPos[huntMobId])
+									zName = huntMobId .. " Area"
+								end
 								if zcf and hrp and (hrp.Position - zcf.Position).Magnitude > 24 and not isMoveActive() then
 									LV.status = "Running -> " .. tostring(zName or huntMobId)
 									moveToCFrame(zcf + Vector3.new(0, 2, 0), nil, function()
-										return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(huntMobId, os.clock()) ~= nil)
+										return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(huntMobId, os.clock(), true) ~= nil)
 									end)
+									LV.questNoMobSince[actId] = nil
+									task.wait(0.2)
+									return
+								end
+								-- Anti-stall: if no live target exists (and we're already at zone or zone is unknown) for >12s, rotate to other quests/mobs instead of sitting idle forever!
+								if not LV.questNoMobSince[actId] then
+									LV.questNoMobSince[actId] = now
+								elseif (now - LV.questNoMobSince[actId]) >= 12 then
+									LV.questBlacklist[actId] = now + 45
+									LV.questNoMobSince[actId] = nil
+									return
 								end
 								task.wait(0.2)
 								return
@@ -2570,10 +3070,10 @@ do (function()
 		local dMobId, dHave, dCount, dZoneCF, dZoneName, dLive = pickActiveDailyMob(myLevel)
 		if dMobId then
 			LV.targetText = ("Daily: %s (%d/%d)"):format(dMobId, tonumber(dHave) or 0, tonumber(dCount) or 1)
-			local dTarget = (dLive and isMobAlive(dLive)) and dLive or findFreshMobById(dMobId, now)
-			if dTarget and isMobAlive(dTarget) then
+			local dTarget = (dLive and isMobAlive(dLive, true)) and dLive or findFreshMobById(dMobId, now, true)
+			if dTarget and isMobAlive(dTarget, true) then
 				LV.status = "Daily Grind: " .. getMobDisplayName(dTarget)
-				engageWithStuckGuard(dTarget, dt, now)
+				engageWithStuckGuard(dTarget, dt, now, true)
 				RunService.Heartbeat:Wait()
 				return
 			elseif dZoneCF and hrp and (hrp.Position - dZoneCF.Position).Magnitude > 24 and not isMoveActive() then

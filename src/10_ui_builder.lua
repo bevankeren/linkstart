@@ -39,7 +39,7 @@ do (function()
 		S.parry.hitboxCheck       = true
 		S.quest.autoAccept        = true
 		S.quest.autoTurnIn        = true
-		S.quest.autoDialogue      = true
+		S.quest.autoDialogue      = false
 		S.gather.autoStrike       = true
 		S.gather.autoMoveToNode   = true
 		S.fish.autoCast           = true
@@ -676,7 +676,7 @@ do (function()
 			local tgStaff = gbL:AddToggle("GuardStaff", { Text = "Staff / GM Guard", Default = S.guard.staffGuard, Tooltip = "Watches ReplicatedStorage.Shared.Admins & GameMaster flags", Callback = function(v) S.guard.staffGuard = v end })
 			local depStaff = gbL:AddDependencyBox()
 			depStaff:SetupDependencies({ { tgStaff, true } })
-			depStaff:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Hop", "Pause", "Notify" }, Callback = function(v) S.guard.staffAction = v end })
+			depStaff:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Pause", "Hop", "Notify" }, Callback = function(v) S.guard.staffAction = v end })
 
 			local tgProx = gbL:AddToggle("GuardProx", { Text = "Player Proximity Pause", Default = S.guard.playerProximity, Callback = function(v) S.guard.playerProximity = v end })
 			local depProx = gbL:AddDependencyBox()
@@ -821,7 +821,7 @@ do (function()
 					setT("FishWebhookOn", true)
 					setO("FishWebhookMode", "All Catches")
 					setT("GuardStaff", true)
-					setO("GuardStaffAct", "Hop")
+					setO("GuardStaffAct", "Pause")
 					setT("PerfLowPower", true)
 					setT("PerfDisable3d", true)
 					setT("PerfBgOnly", true)
