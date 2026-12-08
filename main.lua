@@ -1398,6 +1398,65 @@ local function hasWallAhead(pos, flatDir, probeDist, physicalMode)
 	return false
 end
 
+-- Distinguishes thick solid buildings / town walls / terrain cliffs from thin snag obstacles
+-- (trees, fences, counters, pillars, small rocks) so noclip travel glides through clutter
+-- without ever walking inside solid filled building blocks like TailorShop.Stone.
+local function isThickSolidPart(inst)
+	if not inst then return false end
+	if inst:IsA("Terrain") then return true end
+	if inst:IsA("BasePart") and inst.CanCollide then
+		local sz = inst.Size
+		if math.min(sz.X, sz.Z) >= 7.0 and sz.Y >= 7.5 then
+			return true
+		end
+	end
+	return false
+end
+
+local function hasThickObstacleAhead(pos, flatDir, probeDist)
+	if not pos or not flatDir or flatDir.Magnitude < 0.05 then return false end
+	local unit = Vector3.new(flatDir.X, 0, flatDir.Z)
+	if unit.Magnitude < 0.05 then return false end
+	unit = unit.Unit
+	local right = Vector3.new(-unit.Z, 0, unit.X)
+	local dist = probeDist or 8.0
+	local dir = unit * dist
+	local rp = buildWorldRaycastParams()
+	local offsets = {
+		Vector3.new(0, -0.3, 0),
+		Vector3.new(0, 1.0, 0),
+		right * 1.2 + Vector3.new(0, 0.3, 0),
+		-right * 1.2 + Vector3.new(0, 0.3, 0),
+	}
+	for _, off in ipairs(offsets) do
+		local hit = Workspace:Raycast(pos + off, dir, rp)
+		if hit and hit.Instance and hit.Material ~= Enum.Material.Water then
+			if math.abs(hit.Normal.Y) < 0.48 and isThickSolidPart(hit.Instance) then
+				return true, hit
+			end
+		end
+	end
+	return false
+end
+
+local function isPosInsideSolidBox(pos)
+	if not pos then return false end
+	local op = OverlapParams.new()
+	op.FilterType = Enum.RaycastFilterType.Exclude
+	local ex = {}
+	local ch = getChar()
+	if ch then table.insert(ex, ch) end
+	op.FilterDescendantsInstances = ex
+	local ok, parts = pcall(Workspace.GetPartBoundsInBox, Workspace, CFrame.new(pos), Vector3.new(2.2, 3.8, 2.2), op)
+	if not ok or type(parts) ~= "table" then return false end
+	for _, p in ipairs(parts) do
+		if isThickSolidPart(p) then
+			return true
+		end
+	end
+	return false
+end
+
 local function isLowJumpableAhead(pos, flatDir, probeDist)
 	if not pos or not flatDir or flatDir.Magnitude < 0.05 then return false end
 	local unit = Vector3.new(flatDir.X, 0, flatDir.Z)
@@ -1688,6 +1747,49 @@ local function findOpenEscapePoint(curPos, preferDir, stepDist, standH)
 			end
 		end
 	end
+	if not bestPt then
+		-- Outside-in ring escape: if embedded inside a solid building block (e.g. TailorShop.Stone),
+		-- outward rays hit walls at 0.2 studs. Sample rings outside the building for empty street ground.
+		local op = OverlapParams.new()
+		op.FilterType = Enum.RaycastFilterType.Exclude
+		local ex = {}
+		local ch = getChar()
+		if ch then table.insert(ex, ch) end
+		op.FilterDescendantsInstances = ex
+		for _, ringR in ipairs({ 10, 16, 23, 30 }) do
+			for i = 0, 11 do
+				local ang = (i * math.pi * 2) / 12
+				local cDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+				local px = curPos.X + cDir.X * ringR
+				local pz = curPos.Z + cDir.Z * ringR
+				local pgy = findGroundY(px, pz, curPos.Y + 4.5, false, false)
+				if pgy ~= nil then
+					local candPos = Vector3.new(px, pgy + (standH or 2.75), pz)
+					if math.abs(candPos.Y - curPos.Y) <= 5.5 then
+						local okB, parts = pcall(Workspace.GetPartBoundsInBox, Workspace, CFrame.new(candPos), Vector3.new(2.4, 4.0, 2.4), op)
+						local blocked = false
+						if okB and type(parts) == "table" then
+							for _, p in ipairs(parts) do
+								if p:IsA("BasePart") and p.CanCollide then
+									blocked = true
+									break
+								end
+							end
+						end
+						if not blocked then
+							local align = prefUnit and (cDir:Dot(prefUnit) * 4.0) or 0
+							local sc = 40 - ringR + align - (math.abs(candPos.Y - curPos.Y) * 0.5)
+							if sc > bestScore then
+								bestScore = sc
+								bestPt = candPos
+							end
+						end
+					end
+				end
+			end
+			if bestPt then break end
+		end
+	end
 	return bestPt
 end
 
@@ -1769,7 +1871,17 @@ local function getTownStreetAnchor(fromPos, goalPos)
 	if entry == nil then
 		local okG, g = pcall(vp.graph, vd[graphKey])
 		if okG and type(g) == "table" and type(g.nodes) == "table" then
-			entry = { graph = g, origin = vd[graphKey].origin or Vector3.zero }
+			local orig = vd[graphKey].origin
+			if not orig and type(vd[graphKey].anchor) == "table" then
+				local cur = Workspace
+				for _, seg in ipairs(vd[graphKey].anchor) do
+					cur = cur and cur:FindFirstChild(seg)
+				end
+				if cur and cur:IsA("PVInstance") then
+					orig = cur:GetPivot().Position
+				end
+			end
+			entry = { graph = g, origin = orig or Vector3.zero }
 		else
 			entry = false
 		end
@@ -2155,7 +2267,11 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 				if d > maxDirect then return false end
 				local flatD = Vector3.new(toP.X - fromP.X, 0, toP.Z - fromP.Z)
 				if flatD.Magnitude < 0.1 then return true end
-				if (not useNoclip) and hasWallAhead(fromP, flatD.Unit, d, true) then return false end
+				if useNoclip then
+					if hasThickObstacleAhead(fromP, flatD.Unit, d) then return false end
+				elseif hasWallAhead(fromP, flatD.Unit, d, true) then
+					return false
+				end
 				local prevY = fromP.Y
 				local steps = useNoclip and { 0.25, 0.50, 0.75, 1.0 } or { 0.35, 0.70, 1.0 }
 				for _, frac in ipairs(steps) do
@@ -2336,7 +2452,10 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 								local dCur = Vector3.new(wpTarget.X - curPos.X, 0, wpTarget.Z - curPos.Z).Magnitude
 								local dNextVec = Vector3.new(nextWp.X - curPos.X, 0, nextWp.Z - curPos.Z)
 								if dCur <= (straightReachR * 1.2) and dNextVec.Magnitude > 0.5 and dNextVec.Magnitude <= 16 then
-									if useNoclip or not hasWallAhead(curPos, dNextVec.Unit, dNextVec.Magnitude, true) then
+									local lookBlocked = useNoclip
+										and hasThickObstacleAhead(curPos, dNextVec.Unit, dNextVec.Magnitude)
+										or ((not useNoclip) and hasWallAhead(curPos, dNextVec.Unit, dNextVec.Magnitude, true))
+									if not lookBlocked then
 										local mgy = findGroundY((curPos.X + nextWp.X) * 0.5, (curPos.Z + nextWp.Z) * 0.5, curPos.Y, false, false)
 										if mgy ~= nil and math.abs((mgy + standH) - curPos.Y) <= 3.2 then
 											wpTarget = nextWp
@@ -2406,6 +2525,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 							local ax, az = curPos.X + flatDir.Unit.X * probeStep, curPos.Z + flatDir.Unit.Z * probeStep
 							local agy = findGroundY(ax, az, curPos.Y, false, false)
 							needFallbackDetour = (agy == nil) or ((agy + standH - curPos.Y) > 4.2)
+								or hasThickObstacleAhead(curPos, flatDir.Unit, math.min(flatDir.Magnitude, 8.5))
+								or isPosInsideSolidBox(curPos)
 						else
 							needFallbackDetour = hasWallAhead(curPos, flatDir.Unit, math.min(flatDir.Magnitude, 7.5), true)
 						end
@@ -5154,7 +5275,7 @@ do (function()
 				if isAliveEpoch() and charArg == getChar() and type(sk) == "table" then
 					local nowT = os.clock()
 					local wu = tonumber(sk.windup) or 0.45
-					if wu > 0.04 then
+					if wu > 0.04 and sk.feint ~= false then
 						localAttackKind = "skill"
 						localAttackFeintUntil = nowT + wu
 					end
@@ -8009,7 +8130,10 @@ do (function()
 		regConn(qe.OnClientEvent:Connect(function(evName, npc, node, opts, questList)
 			if not isAliveEpoch() then return end
 			if evName ~= "Dialogue" or type(npc) ~= "string" or type(node) ~= "string" then return end
-			if node == "End" then return end
+			if node == "End" then
+				QR.dialogueEndedAt = os.clock()
+				return
+			end
 			local now = os.clock()
 			local scriptInitiated = (QR.desiredAction ~= nil) or ((S.quest.enabled or S.level.enabled) and (now - (QR.lastTalkAt or 0)) <= 4.5)
 			if not (scriptInitiated or S.quest.autoDialogue) then
@@ -8029,6 +8153,42 @@ do (function()
 		end))
 	end)
 
+	-- Computes an unobstructed, grounded radial standoff CFrame toward `fromPos` (default fallback = +Z)
+	-- so rotated forges and cliffside ore veins never send the player into a wall or rock behind them.
+	local function findOpenApproachCF(targetPos, fromPos, standoff)
+		local r = tonumber(standoff) or 4.0
+		local flat = fromPos and Vector3.new(fromPos.X - targetPos.X, 0, fromPos.Z - targetPos.Z) or Vector3.zero
+		local baseAng = (flat.Magnitude > 0.2) and math.atan2(flat.Z, flat.X) or (math.pi * 0.5)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		local ex = {}
+		local ch = getChar()
+		if ch then table.insert(ex, ch) end
+		rp.FilterDescendantsInstances = ex
+
+		for _, off in ipairs({ 0, 0.65, -0.65, 1.3, -1.3, 2.1, -2.1, 3.14 }) do
+			local ang = baseAng + off
+			local cx = targetPos.X + math.cos(ang) * r
+			local cz = targetPos.Z + math.sin(ang) * r
+			local gHit = Workspace:Raycast(Vector3.new(cx, targetPos.Y + 6.0, cz), Vector3.new(0, -14.0, 0), rp)
+			if gHit and gHit.Material ~= Enum.Material.Water and math.abs(gHit.Position.Y - targetPos.Y) <= 5.5 then
+				local cand = Vector3.new(cx, gHit.Position.Y + 2.75, cz)
+				local wallHit = Workspace:Raycast(cand + Vector3.new(0, 0.5, 0), Vector3.new(targetPos.X - cx, 0, targetPos.Z - cz), rp)
+				local blocked = false
+				if wallHit and wallHit.Instance and wallHit.Instance:IsA("BasePart") and wallHit.Instance.CanCollide then
+					local sz = wallHit.Instance.Size
+					if math.min(sz.X, sz.Z) >= 7.0 and sz.Y >= 7.5 then
+						blocked = true
+					end
+				end
+				if not blocked then
+					return CFrame.new(cand)
+				end
+			end
+		end
+		return CFrame.new(targetPos.X + math.cos(baseAng) * r, targetPos.Y + 2.0, targetPos.Z + math.sin(baseAng) * r)
+	end
+
 	function ClientCtx.talkToNPC(npcId, abortFn)
 		local cf = getNPCCFrame(npcId)
 		local rem = LS.getRemotes()
@@ -8040,10 +8200,13 @@ do (function()
 				if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
 					return true
 				end
+				local curH = getHRP()
+				if curH and (cf.Position - curH.Position).Magnitude <= 10.0 then
+					return true
+				end
 				-- Once the live NPC streams into ClientVillagers and is close, break early to lock onto live model
 				local liveM = findVillagerNPC(npcId)
-				local curH = getHRP()
-				if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 12 then
+				if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 11.0 then
 					return true
 				end
 				return false
@@ -8056,14 +8219,34 @@ do (function()
 			hrp = getHRP()
 			if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
 				moveToCFrame(cf, nil, function()
-					return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
+					if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
+						return true
+					end
+					local curH = getHRP()
+					return curH ~= nil and (cf.Position - curH.Position).Magnitude <= 10.0
 				end)
 			end
 		end
 		hrp = getHRP()
 		if cf and hrp and (cf.Position - hrp.Position).Magnitude <= 18 then
-			QR.lastTalkAt = os.clock()
+			local talkStartedAt = os.clock()
+			QR.lastTalkAt = talkStartedAt
 			pcall(qr.FireServer, qr, "Talk", npcId)
+			-- Wait for server Dialogue nodes + 0.18s choice steps to finish before returning
+			-- so talkWithFailGuard does not falsely count 0ms latency as a quest failure.
+			local waitUntil = talkStartedAt + 2.6
+			while os.clock() < waitUntil and isAliveEpoch() do
+				if isGuardPaused() or (type(abortFn) == "function" and abortFn()) then break end
+				if (QR.dialogueEndedAt or 0) >= talkStartedAt then
+					task.wait(0.12)
+					break
+				end
+				local nowT = os.clock()
+				local waitingFirst = (nowT - talkStartedAt) < 0.65 and (QR.lastDialogueAt or 0) < talkStartedAt
+				local activeDlg = (nowT - (QR.lastDialogueAt or 0)) < 0.85
+				if not waitingFirst and not activeDlg then break end
+				task.wait(0.15)
+			end
 			return true
 		end
 		return false
@@ -8387,7 +8570,7 @@ do (function()
 						local hrp = getHRP()
 						local np = node:GetPivot().Position
 						if hrp and (hrp.Position - np).Magnitude > 8 then
-							moveToCFrame(CFrame.new(np + Vector3.new(0, 2.5, 4)), nil, function()
+							moveToCFrame(findOpenApproachCF(np, hrp.Position, 3.8), nil, function()
 								return (not S.quest.enabled) or isGuardPaused() or (node:GetAttribute("Depleted") == true)
 							end)
 						end
@@ -8867,9 +9050,12 @@ do (function()
 					if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
 						return true
 					end
-					local liveM = findVillagerNPC(npcId)
 					local curH = getHRP()
-					if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 12 then
+					if curH and (cf.Position - curH.Position).Magnitude <= 10.0 then
+						return true
+					end
+					local liveM = findVillagerNPC(npcId)
+					if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 11.0 then
 						return true
 					end
 					return false
@@ -8881,7 +9067,11 @@ do (function()
 				hrp = getHRP()
 				if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
 					moveToCFrame(cf, nil, function()
-						return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
+						if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
+							return true
+						end
+						local curH = getHRP()
+						return curH ~= nil and (cf.Position - curH.Position).Magnitude <= 10.0
 					end)
 				end
 			end
@@ -8965,12 +9155,15 @@ do (function()
 				return "need_gather", bestMissing
 			end
 
-			-- Stream forge if needed by gliding to giverNpc (e.g. Blacksmith Hagen)
+			-- Stream forge if needed by gliding to giverNpc or Blacksmith
 			local forge, forgeCF = findNearestForge()
-			if not (forge and forgeCF) and type(giverNpc) == "string" then
-				glideToNPC(giverNpc, abortFn)
-				task.wait(0.25)
-				forge, forgeCF = findNearestForge()
+			if not (forge and forgeCF) then
+				local streamNpc = (type(giverNpc) == "string" and getNPCCFrame(giverNpc)) and giverNpc or "Blacksmith"
+				if getNPCCFrame(streamNpc) then
+					glideToNPC(streamNpc, abortFn)
+					task.wait(0.25)
+					forge, forgeCF = findNearestForge()
+				end
 			end
 			if not (forge and forgeCF) then return "fail" end
 
@@ -8994,8 +9187,15 @@ do (function()
 			end
 
 			local hrp = getHRP()
+			local fdata = LS.shared("ForgeData")
+			local barCF = nil
+			if hrp and fdata and type(fdata.barFor) == "function" then
+				local okB, b = pcall(fdata.barFor, forge, hrp.Position)
+				if okB and typeof(b) == "CFrame" then barCF = b end
+			end
 			if hrp and (forgeCF.Position - hrp.Position).Magnitude > 10 then
-				moveToCFrame(forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
+				local approachCF = barCF or findOpenApproachCF(forgeCF.Position, hrp.Position, 4.5)
+				moveToCFrame(approachCF, nil, abortFn)
 			end
 			hrp = getHRP()
 			if not hrp or (forgeCF.Position - hrp.Position).Magnitude > 16 then
@@ -9014,9 +9214,7 @@ do (function()
 					task.wait(0.30)
 				end
 			end
-			local fdata = LS.shared("ForgeData")
-			local barCF = nil
-			if fdata and type(fdata.barFor) == "function" then
+			if not barCF and fdata and type(fdata.barFor) == "function" then
 				local okB, b = pcall(fdata.barFor, forge, hrp.Position)
 				if okB then barCF = b end
 			end
@@ -9187,8 +9385,14 @@ do (function()
 				LV.status = "Auto Craft Weapon"
 				LV.targetText = tostring(cand.def.name or cand.itemId)
 				local hrp = getHRP()
+				local fdata = LS.shared("ForgeData")
+				local barCF = nil
+				if hrp and fdata and type(fdata.barFor) == "function" then
+					local okB, b = pcall(fdata.barFor, cand.forge, hrp.Position)
+					if okB and typeof(b) == "CFrame" then barCF = b end
+				end
 				if hrp and (cand.forgeCF.Position - hrp.Position).Magnitude > 10 then
-					moveToCFrame(cand.forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
+					moveToCFrame(barCF or findOpenApproachCF(cand.forgeCF.Position, hrp.Position, 4.5), nil, abortFn)
 				end
 				hrp = getHRP()
 				if not hrp or (cand.forgeCF.Position - hrp.Position).Magnitude > 16 then
@@ -10188,18 +10392,42 @@ do (function()
 				if ncf and hrp and (ncf.Position - hrp.Position).Magnitude > 45 then
 					LV.status = "Glide -> " .. tostring(giverNpc)
 					LV.targetText = "Stream " .. tostring(itemId) .. " nodes"
-					moveToCFrame(ncf + Vector3.new(0, 1.5, 4), nil, abortFn)
+					moveToCFrame(findOpenApproachCF(ncf.Position, hrp.Position, 5.0), nil, abortFn)
 					task.wait(0.35)
 					node, reach = findGatherNodeForItem(itemId)
 				end
 			end
 		end
-		if not node then return false end
+		if not node then
+			-- If matching gather nodes exist nearby in Depleted state, wait for respawn instead of failing/blacklisting
+			local hrp = getHRP()
+			local myPos = hrp and hrp.Position or Vector3.zero
+			local ldata = LS.shared("LifeSkillData")
+			local gTable = ldata and type(ldata.Gathering) == "table" and ldata.Gathering or {}
+			for _, g in ipairs(CollectionService:GetTagged("GatherNode")) do
+				if g:IsA("PVInstance") and g:GetAttribute("Depleted") == true then
+					local cfg = gTable[g:GetAttribute("NodeType")]
+					local match = (type(cfg) == "table" and cfg.item == itemId)
+					if not match and type(cfg) == "table" and type(cfg.drops) == "table" then
+						for _, dr in ipairs(cfg.drops) do
+							if type(dr) == "table" and dr.item == itemId then match = true; break end
+						end
+					end
+					if match and (g:GetPivot().Position - myPos).Magnitude <= 85 then
+						LV.status = "Wait Ore Respawn"
+						LV.targetText = tostring(itemId)
+						task.wait(0.75)
+						return true
+					end
+				end
+			end
+			return false
+		end
 
 		local np = node:GetPivot().Position
 		local hrp = getHRP()
 		if hrp and (np - hrp.Position).Magnitude > math.max((reach or 7) - 1.5, 4.5) then
-			moveToCFrame(CFrame.new(np + Vector3.new(0, 2, 3.5)), nil, abortFn)
+			moveToCFrame(findOpenApproachCF(np, hrp.Position, 3.8), nil, abortFn)
 		end
 		hrp = getHRP()
 		if not hrp or (np - hrp.Position).Magnitude > (reach or 7) + 4 then
@@ -10232,14 +10460,25 @@ do (function()
 
 	local function talkWithFailGuard(qId, npcId, now)
 		local qs = LS.ps("QuestState")
+		local qd = LS.shared("QuestData")
 		local beforeState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
 		local ok = ClientCtx.talkToNPC(npcId, function() return not S.level.enabled end)
 		local afterState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
+		if ok and beforeState ~= nil and afterState == beforeState then
+			local syncWait = os.clock() + 0.9
+			while os.clock() < syncWait and isAliveEpoch() do
+				afterState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
+				if afterState ~= beforeState then break end
+				task.wait(0.15)
+			end
+		end
 		local progressed = ok and (beforeState == nil or afterState ~= beforeState)
 		if not progressed then
 			LV.questFailCount[qId] = (LV.questFailCount[qId] or 0) + 1
-			if LV.questFailCount[qId] >= 3 then
-				LV.questBlacklist[qId] = os.clock() + 90
+			if LV.questFailCount[qId] >= 5 then
+				local isMain = (qs and type(qs.isMain) == "function" and qs.isMain(qId))
+					or (qd and type(qd[qId]) == "table" and qd[qId].main == true)
+				LV.questBlacklist[qId] = os.clock() + (isMain and 25 or 45)
 				LV.questFailCount[qId] = 0
 			end
 		else

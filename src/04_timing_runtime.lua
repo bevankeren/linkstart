@@ -100,7 +100,7 @@ do (function()
 				if isAliveEpoch() and charArg == getChar() and type(sk) == "table" then
 					local nowT = os.clock()
 					local wu = tonumber(sk.windup) or 0.45
-					if wu > 0.04 then
+					if wu > 0.04 and sk.feint ~= false then
 						localAttackKind = "skill"
 						localAttackFeintUntil = nowT + wu
 					end

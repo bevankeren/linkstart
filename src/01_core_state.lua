@@ -1398,6 +1398,65 @@ local function hasWallAhead(pos, flatDir, probeDist, physicalMode)
 	return false
 end
 
+-- Distinguishes thick solid buildings / town walls / terrain cliffs from thin snag obstacles
+-- (trees, fences, counters, pillars, small rocks) so noclip travel glides through clutter
+-- without ever walking inside solid filled building blocks like TailorShop.Stone.
+local function isThickSolidPart(inst)
+	if not inst then return false end
+	if inst:IsA("Terrain") then return true end
+	if inst:IsA("BasePart") and inst.CanCollide then
+		local sz = inst.Size
+		if math.min(sz.X, sz.Z) >= 7.0 and sz.Y >= 7.5 then
+			return true
+		end
+	end
+	return false
+end
+
+local function hasThickObstacleAhead(pos, flatDir, probeDist)
+	if not pos or not flatDir or flatDir.Magnitude < 0.05 then return false end
+	local unit = Vector3.new(flatDir.X, 0, flatDir.Z)
+	if unit.Magnitude < 0.05 then return false end
+	unit = unit.Unit
+	local right = Vector3.new(-unit.Z, 0, unit.X)
+	local dist = probeDist or 8.0
+	local dir = unit * dist
+	local rp = buildWorldRaycastParams()
+	local offsets = {
+		Vector3.new(0, -0.3, 0),
+		Vector3.new(0, 1.0, 0),
+		right * 1.2 + Vector3.new(0, 0.3, 0),
+		-right * 1.2 + Vector3.new(0, 0.3, 0),
+	}
+	for _, off in ipairs(offsets) do
+		local hit = Workspace:Raycast(pos + off, dir, rp)
+		if hit and hit.Instance and hit.Material ~= Enum.Material.Water then
+			if math.abs(hit.Normal.Y) < 0.48 and isThickSolidPart(hit.Instance) then
+				return true, hit
+			end
+		end
+	end
+	return false
+end
+
+local function isPosInsideSolidBox(pos)
+	if not pos then return false end
+	local op = OverlapParams.new()
+	op.FilterType = Enum.RaycastFilterType.Exclude
+	local ex = {}
+	local ch = getChar()
+	if ch then table.insert(ex, ch) end
+	op.FilterDescendantsInstances = ex
+	local ok, parts = pcall(Workspace.GetPartBoundsInBox, Workspace, CFrame.new(pos), Vector3.new(2.2, 3.8, 2.2), op)
+	if not ok or type(parts) ~= "table" then return false end
+	for _, p in ipairs(parts) do
+		if isThickSolidPart(p) then
+			return true
+		end
+	end
+	return false
+end
+
 local function isLowJumpableAhead(pos, flatDir, probeDist)
 	if not pos or not flatDir or flatDir.Magnitude < 0.05 then return false end
 	local unit = Vector3.new(flatDir.X, 0, flatDir.Z)
@@ -1688,6 +1747,49 @@ local function findOpenEscapePoint(curPos, preferDir, stepDist, standH)
 			end
 		end
 	end
+	if not bestPt then
+		-- Outside-in ring escape: if embedded inside a solid building block (e.g. TailorShop.Stone),
+		-- outward rays hit walls at 0.2 studs. Sample rings outside the building for empty street ground.
+		local op = OverlapParams.new()
+		op.FilterType = Enum.RaycastFilterType.Exclude
+		local ex = {}
+		local ch = getChar()
+		if ch then table.insert(ex, ch) end
+		op.FilterDescendantsInstances = ex
+		for _, ringR in ipairs({ 10, 16, 23, 30 }) do
+			for i = 0, 11 do
+				local ang = (i * math.pi * 2) / 12
+				local cDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+				local px = curPos.X + cDir.X * ringR
+				local pz = curPos.Z + cDir.Z * ringR
+				local pgy = findGroundY(px, pz, curPos.Y + 4.5, false, false)
+				if pgy ~= nil then
+					local candPos = Vector3.new(px, pgy + (standH or 2.75), pz)
+					if math.abs(candPos.Y - curPos.Y) <= 5.5 then
+						local okB, parts = pcall(Workspace.GetPartBoundsInBox, Workspace, CFrame.new(candPos), Vector3.new(2.4, 4.0, 2.4), op)
+						local blocked = false
+						if okB and type(parts) == "table" then
+							for _, p in ipairs(parts) do
+								if p:IsA("BasePart") and p.CanCollide then
+									blocked = true
+									break
+								end
+							end
+						end
+						if not blocked then
+							local align = prefUnit and (cDir:Dot(prefUnit) * 4.0) or 0
+							local sc = 40 - ringR + align - (math.abs(candPos.Y - curPos.Y) * 0.5)
+							if sc > bestScore then
+								bestScore = sc
+								bestPt = candPos
+							end
+						end
+					end
+				end
+			end
+			if bestPt then break end
+		end
+	end
 	return bestPt
 end
 
@@ -1769,7 +1871,17 @@ local function getTownStreetAnchor(fromPos, goalPos)
 	if entry == nil then
 		local okG, g = pcall(vp.graph, vd[graphKey])
 		if okG and type(g) == "table" and type(g.nodes) == "table" then
-			entry = { graph = g, origin = vd[graphKey].origin or Vector3.zero }
+			local orig = vd[graphKey].origin
+			if not orig and type(vd[graphKey].anchor) == "table" then
+				local cur = Workspace
+				for _, seg in ipairs(vd[graphKey].anchor) do
+					cur = cur and cur:FindFirstChild(seg)
+				end
+				if cur and cur:IsA("PVInstance") then
+					orig = cur:GetPivot().Position
+				end
+			end
+			entry = { graph = g, origin = orig or Vector3.zero }
 		else
 			entry = false
 		end
@@ -2155,7 +2267,11 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 				if d > maxDirect then return false end
 				local flatD = Vector3.new(toP.X - fromP.X, 0, toP.Z - fromP.Z)
 				if flatD.Magnitude < 0.1 then return true end
-				if (not useNoclip) and hasWallAhead(fromP, flatD.Unit, d, true) then return false end
+				if useNoclip then
+					if hasThickObstacleAhead(fromP, flatD.Unit, d) then return false end
+				elseif hasWallAhead(fromP, flatD.Unit, d, true) then
+					return false
+				end
 				local prevY = fromP.Y
 				local steps = useNoclip and { 0.25, 0.50, 0.75, 1.0 } or { 0.35, 0.70, 1.0 }
 				for _, frac in ipairs(steps) do
@@ -2336,7 +2452,10 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 								local dCur = Vector3.new(wpTarget.X - curPos.X, 0, wpTarget.Z - curPos.Z).Magnitude
 								local dNextVec = Vector3.new(nextWp.X - curPos.X, 0, nextWp.Z - curPos.Z)
 								if dCur <= (straightReachR * 1.2) and dNextVec.Magnitude > 0.5 and dNextVec.Magnitude <= 16 then
-									if useNoclip or not hasWallAhead(curPos, dNextVec.Unit, dNextVec.Magnitude, true) then
+									local lookBlocked = useNoclip
+										and hasThickObstacleAhead(curPos, dNextVec.Unit, dNextVec.Magnitude)
+										or ((not useNoclip) and hasWallAhead(curPos, dNextVec.Unit, dNextVec.Magnitude, true))
+									if not lookBlocked then
 										local mgy = findGroundY((curPos.X + nextWp.X) * 0.5, (curPos.Z + nextWp.Z) * 0.5, curPos.Y, false, false)
 										if mgy ~= nil and math.abs((mgy + standH) - curPos.Y) <= 3.2 then
 											wpTarget = nextWp
@@ -2406,6 +2525,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 							local ax, az = curPos.X + flatDir.Unit.X * probeStep, curPos.Z + flatDir.Unit.Z * probeStep
 							local agy = findGroundY(ax, az, curPos.Y, false, false)
 							needFallbackDetour = (agy == nil) or ((agy + standH - curPos.Y) > 4.2)
+								or hasThickObstacleAhead(curPos, flatDir.Unit, math.min(flatDir.Magnitude, 8.5))
+								or isPosInsideSolidBox(curPos)
 						else
 							needFallbackDetour = hasWallAhead(curPos, flatDir.Unit, math.min(flatDir.Magnitude, 7.5), true)
 						end

@@ -336,7 +336,10 @@ do (function()
 		regConn(qe.OnClientEvent:Connect(function(evName, npc, node, opts, questList)
 			if not isAliveEpoch() then return end
 			if evName ~= "Dialogue" or type(npc) ~= "string" or type(node) ~= "string" then return end
-			if node == "End" then return end
+			if node == "End" then
+				QR.dialogueEndedAt = os.clock()
+				return
+			end
 			local now = os.clock()
 			local scriptInitiated = (QR.desiredAction ~= nil) or ((S.quest.enabled or S.level.enabled) and (now - (QR.lastTalkAt or 0)) <= 4.5)
 			if not (scriptInitiated or S.quest.autoDialogue) then
@@ -356,6 +359,42 @@ do (function()
 		end))
 	end)
 
+	-- Computes an unobstructed, grounded radial standoff CFrame toward `fromPos` (default fallback = +Z)
+	-- so rotated forges and cliffside ore veins never send the player into a wall or rock behind them.
+	local function findOpenApproachCF(targetPos, fromPos, standoff)
+		local r = tonumber(standoff) or 4.0
+		local flat = fromPos and Vector3.new(fromPos.X - targetPos.X, 0, fromPos.Z - targetPos.Z) or Vector3.zero
+		local baseAng = (flat.Magnitude > 0.2) and math.atan2(flat.Z, flat.X) or (math.pi * 0.5)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		local ex = {}
+		local ch = getChar()
+		if ch then table.insert(ex, ch) end
+		rp.FilterDescendantsInstances = ex
+
+		for _, off in ipairs({ 0, 0.65, -0.65, 1.3, -1.3, 2.1, -2.1, 3.14 }) do
+			local ang = baseAng + off
+			local cx = targetPos.X + math.cos(ang) * r
+			local cz = targetPos.Z + math.sin(ang) * r
+			local gHit = Workspace:Raycast(Vector3.new(cx, targetPos.Y + 6.0, cz), Vector3.new(0, -14.0, 0), rp)
+			if gHit and gHit.Material ~= Enum.Material.Water and math.abs(gHit.Position.Y - targetPos.Y) <= 5.5 then
+				local cand = Vector3.new(cx, gHit.Position.Y + 2.75, cz)
+				local wallHit = Workspace:Raycast(cand + Vector3.new(0, 0.5, 0), Vector3.new(targetPos.X - cx, 0, targetPos.Z - cz), rp)
+				local blocked = false
+				if wallHit and wallHit.Instance and wallHit.Instance:IsA("BasePart") and wallHit.Instance.CanCollide then
+					local sz = wallHit.Instance.Size
+					if math.min(sz.X, sz.Z) >= 7.0 and sz.Y >= 7.5 then
+						blocked = true
+					end
+				end
+				if not blocked then
+					return CFrame.new(cand)
+				end
+			end
+		end
+		return CFrame.new(targetPos.X + math.cos(baseAng) * r, targetPos.Y + 2.0, targetPos.Z + math.sin(baseAng) * r)
+	end
+
 	function ClientCtx.talkToNPC(npcId, abortFn)
 		local cf = getNPCCFrame(npcId)
 		local rem = LS.getRemotes()
@@ -367,10 +406,13 @@ do (function()
 				if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
 					return true
 				end
+				local curH = getHRP()
+				if curH and (cf.Position - curH.Position).Magnitude <= 10.0 then
+					return true
+				end
 				-- Once the live NPC streams into ClientVillagers and is close, break early to lock onto live model
 				local liveM = findVillagerNPC(npcId)
-				local curH = getHRP()
-				if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 12 then
+				if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 11.0 then
 					return true
 				end
 				return false
@@ -383,14 +425,34 @@ do (function()
 			hrp = getHRP()
 			if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
 				moveToCFrame(cf, nil, function()
-					return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
+					if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
+						return true
+					end
+					local curH = getHRP()
+					return curH ~= nil and (cf.Position - curH.Position).Magnitude <= 10.0
 				end)
 			end
 		end
 		hrp = getHRP()
 		if cf and hrp and (cf.Position - hrp.Position).Magnitude <= 18 then
-			QR.lastTalkAt = os.clock()
+			local talkStartedAt = os.clock()
+			QR.lastTalkAt = talkStartedAt
 			pcall(qr.FireServer, qr, "Talk", npcId)
+			-- Wait for server Dialogue nodes + 0.18s choice steps to finish before returning
+			-- so talkWithFailGuard does not falsely count 0ms latency as a quest failure.
+			local waitUntil = talkStartedAt + 2.6
+			while os.clock() < waitUntil and isAliveEpoch() do
+				if isGuardPaused() or (type(abortFn) == "function" and abortFn()) then break end
+				if (QR.dialogueEndedAt or 0) >= talkStartedAt then
+					task.wait(0.12)
+					break
+				end
+				local nowT = os.clock()
+				local waitingFirst = (nowT - talkStartedAt) < 0.65 and (QR.lastDialogueAt or 0) < talkStartedAt
+				local activeDlg = (nowT - (QR.lastDialogueAt or 0)) < 0.85
+				if not waitingFirst and not activeDlg then break end
+				task.wait(0.15)
+			end
 			return true
 		end
 		return false
@@ -714,7 +776,7 @@ do (function()
 						local hrp = getHRP()
 						local np = node:GetPivot().Position
 						if hrp and (hrp.Position - np).Magnitude > 8 then
-							moveToCFrame(CFrame.new(np + Vector3.new(0, 2.5, 4)), nil, function()
+							moveToCFrame(findOpenApproachCF(np, hrp.Position, 3.8), nil, function()
 								return (not S.quest.enabled) or isGuardPaused() or (node:GetAttribute("Depleted") == true)
 							end)
 						end
@@ -1194,9 +1256,12 @@ do (function()
 					if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
 						return true
 					end
-					local liveM = findVillagerNPC(npcId)
 					local curH = getHRP()
-					if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 12 then
+					if curH and (cf.Position - curH.Position).Magnitude <= 10.0 then
+						return true
+					end
+					local liveM = findVillagerNPC(npcId)
+					if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 11.0 then
 						return true
 					end
 					return false
@@ -1208,7 +1273,11 @@ do (function()
 				hrp = getHRP()
 				if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
 					moveToCFrame(cf, nil, function()
-						return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
+						if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
+							return true
+						end
+						local curH = getHRP()
+						return curH ~= nil and (cf.Position - curH.Position).Magnitude <= 10.0
 					end)
 				end
 			end
@@ -1292,12 +1361,15 @@ do (function()
 				return "need_gather", bestMissing
 			end
 
-			-- Stream forge if needed by gliding to giverNpc (e.g. Blacksmith Hagen)
+			-- Stream forge if needed by gliding to giverNpc or Blacksmith
 			local forge, forgeCF = findNearestForge()
-			if not (forge and forgeCF) and type(giverNpc) == "string" then
-				glideToNPC(giverNpc, abortFn)
-				task.wait(0.25)
-				forge, forgeCF = findNearestForge()
+			if not (forge and forgeCF) then
+				local streamNpc = (type(giverNpc) == "string" and getNPCCFrame(giverNpc)) and giverNpc or "Blacksmith"
+				if getNPCCFrame(streamNpc) then
+					glideToNPC(streamNpc, abortFn)
+					task.wait(0.25)
+					forge, forgeCF = findNearestForge()
+				end
 			end
 			if not (forge and forgeCF) then return "fail" end
 
@@ -1321,8 +1393,15 @@ do (function()
 			end
 
 			local hrp = getHRP()
+			local fdata = LS.shared("ForgeData")
+			local barCF = nil
+			if hrp and fdata and type(fdata.barFor) == "function" then
+				local okB, b = pcall(fdata.barFor, forge, hrp.Position)
+				if okB and typeof(b) == "CFrame" then barCF = b end
+			end
 			if hrp and (forgeCF.Position - hrp.Position).Magnitude > 10 then
-				moveToCFrame(forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
+				local approachCF = barCF or findOpenApproachCF(forgeCF.Position, hrp.Position, 4.5)
+				moveToCFrame(approachCF, nil, abortFn)
 			end
 			hrp = getHRP()
 			if not hrp or (forgeCF.Position - hrp.Position).Magnitude > 16 then
@@ -1341,9 +1420,7 @@ do (function()
 					task.wait(0.30)
 				end
 			end
-			local fdata = LS.shared("ForgeData")
-			local barCF = nil
-			if fdata and type(fdata.barFor) == "function" then
+			if not barCF and fdata and type(fdata.barFor) == "function" then
 				local okB, b = pcall(fdata.barFor, forge, hrp.Position)
 				if okB then barCF = b end
 			end
@@ -1514,8 +1591,14 @@ do (function()
 				LV.status = "Auto Craft Weapon"
 				LV.targetText = tostring(cand.def.name or cand.itemId)
 				local hrp = getHRP()
+				local fdata = LS.shared("ForgeData")
+				local barCF = nil
+				if hrp and fdata and type(fdata.barFor) == "function" then
+					local okB, b = pcall(fdata.barFor, cand.forge, hrp.Position)
+					if okB and typeof(b) == "CFrame" then barCF = b end
+				end
 				if hrp and (cand.forgeCF.Position - hrp.Position).Magnitude > 10 then
-					moveToCFrame(cand.forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
+					moveToCFrame(barCF or findOpenApproachCF(cand.forgeCF.Position, hrp.Position, 4.5), nil, abortFn)
 				end
 				hrp = getHRP()
 				if not hrp or (cand.forgeCF.Position - hrp.Position).Magnitude > 16 then
@@ -2515,18 +2598,42 @@ do (function()
 				if ncf and hrp and (ncf.Position - hrp.Position).Magnitude > 45 then
 					LV.status = "Glide -> " .. tostring(giverNpc)
 					LV.targetText = "Stream " .. tostring(itemId) .. " nodes"
-					moveToCFrame(ncf + Vector3.new(0, 1.5, 4), nil, abortFn)
+					moveToCFrame(findOpenApproachCF(ncf.Position, hrp.Position, 5.0), nil, abortFn)
 					task.wait(0.35)
 					node, reach = findGatherNodeForItem(itemId)
 				end
 			end
 		end
-		if not node then return false end
+		if not node then
+			-- If matching gather nodes exist nearby in Depleted state, wait for respawn instead of failing/blacklisting
+			local hrp = getHRP()
+			local myPos = hrp and hrp.Position or Vector3.zero
+			local ldata = LS.shared("LifeSkillData")
+			local gTable = ldata and type(ldata.Gathering) == "table" and ldata.Gathering or {}
+			for _, g in ipairs(CollectionService:GetTagged("GatherNode")) do
+				if g:IsA("PVInstance") and g:GetAttribute("Depleted") == true then
+					local cfg = gTable[g:GetAttribute("NodeType")]
+					local match = (type(cfg) == "table" and cfg.item == itemId)
+					if not match and type(cfg) == "table" and type(cfg.drops) == "table" then
+						for _, dr in ipairs(cfg.drops) do
+							if type(dr) == "table" and dr.item == itemId then match = true; break end
+						end
+					end
+					if match and (g:GetPivot().Position - myPos).Magnitude <= 85 then
+						LV.status = "Wait Ore Respawn"
+						LV.targetText = tostring(itemId)
+						task.wait(0.75)
+						return true
+					end
+				end
+			end
+			return false
+		end
 
 		local np = node:GetPivot().Position
 		local hrp = getHRP()
 		if hrp and (np - hrp.Position).Magnitude > math.max((reach or 7) - 1.5, 4.5) then
-			moveToCFrame(CFrame.new(np + Vector3.new(0, 2, 3.5)), nil, abortFn)
+			moveToCFrame(findOpenApproachCF(np, hrp.Position, 3.8), nil, abortFn)
 		end
 		hrp = getHRP()
 		if not hrp or (np - hrp.Position).Magnitude > (reach or 7) + 4 then
@@ -2559,14 +2666,25 @@ do (function()
 
 	local function talkWithFailGuard(qId, npcId, now)
 		local qs = LS.ps("QuestState")
+		local qd = LS.shared("QuestData")
 		local beforeState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
 		local ok = ClientCtx.talkToNPC(npcId, function() return not S.level.enabled end)
 		local afterState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
+		if ok and beforeState ~= nil and afterState == beforeState then
+			local syncWait = os.clock() + 0.9
+			while os.clock() < syncWait and isAliveEpoch() do
+				afterState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
+				if afterState ~= beforeState then break end
+				task.wait(0.15)
+			end
+		end
 		local progressed = ok and (beforeState == nil or afterState ~= beforeState)
 		if not progressed then
 			LV.questFailCount[qId] = (LV.questFailCount[qId] or 0) + 1
-			if LV.questFailCount[qId] >= 3 then
-				LV.questBlacklist[qId] = os.clock() + 90
+			if LV.questFailCount[qId] >= 5 then
+				local isMain = (qs and type(qs.isMain) == "function" and qs.isMain(qId))
+					or (qd and type(qd[qId]) == "table" and qd[qId].main == true)
+				LV.questBlacklist[qId] = os.clock() + (isMain and 25 or 45)
 				LV.questFailCount[qId] = 0
 			end
 		else
