@@ -148,6 +148,8 @@ do (function()
 	local activeWhirls = {}     -- [handle] = { handle, radius, again, nextTickAt, endsAt, source }
 	local activePin = false
 	local activeClash = false
+	local clashToken = 0
+	local clashConn = nil
 	local lastPinPulse = 0
 	local lastNotifyAt = -10
 	local lastNotifyText = ""
@@ -857,42 +859,92 @@ do (function()
 			local isMe2 = (char and a2 == char) or (a2 == LocalPlayer)
 			if isMe1 or isMe2 then
 				activeClash = true
+				PE.activeClash = true
+				clashToken = clashToken + 1
+				local myToken = clashToken
+				if clashConn then
+					pcall(clashConn.Disconnect, clashConn)
+					clashConn = nil
+				end
 				local isDeathblow = (args[5] == true)
 				if (not isDeathblow) and S.parry.enabled and S.parry.autoClash and cr then
 					local ringData = args[6]
-					if type(ringData) == "table" and type(ringData.arcs) == "table" then
+					if type(ringData) == "table" and type(ringData.arcs) == "table" and #ringData.arcs > 0 then
 						-- Ring QTE Clash: arcs[i] = { passServerTime, halfWindow, width }
+						-- Use RenderStepped synced to Workspace:GetServerTimeNow() (same clock as CombatHUD.ringStep)
+						-- so narrow 34-degree (+/-28ms) late pips never drift out of window.
 						local fromIdx = (isMe1 and type(ringData.from) == "number") and ringData.from or 1
+						local queue = {}
 						for i = fromIdx, #ringData.arcs do
 							local arc = ringData.arcs[i]
-							local passTime = type(arc) == "table" and tonumber(arc[1]) or nil
-							if passTime then
-								local d = math.max(passTime - Workspace:GetServerTimeNow(), 0.01)
-								task.delay(d, function()
-									if isAliveEpoch() and activeClash and S.parry.enabled and S.parry.autoClash then
-										pcall(cr.FireServer, cr, "ClashPress", Workspace:GetServerTimeNow())
-									end
-								end)
+							if type(arc) == "table" and type(arc[1]) == "number" then
+								queue[#queue + 1] = {
+									pass = arc[1],
+									half = math.max(tonumber(arc[2]) or 0.03, 0.015),
+								}
 							end
 						end
+						local qIdx = 1
+						local hud = LS.ccMod("CombatHUD")
+						local safetyEnd = os.clock() + math.clamp(tonumber(args[3]) or 5.5, 1.0, 12.0) + 1.0
+						clashConn = RunService.RenderStepped:Connect(function()
+							if (not isAliveEpoch()) or (not activeClash) or clashToken ~= myToken or os.clock() > safetyEnd or qIdx > #queue then
+								if clashConn then
+									pcall(clashConn.Disconnect, clashConn)
+									clashConn = nil
+								end
+								return
+							end
+							if not (S.parry.enabled and S.parry.autoClash) then return end
+							local cur = queue[qIdx]
+							local nowSrv = Workspace:GetServerTimeNow()
+							local lead = math.min(cur.half * 0.35, 0.018)
+							if nowSrv >= (cur.pass - lead) then
+								local pressT = math.clamp(nowSrv, cur.pass - cur.half * 0.5, cur.pass + cur.half * 0.5)
+								if hud and type(hud.clashPress) == "function" then
+									pcall(hud.clashPress, pressT)
+								end
+								pcall(cr.FireServer, cr, "ClashPress", pressT)
+								qIdx = qIdx + 1
+							end
+						end)
+						regConn(clashConn)
 					elseif type(ringData) == "table" and #ringData > 0 then
-						-- Legacy beat array fallback
+						-- Legacy beat array fallback synced on RenderStepped
+						local queue = {}
 						for _, bTime in ipairs(ringData) do
 							if type(bTime) == "number" then
-								local d = math.max(bTime - Workspace:GetServerTimeNow(), 0.01)
-								task.delay(d, function()
-									if isAliveEpoch() and activeClash and S.parry.enabled and S.parry.autoClash then
-										pcall(cr.FireServer, cr, "ClashPress", Workspace:GetServerTimeNow())
-									end
-								end)
+								queue[#queue + 1] = bTime
 							end
 						end
+						local qIdx = 1
+						local hud = LS.ccMod("CombatHUD")
+						clashConn = RunService.RenderStepped:Connect(function()
+							if (not isAliveEpoch()) or (not activeClash) or clashToken ~= myToken or qIdx > #queue then
+								if clashConn then
+									pcall(clashConn.Disconnect, clashConn)
+									clashConn = nil
+								end
+								return
+							end
+							if not (S.parry.enabled and S.parry.autoClash) then return end
+							local nowSrv = Workspace:GetServerTimeNow()
+							if nowSrv >= (queue[qIdx] - 0.015) then
+								local pressT = queue[qIdx]
+								if hud and type(hud.clashPress) == "function" then
+									pcall(hud.clashPress, pressT)
+								end
+								pcall(cr.FireServer, cr, "ClashPress", pressT)
+								qIdx = qIdx + 1
+							end
+						end)
+						regConn(clashConn)
 					else
 						-- Classic Mash Clash (CombatHUD.ringOn() == false): fire ClashPress every 0.06s until ClashEnd
 						local clashDur = math.clamp(tonumber(args[3]) or 4.0, 0.5, 10.0)
 						task.spawn(function()
 							local endT = os.clock() + clashDur + 0.3
-							while isAliveEpoch() and activeClash and S.parry.enabled and S.parry.autoClash and os.clock() < endT do
+							while isAliveEpoch() and activeClash and clashToken == myToken and S.parry.enabled and S.parry.autoClash and os.clock() < endT do
 								pcall(cr.FireServer, cr, "ClashPress")
 								task.wait(0.06)
 							end
@@ -908,6 +960,12 @@ do (function()
 		end
 		if evName == "ClashEnd" then
 			activeClash = false
+			PE.activeClash = false
+			clashToken = clashToken + 1
+			if clashConn then
+				pcall(clashConn.Disconnect, clashConn)
+				clashConn = nil
+			end
 			return
 		end
 		if evName == "PinStart" then
@@ -2337,6 +2395,12 @@ do (function()
 		releaseBlock()
 		activePin = false
 		activeClash = false
+		PE.activeClash = false
+		clashToken = clashToken + 1
+		if clashConn then
+			pcall(clashConn.Disconnect, clashConn)
+			clashConn = nil
+		end
 		table.clear(activeCharges)
 		table.clear(activeWhirls)
 		if parryHudGui then pcall(function() parryHudGui:Destroy() end) end

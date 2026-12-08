@@ -360,6 +360,11 @@ local S = {
 		targetLevel       = 0,                       -- 0 = No limit
 		maxMobDelta       = 1,                       -- Max mob level above player level
 		includeBosses     = false,
+		autoSkills        = true,                    -- Automatically cast equipped hotbar weapon skills during Auto Leveling
+		autoRestock       = true,                    -- Auto restock Healing Potions when potions <= restockWhen
+		restockWhen       = 1,                       -- Trigger restock when Healing Potions <= X
+		restockTarget     = 5,                       -- Buy up to Y Healing Potions on restock
+		autoSellForRestock= true,                    -- Auto sell safe junk if Col is short during restock
 		statBuild         = "Smart (Auto Trait)",    -- "Smart (Auto Trait)" | "Off" | "Balanced (Prowess+Survival)" | "Prowess" | "Survival" | "Agility" | "Intelligence" | ...
 	},
 
@@ -390,6 +395,21 @@ local S = {
 		webhookEnabled    = true,
 		webhookUrl        = "",                -- Dedicated Fish Discord webhook (falls back to Safety Webhook URL)
 		webhookMode       = "All Catches",     -- "All Catches" | "Rare & Records" | "Cardinal Only"
+	},
+
+	tame = {
+		enabled           = false,
+		targetMob         = "All Tameable",    -- "All Tameable" | specific MobId display label
+		onFailedRoll      = "Kill Failed Mob", -- "Kill Failed Mob" | "Server Hop" | "Wait Cooldown"
+		autoPatrol        = true,              -- Auto glide within 40 studs of tameable mobs to roll Befriend
+		autoApproach      = true,              -- Auto glide to friendly mob for Trust Test & Feed
+		autoFeed          = true,              -- Auto trigger FamiliarRequest("Feed", handle) when TamePhase == "ready"
+		autoPerfectFeed   = true,              -- Auto fire FamiliarRequest("FeedPress", t) at exact gold zone centre
+		feedBiasMs        = 0,                 -- Timing bias in ms for FeedPress
+		autoMountTame     = true,              -- Auto fire MountRequest("Tame", handle) when MountPhase == "tired"
+		stopOnFriendly    = false,             -- Stop patrol & alert only when a friendly mob is found
+		includeMounts     = false,             -- Include GiantTruffleMole / MistboughLeo in "All Tameable"
+		maxRange          = 1200,              -- Max search radius for tameable mobs
 	},
 
 	travel = {
@@ -1083,13 +1103,41 @@ ClientCtx.MovementStatus = {
 	quarantineState = "READY",
 }
 
+local _charPartsChar = nil
+local _charPartsList = {}
+local _charPartsAt = 0
+
+local function getCharBaseParts(ch)
+	if not ch or not ch.Parent then
+		_charPartsChar = nil
+		table.clear(_charPartsList)
+		return _charPartsList
+	end
+	local now = os.clock()
+	if ch ~= _charPartsChar or (now - _charPartsAt) >= 1.5 then
+		_charPartsChar = ch
+		_charPartsAt = now
+		table.clear(_charPartsList)
+		for _, p in ipairs(ch:GetDescendants()) do
+			if p:IsA("BasePart") then
+				_charPartsList[#_charPartsList + 1] = p
+			end
+		end
+	end
+	return _charPartsList
+end
+
 local function setNoclipOwner(owner, on)
-	_noclipOwners[owner] = on and true or nil
-	if on then
+	local want = on and true or nil
+	if _noclipOwners[owner] == want then
+		return
+	end
+	_noclipOwners[owner] = want
+	if want then
 		local ch = getChar()
 		if ch then
-			for _, p in ipairs(ch:GetDescendants()) do
-				if p:IsA("BasePart") and p.CanCollide then
+			for _, p in ipairs(getCharBaseParts(ch)) do
+				if p.Parent and p.CanCollide then
 					p.CanCollide = false
 				end
 			end
@@ -1119,19 +1167,46 @@ local function setPhysicsHold(owner, on)
 	end
 end
 
-local function buildWorldRaycastParams()
-	local ignore = {}
+local WORLD_RAYCAST_IGNORE_NAMES = {
+	"ClientMobs", "ClientFX", "Hitboxes", "ClientVillagers", "ClientFamiliars",
+	"ClientHeldItems", "GroundItems", "RareDrops", "DeathBags", "TraitFX",
+	"WorldPolishFX", "FluffyEspMarkers",
+}
+local _worldIgnoreBase = {}
+local _worldIgnoreChar = nil
+local _worldIgnoreAt = 0
+local _worldRpNoWater = nil
+local _worldRpWithWater = nil
+
+local function buildWorldRaycastParams(ignoreWater)
 	local ch = getChar()
-	if ch then ignore[#ignore + 1] = ch end
-	for _, fname in ipairs({ "ClientMobs", "ClientFX", "Hitboxes", "ClientVillagers", "ClientFamiliars", "ClientHeldItems", "GroundItems", "RareDrops", "DeathBags", "TraitFX", "WorldPolishFX", "FluffyEspMarkers" }) do
-		local f = Workspace:FindFirstChild(fname)
-		if f then ignore[#ignore + 1] = f end
+	local now = os.clock()
+	if (not _worldRpNoWater) or ch ~= _worldIgnoreChar or (now - _worldIgnoreAt) >= 2.0 then
+		_worldIgnoreChar = ch
+		_worldIgnoreAt = now
+		table.clear(_worldIgnoreBase)
+		if ch then _worldIgnoreBase[#_worldIgnoreBase + 1] = ch end
+		for _, fname in ipairs(WORLD_RAYCAST_IGNORE_NAMES) do
+			local f = Workspace:FindFirstChild(fname)
+			if f then _worldIgnoreBase[#_worldIgnoreBase + 1] = f end
+		end
+		if not _worldRpNoWater then
+			_worldRpNoWater = RaycastParams.new()
+			_worldRpNoWater.FilterType = Enum.RaycastFilterType.Exclude
+			_worldRpNoWater.IgnoreWater = true
+		end
+		if not _worldRpWithWater then
+			_worldRpWithWater = RaycastParams.new()
+			_worldRpWithWater.FilterType = Enum.RaycastFilterType.Exclude
+			_worldRpWithWater.IgnoreWater = false
+		end
+		_worldRpNoWater.FilterDescendantsInstances = _worldIgnoreBase
+		_worldRpWithWater.FilterDescendantsInstances = _worldIgnoreBase
 	end
-	local rp = RaycastParams.new()
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	rp.FilterDescendantsInstances = ignore
-	rp.IgnoreWater = true
-	return rp
+	if ignoreWater == false then
+		return _worldRpWithWater, _worldIgnoreBase
+	end
+	return _worldRpNoWater, _worldIgnoreBase
 end
 
 local function isFoliageOrDecor(inst)
@@ -1181,9 +1256,8 @@ local function findGroundY(x, z, startY, allowHighRoof)
 	-- Distant chunk-horizon probing sets allowHighRoof=true to find hilltops/valleys 250 studs away.
 	local originY = allowHighRoof and ((refY or 50) + 120) or (refY and (refY + 5.8) or 62)
 	local maxStepUpY = (not allowHighRoof and refY) and (refY + 5.2) or math.huge
-	local rp = buildWorldRaycastParams()
-	rp.IgnoreWater = false
-	local excluded = rp.FilterDescendantsInstances
+	local rp, baseIgnore = buildWorldRaycastParams(false)
+	local extraIgnore = nil
 	local probeOrigin = Vector3.new(x, originY, z)
 	local remaining = allowHighRoof and 420 or 260
 
@@ -1201,8 +1275,15 @@ local function findGroundY(x, z, startY, allowHighRoof)
 		remaining = remaining - drop
 		if remaining <= 1 then break end
 		probeOrigin = Vector3.new(x, hit.Position.Y - 0.25, z)
-		table.insert(excluded, inst)
-		rp.FilterDescendantsInstances = excluded
+		if not extraIgnore then
+			extraIgnore = table.clone(baseIgnore)
+			local localRp = RaycastParams.new()
+			localRp.FilterType = Enum.RaycastFilterType.Exclude
+			localRp.IgnoreWater = false
+			rp = localRp
+		end
+		extraIgnore[#extraIgnore + 1] = inst
+		rp.FilterDescendantsInstances = extraIgnore
 	end
 	return nil
 end
@@ -1912,6 +1993,7 @@ ClientCtx.getAllMobs         = getAllMobs
 ClientCtx.getSpawnZoneNames = getSpawnZoneNames
 ClientCtx.getSpawnZoneCFrame= getSpawnZoneCFrame
 ClientCtx.getSpawnZoneForMob= getSpawnZoneForMob
+ClientCtx.getCharBaseParts  = getCharBaseParts
 ClientCtx.setNoclipOwner    = setNoclipOwner
 ClientCtx.isNoclipActive    = isNoclipActive
 ClientCtx.isCharOverlappingSolid = isCharOverlappingSolid

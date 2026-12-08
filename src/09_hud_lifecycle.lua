@@ -323,6 +323,9 @@ do
 		for _, conn in ipairs(ClientCtx.Connections or {}) do pcall(function() conn:Disconnect() end) end
 		if ClientCtx.Window and type(ClientCtx.Window.Unload) == "function" then
 			pcall(function() ClientCtx.Window:Unload() end)
+		end
+		if ClientCtx.Library and type(ClientCtx.Library.Unload) == "function" then
+			pcall(function() ClientCtx.Library:Unload() end)
 		elseif ClientCtx.Library and ClientCtx.Library.ScreenGui then
 			pcall(function() ClientCtx.Library.ScreenGui:Destroy() end)
 		end

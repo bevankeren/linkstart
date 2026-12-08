@@ -232,6 +232,10 @@ do (function()
 		return Vector3.zero
 	end
 
+	local _awayMob = nil
+	local _awayAt = 0
+	local _awayDir = nil
+
 	local function computeFarmTargetCF(mob, dt)
 		local cf = getMobCF(mob)
 		if not cf then return nil end
@@ -257,10 +261,54 @@ do (function()
 		if mode == "Orbit" then
 			Combat.orbitAngle = (Combat.orbitAngle + (tonumber(S.farm.orbitSpeed) or 2.6) * dt) % (math.pi * 2)
 			pos = basePos + Vector3.new(math.cos(Combat.orbitAngle) * dist, 0, math.sin(Combat.orbitAngle) * dist)
-		elseif mode == "Front" then
-			pos = (yawCF * CFrame.new(0, 0, -dist)).Position
-		else -- "Behind"
-			pos = (yawCF * CFrame.new(0, 0, dist)).Position
+		else
+			-- 1v1 Pack-Safe Positioning during Auto Leveling: if other mobs lurk within 34 studs, stand on the outer edge away from them
+			-- Cached for 0.22s per target (and uses MobState.handles() fast path) to avoid per-frame getAllMobs allocations
+			local awayDir = nil
+			if S.level and S.level.enabled then
+				local now = os.clock()
+				if mob ~= _awayMob or (now - _awayAt) >= 0.22 then
+					_awayMob = mob
+					_awayAt = now
+					_awayDir = nil
+					local neighborSum, nCnt = Vector3.zero, 0
+					local ms = LS.ps("MobState")
+					local mobList = nil
+					if ms and type(ms.handles) == "function" then
+						local okH, hList = pcall(ms.handles)
+						if okH and type(hList) == "table" and #hList > 0 then
+							mobList = hList
+						end
+					end
+					if not mobList then
+						mobList = getAllMobs(90, false)
+					end
+					for _, om in ipairs(mobList) do
+						if om ~= mob and isMobAlive(om, false) then
+							local ocf = getMobCF(om)
+							if ocf then
+								local dVec = Vector3.new(ocf.Position.X - basePos.X, 0, ocf.Position.Z - basePos.Z)
+								local od = dVec.Magnitude
+								if od > 0.5 and od <= 34 then
+									neighborSum = neighborSum + dVec.Unit * (1 / math.max(od, 4))
+									nCnt = nCnt + 1
+								end
+							end
+						end
+					end
+					if nCnt > 0 and neighborSum.Magnitude > 0.01 then
+						_awayDir = (-neighborSum).Unit
+					end
+				end
+				awayDir = _awayDir
+			end
+			if awayDir then
+				pos = basePos + awayDir * dist
+			elseif mode == "Front" then
+				pos = (yawCF * CFrame.new(0, 0, -dist)).Position
+			else -- "Behind"
+				pos = (yawCF * CFrame.new(0, 0, dist)).Position
+			end
 		end
 
 		local lookAt = Vector3.new(basePos.X, pos.Y, basePos.Z)
@@ -294,9 +342,10 @@ do (function()
 
 		if not ensureUnsheathed(cr, char) then return end
 
-		-- Skip swinging while blocking, stunned, ragdolled, bound, paralysed, or drinking potion
+		-- Skip swinging while blocking, clashing, stunned, ragdolled, bound, paralysed, or drinking potion
 		if char:GetAttribute("Ragdolled") == true or char:GetAttribute("Blocking") == true then return end
 		local pe = ClientCtx.PE
+		if pe and pe.activeClash == true then return end
 		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + 0.42) then
 			return
 		end
@@ -317,15 +366,16 @@ do (function()
 		local mobReach = getMobReach(target)
 		local horizDist = flat.Magnitude
 
-		-- Try Hotbar Skills first if enabled & SP available (respects Priority / Sequence order)
-		if S.farm.autoSkills and now >= Combat.nextSkillAt then
+		-- Try Hotbar Skills first if enabled (or Auto Leveling with autoSkills) & SP available
+		local wantSkills = S.farm.autoSkills or (S.level and S.level.enabled and S.level.autoSkills ~= false)
+		if wantSkills and now >= Combat.nextSkillAt then
 			local hs = LS.ps("HotbarState")
 			local wType = LocalPlayer:GetAttribute("WeaponType")
 			local sp = tonumber(LocalPlayer:GetAttribute("SP")) or 0
 			if hs and type(hs.skillAt) == "function" and sp >= 1 then
 				local order = {}
 				local seen = {}
-				for tok in tostring(S.farm.skillOrder or "1,2,3,4"):gmatch("%d+") do
+				for tok in tostring(S.farm.skillOrder or "1,2,3,4,5,6"):gmatch("%d+") do
 					local sl = tonumber(tok)
 					if sl and sl >= 1 and sl <= 6 and not seen[sl] then
 						seen[sl] = true
@@ -339,12 +389,15 @@ do (function()
 				local chosenSlot, chosenSk = nil, nil
 				local isSeq = S.farm.skillMode == "Sequence"
 				local startIdx = isSeq and ((Combat.skillSeqIdx % #order) + 1) or 1
+				local allowAllSlots = (not S.farm.autoSkills) and (S.level and S.level.enabled)
 				for step = 0, #order - 1 do
 					local idx = ((startIdx + step - 1) % #order) + 1
 					local slot = order[idx]
-					if S.farm.skillSlots[tostring(slot)] then
+					if allowAllSlots or S.farm.skillSlots[tostring(slot)] then
 						local sk = hs.skillAt(slot)
-						if sk and sk.weapon == wType then
+						local spCost = sk and (tonumber(sk.sp) or tonumber(sk.cost) or 1) or 1
+						local isOpen = sk and (type(sk.skillOpen) ~= "function" or select(2, pcall(sk.skillOpen, sk)) ~= false)
+						if sk and sk.weapon == wType and isOpen and sp >= spCost then
 							local cdAt = Combat.skillCooldowns[sk.id] or 0
 							if now >= cdAt then
 								chosenSlot = slot
@@ -357,14 +410,14 @@ do (function()
 				end
 
 				if chosenSlot and chosenSk then
-					local wu = tonumber(chosenSk.windup) or 0.5
-					local mot = tonumber(chosenSk.motion) or 0.35
+					local wu = tonumber(chosenSk.windup) or 0.45
+					local mot = tonumber(chosenSk.motion) or 0.25
 					local postD = tonumber(chosenSk.postDelay) or 0.1
-					local endL = tonumber(chosenSk.endlag) or 0.15
+					local endL = tonumber(chosenSk.endlag) or 0
+					local skillTotal = wu + mot + postD + endL
 					-- Hold skill if an incoming parryable attack will land during skill animation
-					local pe = ClientCtx.PE
 					if S.parry.enabled and pe and type(pe.getSoonestIncomingEta) == "function" then
-						if pe.getSoonestIncomingEta(wu + mot + postD + 0.10) ~= nil then
+						if pe.getSoonestIncomingEta(wu + mot + postD + 0.08) ~= nil then
 							return
 						end
 					end
@@ -373,15 +426,25 @@ do (function()
 					LS.playSkillWindupAnim(char, chosenSk)
 					pcall(cr.FireServer, cr, "Skill", chosenSlot, aimDir, seq)
 					Combat.skillCooldowns[chosenSk.id] = now + (tonumber(chosenSk.cooldown) or 6)
-					Combat.nextSkillAt = now + wu + mot + postD + endL + 0.55
-					Combat.nextSwingAt = now + wu + mot + postD + endL + 0.25 + Combat.getNetMargin()
+					Combat.nextSkillAt = now + skillTotal + 0.35
+					Combat.nextSwingAt = now + skillTotal + 0.06 + Combat.getNetMargin()
 					Combat.lastSwingEndAt = Combat.nextSwingAt
 					Combat.comboIdx = 0
-					task.delay(math.max(wu, 0.15), function()
-						if isAliveEpoch() then
-							pcall(cr.FireServer, cr, "SkillRelease", nil, chosenSlot)
-							LS.playSkillReleaseAnim(getChar(), chosenSk)
+					task.delay(math.max(wu, 0.08), function()
+						if not isAliveEpoch() then return end
+						local curChar = getChar()
+						local curHrp = getHRP(curChar)
+						local curMcf = getMobCF(target)
+						local relDir = aimDir
+						if curHrp and curMcf then
+							local d = Vector3.new(curMcf.Position.X - curHrp.Position.X, 0, curMcf.Position.Z - curHrp.Position.Z)
+							if d.Magnitude > 0.05 then
+								relDir = d.Unit
+							end
+							setFlatFacing(curChar, curMcf.Position)
 						end
+						pcall(cr.FireServer, cr, "SkillRelease", nil, relDir)
+						LS.playSkillReleaseAnim(curChar, chosenSk)
 					end)
 					return
 				end

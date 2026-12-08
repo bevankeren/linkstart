@@ -63,12 +63,48 @@ do (function()
 		return tonumber(LocalPlayer:GetAttribute("Level")) or 1
 	end
 
+	local _questFloorMemo = setmetatable({}, { __mode = "k" })
+	local _questMainMemo  = setmetatable({}, { __mode = "k" })
+
 	local function getQuestFloor(qs, qId, def)
-		if qs and type(qs.floorOf) == "function" then
-			local ok, fl = pcall(qs.floorOf, qId)
-			if ok and type(fl) == "number" then return fl end
+		if type(qs) == "table" and qId ~= nil then
+			local bucket = _questFloorMemo[qs]
+			if bucket then
+				local cached = bucket[qId]
+				if cached ~= nil then return cached end
+			else
+				bucket = {}
+				_questFloorMemo[qs] = bucket
+			end
+			local fl = nil
+			if type(qs.floorOf) == "function" then
+				local ok, res = pcall(qs.floorOf, qId)
+				if ok and type(res) == "number" then fl = res end
+			end
+			if fl == nil then
+				fl = (def and tonumber(def.floor)) or 1
+			end
+			bucket[qId] = fl
+			return fl
 		end
 		return (def and tonumber(def.floor)) or 1
+	end
+
+	local function isQuestMain(qs, qId, def)
+		if type(qs) == "table" and qId ~= nil then
+			local bucket = _questMainMemo[qs]
+			if bucket then
+				local cached = bucket[qId]
+				if cached ~= nil then return cached end
+			else
+				bucket = {}
+				_questMainMemo[qs] = bucket
+			end
+			local res = (type(qs.isMain) == "function" and qs.isMain(qId) == true) or (type(def) == "table" and def.main == true)
+			bucket[qId] = res
+			return res
+		end
+		return type(def) == "table" and def.main == true
 	end
 
 	local function parseVec3(v)
@@ -85,25 +121,63 @@ do (function()
 		return nil
 	end
 
+	local _npcAttrIdx = {}
+	local _npcAttrIdxAt = 0
+	local _npcStaticCache = {}
+	local _npcStaticFloor = nil
+
+	local function refreshVillagerIndex(now)
+		_npcAttrIdxAt = now
+		table.clear(_npcAttrIdx)
+		local cv = Workspace:FindFirstChild("ClientVillagers")
+		if cv then
+			for _, c in ipairs(cv:GetChildren()) do
+				_npcAttrIdx[c.Name] = c
+				local id = c:GetAttribute("NPCId")
+				if type(id) == "string" and id ~= "" then
+					_npcAttrIdx[id] = c
+				end
+			end
+		end
+		local fg = Workspace:FindFirstChild("Fighters")
+		if fg then
+			for _, c in ipairs(fg:GetChildren()) do
+				if not _npcAttrIdx[c.Name] then
+					_npcAttrIdx[c.Name] = c
+				end
+			end
+		end
+		for _, inst in ipairs(CollectionService:GetTagged("NPC")) do
+			if not _npcAttrIdx[inst.Name] then
+				_npcAttrIdx[inst.Name] = inst
+			end
+			local id = inst:GetAttribute("NPCId")
+			if type(id) == "string" and id ~= "" and not _npcAttrIdx[id] then
+				_npcAttrIdx[id] = inst
+			end
+		end
+	end
+
 	local function findVillagerNPC(npcId)
 		if type(npcId) ~= "string" or npcId == "" then return nil end
+		-- Fast O(1) direct child lookup catches freshly streamed-in NPCs immediately
 		local cv = Workspace:FindFirstChild("ClientVillagers")
 		if cv then
 			local m = cv:FindFirstChild(npcId)
 			if m then return m end
-			for _, c in ipairs(cv:GetChildren()) do
-				if c:GetAttribute("NPCId") == npcId then return c end
-			end
 		end
 		local fg = Workspace:FindFirstChild("Fighters")
 		if fg then
 			local m = fg:FindFirstChild(npcId)
 			if m then return m end
 		end
-		for _, inst in ipairs(CollectionService:GetTagged("NPC")) do
-			if inst.Name == npcId or inst:GetAttribute("NPCId") == npcId then
-				return inst
-			end
+		local now = os.clock()
+		if (now - _npcAttrIdxAt) >= 1.5 then
+			refreshVillagerIndex(now)
+		end
+		local cached = _npcAttrIdx[npcId]
+		if cached and cached.Parent then
+			return cached
 		end
 		return nil
 	end
@@ -176,7 +250,16 @@ do (function()
 				return CFrame.new(qpPos)
 			end
 		end
-		-- Fallback: resolve static spot/node position from Shared.VillagerData (supports both v.home and v.day schedules!)
+		-- Fallback: resolve static spot/node position from Shared.VillagerData (cached per floor)
+		local fl = getCurrentFloor()
+		if _npcStaticFloor ~= fl then
+			_npcStaticFloor = fl
+			table.clear(_npcStaticCache)
+		end
+		local cachedStatic = _npcStaticCache[npcId]
+		if cachedStatic ~= nil then
+			return cachedStatic ~= false and cachedStatic or nil
+		end
 		local vd = LS.shared("VillagerData")
 		if type(vd) == "table" then
 			for _, town in pairs(vd) do
@@ -189,12 +272,20 @@ do (function()
 									if type(seg) == "table" then
 										if type(seg.spot) == "string" then
 											local p = resolveSpotPos(town, seg.spot)
-											if p then return CFrame.new(p) end
+											if p then
+												local cf = CFrame.new(p)
+												_npcStaticCache[npcId] = cf
+												return cf
+											end
 										end
 										if type(seg.spots) == "table" then
 											for _, spName in ipairs(seg.spots) do
 												local p = resolveSpotPos(town, spName)
-												if p then return CFrame.new(p) end
+												if p then
+													local cf = CFrame.new(p)
+													_npcStaticCache[npcId] = cf
+													return cf
+												end
 											end
 										end
 									end
@@ -203,13 +294,18 @@ do (function()
 							-- 2) Fallback to v.home
 							if type(v.home) == "string" then
 								local p = resolveSpotPos(town, v.home)
-								if p then return CFrame.new(p) end
+								if p then
+									local cf = CFrame.new(p)
+									_npcStaticCache[npcId] = cf
+									return cf
+								end
 							end
 						end
 					end
 				end
 			end
 		end
+		_npcStaticCache[npcId] = false
 		return nil
 	end
 
@@ -811,6 +907,10 @@ do (function()
 		questFailCount   = {}, -- [qId] = count
 		questNoMobSince  = {}, -- [qId] = clock when 0 live mobs + no spawn zone
 		lastSeenMobPos   = {}, -- [mobId] = Vector3 last known spawn/fight pos
+		committedQuestId = nil, -- Sticky active quest ID (prevents mid-quest thrashing)
+		committedIsMain  = false,
+		committedSince   = 0,
+		minibossCheckAt  = {}, -- [mobId] = last clock miniboss zone was confirmed empty
 		stuckMob         = nil,
 		stuckSince       = 0,
 		stuckStartHp     = 0,
@@ -854,28 +954,33 @@ do (function()
 		MountainRam = true,
 	}
 
-	local function resolveCollectQuestMob(itemId, myLevel)
+	local function resolveCollectQuestMob(itemId, myLevel, allowMainSub, isActiveQuest)
 		local droppers = getItemDropMobs(itemId)
-		if type(droppers) ~= "table" or #droppers == 0 then return nil end
+		if type(droppers) ~= "table" or #droppers == 0 then return nil, 0 end
 		local md = LS.shared("MobData") or {}
 		local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
-		local bestMobId, bestScore = nil, -1
+		local bestMobId, bestChance, bestScore = nil, 0, -1
 		for _, dr in ipairs(droppers) do
 			local mInfo = md[dr.mobId]
 			local mLvl = (mInfo and tonumber(mInfo.level)) or 1
 			local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
-			if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]) and mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
-				local hasHere = (getSpawnZoneForMob(dr.mobId) ~= nil) or (findMobById(dr.mobId) ~= nil)
+			local skipNonMain = (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]
+			if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not skipNonMain) and mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
+				local hasHere = (getSpawnZoneForMob(dr.mobId) ~= nil)
+					or (findMobById(dr.mobId) ~= nil)
+					or (LV.lastSeenMobPos[dr.mobId] ~= nil)
+					or (isActiveQuest == true)
 				if hasHere then
 					local score = dr.chance * 100 + mLvl
-					if score > bestScore then
+					if score > bestScore or (score == bestScore and (not bestMobId or dr.mobId < bestMobId)) then
 						bestScore = score
 						bestMobId = dr.mobId
+						bestChance = dr.chance
 					end
 				end
 			end
 		end
-		return bestMobId
+		return bestMobId, bestChance
 	end
 
 	local function isMobBlacklisted(mob, now)
@@ -899,19 +1004,34 @@ do (function()
 				end
 			end
 		end
+		local allMobs = getAllMobs(nil, includeLurking)
+		local mobPositions = {}
+		for _, m in ipairs(allMobs) do
+			local mcf = getMobCF(m)
+			if mcf then mobPositions[m] = mcf.Position end
+		end
 		local best, bestScore = nil, math.huge
-		for _, h in ipairs(getAllMobs(nil, includeLurking)) do
+		for _, h in ipairs(allMobs) do
 			if getMobId(h) == mobId and not isMobBlacklisted(h, now) then
 				if not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
-					local cf = getMobCF(h)
-					if cf then
-						local d = (cf.Position - hrp.Position).Magnitude
-						-- Strongly prefer finishing already-damaged nearby awake mobs; still wake Lurking/Burrowed quest mobs if needed
+					local pos = mobPositions[h]
+					if pos then
+						local d = (pos - hrp.Position).Magnitude
+						-- Count nearby non-target mobs within 30 studs (exceeds Wolf=20 & DireWolf=26 aggro) to favor isolated 1v1 targets!
+						local crowd = 0
+						for om, opos in pairs(mobPositions) do
+							if om ~= h and (opos - pos).Magnitude <= 30 then
+								crowd = crowd + 1
+							end
+						end
 						local hp = ClientCtx.getMobHP(h)
 						local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
 						local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 						local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
-						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0)
+						-- Already-damaged mob nearby keeps priority; otherwise heavily penalize packs (+120 per neighbor) so we pick isolated 1v1 mobs
+						local damagedBonus = (d <= 30 and hpPct < 0.92) and -80 or 0
+						local crowdPenalty = (d <= 25 and hpPct < 0.92) and (crowd * 25) or (crowd * 120)
+						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0) + crowdPenalty + damagedBonus
 						if score < bestScore then best = h; bestScore = score end
 					end
 				end
@@ -1447,6 +1567,9 @@ do (function()
 
 		function GearMaint.tryUpgradeWeapon(now, myLevel)
 			if now < (LV.upgradeFailUntil or 0) then return false end
+			if (now - (LV.lastUpgradeAt or 0)) < 4.5 then return false end
+			if (now - (LV.lastUpgradeCheckAt or 0)) < 2.0 then return false end
+			LV.lastUpgradeCheckAt = now
 			local eq = getEquippedWeapon()
 			if not eq then return false end
 			local cooldown = (eq.ratio <= 0.20) and 4.5 or 12.0
@@ -1564,7 +1687,18 @@ do (function()
 			PotentHealingPotion = true,
 			PotentHealingPotion2 = true,
 			Coal = true,
+			-- Tame foods & rare drops
+			BoarSkewer = true,
+			Marigold = true,
+			Peanuts = true,
+			Aloe = true,
+			TrembleShortcake = true,
+			MothWings = true,
+			HoardedAcorns = true,
+			TreeSap = true,
+			RagoutRabbitMeat = true,
 		}
+		local MAX_JUNK_UNIT_SELL = 35 -- Never auto-sell rare/boss materials worth > 35 Col each
 
 		local function buildQuestKeepSet()
 			local keep = {}
@@ -1606,12 +1740,22 @@ do (function()
 			if low:find("ore", 1, true) or low:find("ingot", 1, true) or low:find("crystal", 1, true)
 				or low:find("potion", 1, true) or low:find("shard", 1, true) or low:find("essence", 1, true)
 				or low:find("scroll", 1, true) or low:find("key", 1, true) or low:find("recipe", 1, true)
-				or low:find("blueprint", 1, true) or low:find("pickaxe", 1, true) or low:find("rod", 1, true) then
+				or low:find("blueprint", 1, true) or low:find("pickaxe", 1, true) or low:find("rod", 1, true)
+				or low:find("memory", 1, true) or low:find("tome", 1, true) or low:find("relic", 1, true)
+				or low:find("trophy", 1, true) or low:find("heart", 1, true) then
 				return true
 			end
 			if type(def) == "table" then
 				local k = tostring(def.kind or "")
-				if k == "Tool" or k == "Armor" or k == "Accessory" or k == "Potion" or k == "Crystal" or k == "Key" then
+				if k == "Tool" or k == "Armor" or k == "Accessory" or k == "Potion" or k == "Crystal" or k == "Key"
+					or k == "Familiar" or k == "Mount" then
+					return true
+				end
+				if def.soulbound == true then
+					return true
+				end
+				local rar = tostring(def.rarity or ""):lower()
+				if rar ~= "" and rar ~= "common" then
 					return true
 				end
 				if (k == "Weapon" or def.slot == "Weapon") and itemId ~= "BrokenSword" then
@@ -1622,6 +1766,11 @@ do (function()
 				end
 				-- Keep real healing food/consumables, but allow selling CharredMess junk
 				if itemId ~= "CharredMess" and (def.heal or def.hp or def.restore or def.buff or k == "Food" or k == "Consumable") then
+					return true
+				end
+				-- Protect high-value rare/boss materials (ItemData has no rarity field; rare drops have high sell prices)
+				local unitVal = tonumber(def.sell) or tonumber(def.sellPrice) or math.floor((tonumber(def.value) or tonumber(def.price) or 0) * 0.5)
+				if k == "Material" and unitVal > MAX_JUNK_UNIT_SELL then
 					return true
 				end
 			end
@@ -1693,6 +1842,9 @@ do (function()
 			table.sort(list, function(a, b)
 				if a.isRawFish ~= b.isRawFish then
 					return (not a.isRawFish)
+				end
+				if a.unitVal ~= b.unitVal then
+					return a.unitVal < b.unitVal
 				end
 				return a.stackVal > b.stackVal
 			end)
@@ -1828,9 +1980,16 @@ do (function()
 		end
 
 		function GearMaint.tryRestockPotions(now)
+			if S.level.autoRestock == false then
+				return false
+			end
 			if now < (LV.potBuyFailUntil or 0) or (now - (LV.lastPotBuyAt or 0)) < 10.0 then
 				return false
 			end
+			if (now - (LV.lastPotCheckAt or 0)) < 2.0 then
+				return false
+			end
+			LV.lastPotCheckAt = now
 			if ClientCtx.isPlayerInCombat and ClientCtx.isPlayerInCombat() then
 				return false
 			end
@@ -1841,8 +2000,9 @@ do (function()
 			end
 
 			local curPots = countHealingPotions(inv)
-			local TARGET_POTS = 5
-			if curPots >= 2 then
+			local triggerAt = math.max(0, math.floor(tonumber(S.level.restockWhen) or 1))
+			local TARGET_POTS = math.max(triggerAt + 1, math.floor(tonumber(S.level.restockTarget) or 5))
+			if curPots > triggerAt then
 				return false
 			end
 			local needPots = math.max(1, TARGET_POTS - curPots)
@@ -1855,6 +2015,10 @@ do (function()
 
 			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 			if col < price then
+				if S.level.autoSellForRestock == false then
+					LV.potBuyFailUntil = now + 45
+					return false
+				end
 				local _, estTotal = GearMaint.getSafeSellables(inv, true)
 				if (col + estTotal) < price then
 					LV.potBuyFailUntil = now + 45
@@ -1874,7 +2038,7 @@ do (function()
 			-- If Col is short for full restock, liquidate safe junk/drops at this shop first
 			col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 			local desiredCol = needPots * price
-			if col < desiredCol then
+			if col < desiredCol and S.level.autoSellForRestock ~= false then
 				_, col = GearMaint.sellAtShop(shopId, npcId, desiredCol, abortFn)
 			end
 
@@ -1934,6 +2098,10 @@ do (function()
 			if now < (LV.repairFailUntil or 0) or (now - (LV.lastRepairAt or 0)) < 8.0 then
 				return false
 			end
+			if (now - (LV.lastRepairCheckAt or 0)) < 2.0 then
+				return false
+			end
+			LV.lastRepairCheckAt = now
 			local eq = getEquippedWeapon()
 			if not eq or eq.maxDur <= 0 then return false end
 			local scfg = LS.shared("SmithConfig")
@@ -2130,6 +2298,11 @@ do (function()
 		LV.xpPerHour = 0
 		LV.levelsGained = 0
 		LV.retreating = false
+		LV.committedQuestId = nil
+		LV.committedIsMain = false
+		LV.committedSince = 0
+		LV._decCache = nil
+		table.clear(LV.minibossCheckAt)
 		local rem = LS.getRemotes()
 		if rem and rem.DailyRequest then
 			pcall(rem.DailyRequest.FireServer, rem.DailyRequest, "State")
@@ -2301,19 +2474,23 @@ do (function()
 					local hrp = getHRP()
 					if board and board:IsA("PVInstance") and hrp then
 						local bcf = board:GetPivot()
-						if (bcf.Position - hrp.Position).Magnitude > 14 then
-							LV.status = "Daily Board"
-							LV.targetText = "Taking Daily Contract"
-							moveToCFrame(bcf * CFrame.new(0, 2, -5), nil, function()
-								return (not S.level.enabled) or isGuardPaused()
-							end)
-						end
-						hrp = getHRP()
-						if hrp and (bcf.Position - hrp.Position).Magnitude <= 18 then
-							LV.lastDailyAt = now
-							pcall(dr.FireServer, dr, "Take", wantIdx)
-							task.wait(0.35)
-							return true
+						local bDist = (bcf.Position - hrp.Position).Magnitude
+						-- Do not yank the player across the map mid-quest; detour to DailyBoard when nearby (<=160m) or between quests
+						if bDist <= 160 or not LV.committedQuestId then
+							if bDist > 14 then
+								LV.status = "Daily Board"
+								LV.targetText = "Taking Daily Contract"
+								moveToCFrame(bcf * CFrame.new(0, 2, -5), nil, function()
+									return (not S.level.enabled) or isGuardPaused()
+								end)
+							end
+							hrp = getHRP()
+							if hrp and (bcf.Position - hrp.Position).Magnitude <= 18 then
+								LV.lastDailyAt = now
+								pcall(dr.FireServer, dr, "Take", wantIdx)
+								task.wait(0.35)
+								return true
+							end
 						end
 					end
 				end
@@ -2322,105 +2499,400 @@ do (function()
 		return false
 	end
 
-	local function isLevelQuestSafe(def, myLevel, qId, now, allowMainSub)
-		if type(def) ~= "table" or type(def.objectives) ~= "table" or #def.objectives == 0 then
-			return false
+	local function countQuestItemInInv(itemId, invOpt)
+		local inv = invOpt or LS.ps("InventoryState")
+		local have = 0
+		if type(inv) == "table" and type(inv.items) == "table" then
+			for _, it in ipairs(inv.items) do
+				if type(it) == "table" and (it.id == itemId or it.item == itemId) then
+					have = have + (tonumber(it.count) or tonumber(it.qty) or 1)
+				end
+			end
+		elseif type(inv) == "table" and type(inv[itemId]) == "number" then
+			have = inv[itemId]
 		end
-		if qId and LV.questBlacklist[qId] and now and now < LV.questBlacklist[qId] then
-			return false
+		return have
+	end
+
+	local function getObjectiveProgress(qState, def)
+		local obj, idx = getIncompleteObjective(qState, def)
+		if not obj then return nil, 0, 0, 1 end
+		local counts = (type(qState) == "table" and type(qState.counts) == "table") and qState.counts or {}
+		local cur = tonumber(counts[idx]) or 0
+		local need = math.max(1, tonumber(obj.count) or 1)
+		return obj, idx, cur, need
+	end
+
+	-- Pure deterministic quest selector (usable both in live AutoLeveler and isolated 20-case verification!)
+	local function selectLevelQuestDecision(ctx)
+		local qs = ctx.qs
+		local qd = ctx.qd
+		local md = ctx.md or {}
+		local curFloor = ctx.curFloor or 1
+		local myLevel = ctx.myLevel or 1
+		local now = ctx.now or os.clock()
+		local maxMobDelta = tonumber(ctx.maxMobDelta) or 1
+		local includeBosses = ctx.includeBosses == true
+		local maxLvl = myLevel + maxMobDelta
+		local blacklist = ctx.blacklist or {}
+		local minibossCheckAt = ctx.minibossCheckAt or {}
+		local myPos = ctx.myPos or Vector3.zero
+		local committedId = ctx.committedQuestId
+		local committedIsMain = ctx.committedIsMain == true
+
+		if not (type(qs) == "table" and type(qs.quests) == "table" and type(qd) == "table") then
+			return { action = "grind" }
 		end
-		local md = LS.shared("MobData") or {}
-		local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
-		for _, obj in ipairs(def.objectives) do
-			if type(obj) ~= "table" or not LEVEL_QUEST_KINDS[obj.kind] then
+
+		-- Single-pass per-call snapshots when live world resolvers are used (eliminates 50-100x redundant getAllMobs/SpawnZones/NPC scans!)
+		local livePosByMobId = nil
+		local zonePosByMobId = nil
+		local function ensureWorldMobSnapshot()
+			if livePosByMobId then return end
+			livePosByMobId = {}
+			zonePosByMobId = {}
+			local liveBestD = {}
+			local skipShell = S.farm and S.farm.skipShelled
+			for _, h in ipairs(getAllMobs(nil, true)) do
+				if not isMobBlacklisted(h, now) and not (skipShell and h:GetAttribute("Shelled") == true) then
+					local mId = getMobId(h)
+					if type(mId) == "string" and mId ~= "" then
+						local mcf = getMobCF(h)
+						if mcf then
+							local pos = mcf.Position
+							local d = (pos - myPos).Magnitude
+							local prevD = liveBestD[mId]
+							if (not prevD) or d < prevD then
+								liveBestD[mId] = d
+								livePosByMobId[mId] = pos
+							end
+						end
+					end
+				end
+			end
+			local sz = Workspace:FindFirstChild("SpawnZones")
+			if sz then
+				local zoneBestD = {}
+				for _, p in ipairs(sz:GetChildren()) do
+					if p:IsA("BasePart") then
+						local zMob = p:GetAttribute("Mob")
+						if type(zMob) == "string" and zMob ~= "" then
+							local pos = p.Position
+							local d = (pos - myPos).Magnitude
+							local prevD = zoneBestD[zMob]
+							if (not prevD) or d < prevD then
+								zoneBestD[zMob] = d
+								zonePosByMobId[zMob] = pos
+							end
+						end
+					end
+				end
+			end
+		end
+
+		local qFloorCache = {}
+		local rawGetQFloor = ctx.getQuestFloor or function(qId, def) return getQuestFloor(qs, qId, def) end
+		local function getQFloor(qId, def)
+			local cached = qFloorCache[qId]
+			if cached ~= nil then return cached end
+			local fl = rawGetQFloor(qId, def)
+			qFloorCache[qId] = fl
+			return fl
+		end
+
+		local npcCFCache = {}
+		local rawGetNpcCF = ctx.getNPCCFrame or getNPCCFrame
+		local function getNpcCF(npcId)
+			if type(npcId) ~= "string" then return nil end
+			local cached = npcCFCache[npcId]
+			if cached ~= nil then
+				return cached ~= false and cached or nil
+			end
+			local cf = rawGetNpcCF(npcId)
+			npcCFCache[npcId] = cf or false
+			return cf
+		end
+
+		local invCountCache = {}
+		local rawCountInvItem = ctx.countInvItem or function(itemId)
+			return countQuestItemInInv(itemId, ctx.inv)
+		end
+		local function countInvItemFn(itemId)
+			local cached = invCountCache[itemId]
+			if cached ~= nil then return cached end
+			local n = rawCountInvItem(itemId)
+			invCountCache[itemId] = n
+			return n
+		end
+
+		local isMobAliveHere
+		if ctx.isMobAliveHere then
+			local aliveCache = {}
+			isMobAliveHere = function(mobId)
+				local cached = aliveCache[mobId]
+				if cached ~= nil then return cached end
+				local ok = ctx.isMobAliveHere(mobId) == true
+				aliveCache[mobId] = ok
+				return ok
+			end
+		else
+			isMobAliveHere = function(mobId)
+				ensureWorldMobSnapshot()
+				return livePosByMobId[mobId] ~= nil
+			end
+		end
+
+		local getMobPosHint
+		if ctx.getMobPosHint then
+			local posCache = {}
+			getMobPosHint = function(mobId)
+				local cached = posCache[mobId]
+				if cached ~= nil then
+					return cached ~= false and cached or nil
+				end
+				local p = ctx.getMobPosHint(mobId)
+				posCache[mobId] = p or false
+				return p
+			end
+		else
+			getMobPosHint = function(mobId)
+				ensureWorldMobSnapshot()
+				return livePosByMobId[mobId] or zonePosByMobId[mobId] or LV.lastSeenMobPos[mobId]
+			end
+		end
+
+		local collectCache = {}
+		local function resolveCollect(itemId, allowMainSub, isActive)
+			local ck = tostring(itemId) .. (allowMainSub and ":1" or ":0") .. (isActive and ":1" or ":0")
+			local cached = collectCache[ck]
+			if cached ~= nil then
+				if cached == false then return nil, 0 end
+				return cached[1], cached[2]
+			end
+			local mId, chance
+			if ctx.resolveCollectQuestMob then
+				mId, chance = ctx.resolveCollectQuestMob(itemId, allowMainSub, isActive)
+			else
+				ensureWorldMobSnapshot()
+				local droppers = getItemDropMobs(itemId)
+				if type(droppers) == "table" and #droppers > 0 then
+					local bestMobId, bestChance, bestScore = nil, 0, -1
+					for _, dr in ipairs(droppers) do
+						local mInfo = md[dr.mobId]
+						local mLvl = (mInfo and tonumber(mInfo.level)) or 1
+						local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+						local skipNonMain = (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]
+						if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not skipNonMain) and mLvl <= maxLvl and ((not isBoss) or includeBosses) then
+							local hasHere = (zonePosByMobId[dr.mobId] ~= nil)
+								or (livePosByMobId[dr.mobId] ~= nil)
+								or (LV.lastSeenMobPos[dr.mobId] ~= nil)
+								or (isActive == true)
+							if hasHere then
+								local score = dr.chance * 100 + mLvl
+								if score > bestScore or (score == bestScore and (not bestMobId or dr.mobId < bestMobId)) then
+									bestScore = score
+									bestMobId = dr.mobId
+									bestChance = dr.chance
+								end
+							end
+						end
+					end
+					mId, chance = bestMobId, bestChance
+				else
+					mId, chance = nil, 0
+				end
+			end
+			if mId then
+				collectCache[ck] = { mId, chance or 0 }
+				return mId, chance or 0
+			else
+				collectCache[ck] = false
+				return nil, 0
+			end
+		end
+
+		local function distToPos(pos)
+			if typeof(pos) == "CFrame" then pos = pos.Position end
+			if typeof(pos) ~= "Vector3" then return 350 end
+			return (pos - myPos).Magnitude
+		end
+
+		local function distToNpc(npcId)
+			if type(npcId) ~= "string" then return 500 end
+			local cf = getNpcCF(npcId)
+			if not cf then return 500 end
+			return distToPos(cf)
+		end
+
+		local function isBlacklisted(qId)
+			return qId ~= nil and blacklist[qId] ~= nil and now < blacklist[qId]
+		end
+
+		-- Objective-aware quest safety check:
+		-- 1) For active quests, only validates INCOMPLETE objectives (completed deliver obj never breaks obj #2!)
+		-- 2) Rejects kill objectives without a concrete obj.mob / obj.mobs (e.g. Floor 3 faction-only kills)
+		-- 3) Enforces full item count for deliver quests without given=true in BOTH available and active states
+		-- 4) Propagates allowMainSub & isActive into resolveCollect
+		local function isQuestSafe(def, qId, allowMainSub, qEntryOpt)
+			if type(def) ~= "table" or type(def.objectives) ~= "table" or #def.objectives == 0 then
 				return false
 			end
-			if obj.kind == "kill" and type(obj.mob) == "string" then
-				if SKIP_DANGEROUS_LEVEL_MOBS[obj.mob] then return false end
-				if (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[obj.mob] then return false end
-				local mInfo = md[obj.mob]
-				if type(mInfo) == "table" then
-					local mLvl = tonumber(mInfo.level) or 1
-					local isFullBoss = mInfo.boss == true
-					local isMini = mInfo.miniboss == true
-					if isFullBoss then
-						-- Instanced Floor Bosses (e.g. Illfang behind BossDoor) cannot be farmed in overworld unless includeBosses is explicitly enabled
-						if not S.level.includeBosses then return false end
-					elseif isMini then
-						-- Allow Main Quest minibosses (e.g. RazorbackBoar Lv.7 for TheRazorback / BigGame) once player meets quest level!
-						if not S.level.includeBosses then
-							if not (allowMainSub and myLevel >= (tonumber(def.minLevel) or 1) and mLvl <= maxLvl) then
-								return false
-							end
-						end
-					end
-					if mLvl > maxLvl then return false end
+			if isBlacklisted(qId) then return false end
+			local qEntry = qEntryOpt or (qId and qs.quests[qId])
+			local isActive = type(qEntry) == "table" and qEntry.state == "active"
+			local counts = (isActive and type(qEntry.counts) == "table") and qEntry.counts or nil
+
+			for idx, obj in ipairs(def.objectives) do
+				if type(obj) ~= "table" then return false end
+				local need = math.max(1, tonumber(obj.count) or 1)
+				local cur = (counts and tonumber(counts[idx])) or 0
+				if isActive and cur >= need then
+					-- Already completed objective: never re-validate consumed items or done steps
+					continue
 				end
-			elseif obj.kind == "collect" then
-				-- Only accept collect quests whose item drops from a safe mob on the current floor
-				if not resolveCollectQuestMob(obj.item, myLevel) then
+				if not LEVEL_QUEST_KINDS[obj.kind] then
 					return false
 				end
-			elseif obj.kind == "deliver" and type(obj.item) == "string" then
-				-- Skip active deliver quests if the required delivery item (e.g. HuntersStew) is not in inventory
-				local qsNow = LS.ps("QuestState")
-				local qEntry = qsNow and type(qsNow.quests) == "table" and qId and qsNow.quests[qId]
-				if type(qEntry) == "table" and qEntry.state == "active" then
-					local inv = LS.ps("InventoryState")
-					local have = 0
-					if inv and type(inv.items) == "table" then
-						for _, it in ipairs(inv.items) do
-							if type(it) == "table" and (it.id == obj.item or it.item == obj.item) then
-								have = have + (tonumber(it.count) or tonumber(it.qty) or 1)
+				if obj.kind == "kill" then
+					local mobId = (type(obj.mob) == "string" and obj.mob ~= "" and obj.mob)
+						or (type(obj.mobs) == "table" and type(obj.mobs[1]) == "string" and obj.mobs[1])
+						or nil
+					if not mobId then
+						-- Unresolvable faction-only kill (e.g. LyusulasTen with mob=nil)
+						return false
+					end
+					if SKIP_DANGEROUS_LEVEL_MOBS[mobId] then return false end
+					if (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[mobId] then return false end
+					-- Rare variant mobs without any SpawnZone (e.g. BloatedToad) must only be selected when actually alive or location known!
+					if (not allowMainSub) and (not isMobAliveHere(mobId)) and (getMobPosHint(mobId) == nil) then
+						return false
+					end
+					local mInfo = md[mobId]
+					if type(mInfo) == "table" then
+						local mLvl = tonumber(mInfo.level) or 1
+						local isFullBoss = mInfo.boss == true
+						local isMini = mInfo.miniboss == true
+						if isFullBoss then
+							if not includeBosses then return false end
+						elseif isMini then
+							if not includeBosses then
+								if not (allowMainSub and myLevel >= (tonumber(def.minLevel) or 1) and mLvl <= maxLvl) then
+									return false
+								end
 							end
 						end
+						if mLvl > maxLvl then return false end
 					end
-					if have <= 0 then
+				elseif obj.kind == "collect" then
+					if type(obj.item) ~= "string" then
+						return false
+					end
+					-- Instant Collect Turn-In: if player ALREADY owns enough items in bag, safe immediately even without mob dropper!
+					local remNeed = math.max(1, need - (isActive and cur or 0))
+					if countInvItemFn(obj.item) < remNeed then
+						if not resolveCollect(obj.item, allowMainSub, isActive) then
+							return false
+						end
+					end
+				elseif obj.kind == "deliver" and type(obj.item) == "string" then
+					local remNeed = math.max(1, need - (isActive and cur or 0))
+					local have = countInvItemFn(obj.item)
+					if obj.given == true then
+						-- NPC hands item on accept; only verify inventory once active
+						if isActive and have <= 0 then
+							return false
+						end
+					else
+						-- Player must already own enough items (e.g. SomethingForTheFever needs 2 HerbalTonic)
+						if have < remNeed then
+							return false
+						end
+					end
+				elseif obj.kind == "gather" or obj.kind == "craft" or obj.kind == "carry" then
+					if not allowMainSub then
 						return false
 					end
 				end
-			elseif obj.kind == "gather" or obj.kind == "craft" or obj.kind == "carry" then
-				-- Only auto-run gather/craft/carry when driven by Main Quest chain (prevents detouring into random side crafts)
-				if not allowMainSub then
-					return false
+			end
+			return true
+		end
+
+		local function getPrimaryMobForQuest(def, qState, allowMainSub)
+			local isActive = type(qState) == "table" and qState.state == "active"
+			local obj = isActive and getIncompleteObjective(qState, def) or (def.objectives and def.objectives[1])
+			if type(obj) ~= "table" then return nil, 1.0, nil end
+			if obj.kind == "kill" then
+				local mobId = (type(obj.mob) == "string" and obj.mob ~= "" and obj.mob)
+					or (type(obj.mobs) == "table" and obj.mobs[1])
+					or nil
+				return mobId, 1.0, obj
+			elseif obj.kind == "collect" and type(obj.item) == "string" then
+				local mId, chance = resolveCollect(obj.item, allowMainSub, isActive)
+				return mId, math.clamp(tonumber(chance) or 0.25, 0.15, 1.0), obj
+			end
+			return nil, 1.0, obj
+		end
+
+		-- Step A: Deterministic closest-first READY quest turn-in (Main quests first, then nearest NPC, then lexical qId)
+		local readyList = {}
+		for qId, q in pairs(qs.quests) do
+			local def = qd[qId]
+			if type(q) == "table" and q.state == "ready" and type(def) == "table"
+				and getQFloor(qId, def) == curFloor and not isBlacklisted(qId) then
+				local npcId = def.turnIn or def.giver
+				if type(npcId) == "string" and getNpcCF(npcId) then
+					local isMain = isQuestMain(qs, qId, def)
+					readyList[#readyList + 1] = {
+						action = "turnin",
+						qId = qId,
+						def = def,
+						npcId = npcId,
+						isMain = isMain,
+						dist = distToNpc(npcId),
+					}
 				end
 			end
 		end
-		return true
-	end
+		if #readyList > 0 then
+			table.sort(readyList, function(a, b)
+				if a.isMain ~= b.isMain then return a.isMain end
+				if math.abs(a.dist - b.dist) > 1.0 then return a.dist < b.dist end
+				return a.qId < b.qId
+			end)
+			return readyList[1]
+		end
 
-	-- Resolve the highest-priority actionable Main Quest (or its required prerequisite sub-quest) on the current floor.
-	-- Ensures Auto Leveling clears all doable Main Quests first before falling back to one-time/repeatable quests!
-	local function resolveMainQuestStep(qs, qd, curFloor, myLevel, now)
-		if not (qs and type(qs.quests) == "table" and type(qd) == "table") then return nil end
-
+		-- Step B: Deterministic Main Quest chain resolver with orQuest / orQuests branching + miniboss awareness
 		local function resolveSubQuest(subId, mainName, depth)
 			if depth > 4 or type(subId) ~= "string" then return nil end
 			local subQ = qs.quests[subId]
 			local subDef = qd[subId]
 			if type(subQ) ~= "table" or type(subDef) ~= "table" then return nil end
-			if subQ.state == "done" then return nil end
-			if LV.questBlacklist[subId] and now < LV.questBlacklist[subId] then return nil end
+			if subQ.state == "done" or isBlacklisted(subId) then return nil end
 
 			if subQ.state == "ready" then
 				local npcId = subDef.turnIn or subDef.giver
-				if type(npcId) == "string" and getNPCCFrame(npcId) then
-					return { action = "turnin", qId = subId, def = subDef, npcId = npcId, mainName = mainName }
+				if type(npcId) == "string" and getNpcCF(npcId) then
+					return { action = "turnin", qId = subId, def = subDef, npcId = npcId, mainName = mainName, isMain = true, prio = 3 }
 				end
 				return nil
 			elseif subQ.state == "active" then
-				if isLevelQuestSafe(subDef, myLevel, subId, now, true) then
+				if isQuestSafe(subDef, subId, true, subQ) then
 					local subObj = getIncompleteObjective(subQ, subDef)
 					if subObj and LEVEL_QUEST_KINDS[subObj.kind] then
-						return { action = "do", qId = subId, def = subDef, qState = subQ, mainName = mainName }
+						local mId = getPrimaryMobForQuest(subDef, subQ, true)
+						local isMini = mId ~= nil and type(md[mId]) == "table" and md[mId].miniboss == true
+						return { action = "do", qId = subId, def = subDef, qState = subQ, mainName = mainName, isMain = true, prio = 2, isMiniboss = isMini, huntMobId = mId }
 					end
 				end
 				return nil
 			elseif subQ.state == "available" then
 				if (tonumber(subDef.minLevel) or 1) <= myLevel
-					and isLevelQuestSafe(subDef, myLevel, subId, now, true)
-					and type(subDef.giver) == "string" and getNPCCFrame(subDef.giver) then
-					return { action = "accept", qId = subId, def = subDef, npcId = subDef.giver, mainName = mainName }
+					and isQuestSafe(subDef, subId, true, subQ)
+					and type(subDef.giver) == "string" and getNpcCF(subDef.giver) then
+					local mId = getPrimaryMobForQuest(subDef, subQ, true)
+					local isMini = mId ~= nil and type(md[mId]) == "table" and md[mId].miniboss == true
+					return { action = "accept", qId = subId, def = subDef, npcId = subDef.giver, mainName = mainName, isMain = true, prio = 1, isMiniboss = isMini, huntMobId = mId }
 				end
 				return nil
 			elseif subQ.state == "hidden" and type(subDef.after) == "string" then
@@ -2429,44 +2901,274 @@ do (function()
 			return nil
 		end
 
+		local mainQuests = {}
 		for qId, q in pairs(qs.quests) do
-			local def = qd[qId]
-			if type(q) == "table" and type(def) == "table" then
-				local isMain = (type(qs.isMain) == "function" and qs.isMain(qId)) or def.main == true
-				if isMain and getQuestFloor(qs, qId, def) == curFloor then
-					if q.state == "ready" then
-						local npcId = def.turnIn or def.giver
-						if type(npcId) == "string" and getNPCCFrame(npcId) then
-							return { action = "turnin", qId = qId, def = def, npcId = npcId, mainName = def.name or qId }
-						end
-					elseif q.state == "active" then
-						local counts = (type(q.counts) == "table") and q.counts or {}
-						for idx, obj in ipairs(def.objectives or {}) do
-							if type(obj) == "table" then
-								local need = tonumber(obj.count) or 1
-								local cur = tonumber(counts[idx]) or 0
-								if cur < need then
-									if obj.kind == "quest" and type(obj.quest) == "string" then
-										local step = resolveSubQuest(obj.quest, def.name or qId, 0)
-										if step then return step end
-									elseif obj.kind == "level" then
-										-- Level gate not yet reached: stop walking if inOrder, fall back to XP quests/mobs!
-										if def.inOrder then break end
-									elseif LEVEL_QUEST_KINDS[obj.kind] then
-										if isLevelQuestSafe(def, myLevel, qId, now, true) then
-											return { action = "do", qId = qId, def = def, qState = q, mainName = def.name or qId }
-										end
-									end
-									if def.inOrder then break end
+			if type(q) == "table" and q.state == "active" then
+				local def = qd[qId]
+				if type(def) == "table" and isQuestMain(qs, qId, def) and getQFloor(qId, def) == curFloor then
+					mainQuests[#mainQuests + 1] = { qId = qId, q = q, def = def, minLevel = tonumber(def.minLevel) or 1 }
+				end
+			end
+		end
+		table.sort(mainQuests, function(a, b)
+			if a.minLevel ~= b.minLevel then return a.minLevel < b.minLevel end
+			return a.qId < b.qId
+		end)
+
+		local mainStep = nil
+		for _, mq in ipairs(mainQuests) do
+			local qId, q, def = mq.qId, mq.q, mq.def
+			local counts = (type(q.counts) == "table") and q.counts or {}
+			for idx, obj in ipairs(def.objectives or {}) do
+				if type(obj) == "table" then
+					local need = tonumber(obj.count) or 1
+					local cur = tonumber(counts[idx]) or 0
+					if cur < need then
+						if obj.kind == "quest" then
+							-- Collect all branch options (quest, orQuest, orQuests) for faction branching (e.g. Kales'Oh vs Lyusula)
+							local branchIds = {}
+							if type(obj.quest) == "string" then branchIds[#branchIds + 1] = obj.quest end
+							if type(obj.orQuest) == "string" then branchIds[#branchIds + 1] = obj.orQuest end
+							if type(obj.orQuests) == "table" then
+								for _, altQ in ipairs(obj.orQuests) do
+									if type(altQ) == "string" then branchIds[#branchIds + 1] = altQ end
 								end
 							end
+							local bestBranch = nil
+							for _, bId in ipairs(branchIds) do
+								local step = resolveSubQuest(bId, def.name or qId, 0)
+								if step then
+									if not bestBranch or step.prio > bestBranch.prio or (step.prio == bestBranch.prio and step.qId < bestBranch.qId) then
+										bestBranch = step
+									end
+								end
+							end
+							if bestBranch then
+								mainStep = bestBranch
+								break
+							end
+						elseif obj.kind == "level" then
+							if def.inOrder then break end
+						elseif LEVEL_QUEST_KINDS[obj.kind] then
+							if isQuestSafe(def, qId, true, q) then
+								local mId = getPrimaryMobForQuest(def, q, true)
+								local isMini = mId ~= nil and type(md[mId]) == "table" and md[mId].miniboss == true
+								mainStep = { action = "do", qId = qId, def = def, qState = q, mainName = def.name or qId, isMain = true, isMiniboss = isMini, huntMobId = mId }
+								break
+							end
 						end
+						if def.inOrder then break end
+					end
+				end
+			end
+			if mainStep then break end
+		end
+
+		-- Step C: Build stacked same-mob synergy counts across all active safe quests & active daily contracts
+		local mobSynergy = {}
+		for qId, q in pairs(qs.quests) do
+			local def = qd[qId]
+			if type(q) == "table" and q.state == "active" and type(def) == "table"
+				and getQFloor(qId, def) == curFloor and not isBlacklisted(qId) then
+				local allowM = (qId == committedId and committedIsMain)
+				local mId = getPrimaryMobForQuest(def, q, allowM)
+				if mId then
+					mobSynergy[mId] = (mobSynergy[mId] or 0) + 1
+				end
+			end
+		end
+		if type(ctx.dailyOffers) == "table" then
+			for _, offer in ipairs(ctx.dailyOffers) do
+				if type(offer) == "table" and offer.taken and not offer.claimed and type(offer.mob) == "string"
+					and (tonumber(offer.have) or 0) < (tonumber(offer.count) or 1) then
+					mobSynergy[offer.mob] = (mobSynergy[offer.mob] or 0) + 1
+				end
+			end
+		end
+
+		-- Unified deterministic scoring function for BOTH active and available quests
+		local function scoreQuest(qId, def, qState, isActive, allowMainSub)
+			local xp = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 50
+			local mobId, dropChance, obj = getPrimaryMobForQuest(def, qState, allowMainSub)
+			local cur, need = 0, 1
+			if isActive then
+				local _, _, c, n = getObjectiveProgress(qState, def)
+				cur, need = c, n
+			elseif type(obj) == "table" then
+				need = math.max(1, tonumber(obj.count) or 1)
+			end
+			local remaining = math.max(1, need - cur)
+			local remEffort = remaining
+			local instantCollect = false
+			if type(obj) == "table" and obj.kind == "collect" then
+				if type(obj.item) == "string" and countInvItemFn(obj.item) >= remaining then
+					remEffort = 1
+					instantCollect = true
+				else
+					remEffort = remaining / math.clamp(dropChance or 0.25, 0.15, 1.0)
+				end
+			elseif type(obj) == "table" and (obj.kind == "talk" or obj.kind == "deliver" or obj.kind == "reach") then
+				remEffort = 1
+			end
+
+			local xpPerAction = xp / math.max(1, remEffort)
+			local score = xp * 0.65 + xpPerAction * 3.5
+
+			if instantCollect then
+				score = score + 1500
+			end
+
+			if not def.repeatable then
+				score = score + 5000
+			end
+			if qId == "TheWitheredGrove" then
+				score = score + 1500
+			end
+			if mobId and (mobSynergy[mobId] or 0) > 1 then
+				-- Stacked same-mob synergy (e.g. NightPatrol + WolfPlains or Daily + Quest on same mob)
+				score = score + 350 * (mobSynergy[mobId] - 1)
+			end
+
+			local dist = 250
+			if isActive then
+				if mobId then
+					local pos = getMobPosHint(mobId)
+					if pos then dist = distToPos(pos) end
+				elseif type(obj) == "table" and type(obj.who) == "string" then
+					dist = distToNpc(obj.who)
+				end
+				local progressRatio = math.clamp(cur / math.max(1, need), 0, 1)
+				score = score + 400 + progressRatio * 1200
+				if qId == committedId then
+					score = score + 300
+				end
+			else
+				dist = distToNpc(def.giver)
+			end
+			score = score - math.min(dist * 0.15, 180)
+			return score, dist, cur, need, remaining
+		end
+
+		local function isBetterCand(a, b)
+			if not b then return true end
+			if math.abs(a.score - b.score) > 0.01 then return a.score > b.score end
+			if math.abs(a.dist - b.dist) > 1.0 then return a.dist < b.dist end
+			return a.qId < b.qId
+		end
+
+		-- Step D: Evaluate currently committed quest + all active & available side quests
+		local committedCand = nil
+		if type(committedId) == "string" then
+			local cq = qs.quests[committedId]
+			local cdef = qd[committedId]
+			if type(cq) == "table" and cq.state == "active" and type(cdef) == "table"
+				and getQFloor(committedId, cdef) == curFloor and isQuestSafe(cdef, committedId, committedIsMain, cq) then
+				local cObj = getIncompleteObjective(cq, cdef)
+				if cObj and LEVEL_QUEST_KINDS[cObj.kind] then
+					local sc, dist, cur, need, rem = scoreQuest(committedId, cdef, cq, true, committedIsMain)
+					committedCand = {
+						action = "do",
+						qId = committedId,
+						def = cdef,
+						qState = cq,
+						score = sc,
+						dist = dist,
+						cur = cur,
+						need = need,
+						remaining = rem,
+						progressRatio = cur / math.max(1, need),
+						isMain = committedIsMain,
+					}
+				end
+			end
+		end
+
+		local bestAct, bestAvail = nil, nil
+		for qId, q in pairs(qs.quests) do
+			local def = qd[qId]
+			if type(q) == "table" and type(def) == "table" and getQFloor(qId, def) == curFloor then
+				if q.state == "active" then
+					local allowM = (qId == committedId and committedIsMain)
+					if isQuestSafe(def, qId, allowM, q) then
+						local obj = getIncompleteObjective(q, def)
+						if obj and LEVEL_QUEST_KINDS[obj.kind] then
+							local sc, dist, cur, need, rem = scoreQuest(qId, def, q, true, allowM)
+							local cand = { action = "do", qId = qId, def = def, qState = q, score = sc, dist = dist, cur = cur, need = need, remaining = rem, progressRatio = cur / math.max(1, need), isMain = allowM }
+							if isBetterCand(cand, bestAct) then bestAct = cand end
+						end
+					end
+				elseif q.state == "available" and (tonumber(def.minLevel) or 1) <= myLevel then
+					if type(def.giver) == "string" and isQuestSafe(def, qId, false, q) and getNpcCF(def.giver) then
+						local sc, dist, cur, need, rem = scoreQuest(qId, def, q, false, false)
+						local cand = { action = "accept", qId = qId, def = def, npcId = def.giver, score = sc, dist = dist, cur = cur, need = need, remaining = rem }
+						if isBetterCand(cand, bestAvail) then bestAvail = cand end
 					end
 				end
 			end
 		end
-		return nil
+
+		-- Step E: Main Quest arbitration with Anti-Ping-Pong Miniboss Guard & Finish-Almost-Done Guard
+		if mainStep then
+			if mainStep.action == "turnin" then
+				return mainStep
+			end
+			local deferMain = false
+			if mainStep.isMiniboss and type(mainStep.huntMobId) == "string" then
+				local liveMini = isMobAliveHere(mainStep.huntMobId)
+				if not liveMini then
+					-- Miniboss is NOT currently spawned! Never abandon a committed/active quest just to stare at an empty field.
+					if committedCand and committedCand.qId ~= mainStep.qId then
+						deferMain = true
+					elseif (bestAct or bestAvail) and (now - (minibossCheckAt[mainStep.huntMobId] or -999)) < 180 then
+						deferMain = true
+					end
+				end
+			end
+			-- If we're already almost done with a committed quest (e.g. 3/5 or 4/5), finish it before detouring!
+			if (not deferMain) and committedCand and committedCand.qId ~= mainStep.qId and committedCand.cur > 0 then
+				local almostDone = (committedCand.remaining <= 2) or (committedCand.progressRatio >= 0.5)
+				if almostDone and not (mainStep.isMiniboss and mainStep.huntMobId and isMobAliveHere(mainStep.huntMobId) and committedCand.remaining > 1) then
+					deferMain = true
+				end
+			end
+			if not deferMain then
+				return mainStep
+			end
+		end
+
+		-- Step F: Sticky commitment & hysteresis preemption rules
+		if committedCand then
+			if committedCand.cur > 0 then
+				-- Never abandon an in-progress quest for an unaccepted side quest; only switch active quest if massive margin
+				if bestAct and bestAct.qId ~= committedCand.qId and bestAct.score > (committedCand.score + 450) then
+					return bestAct
+				end
+				return committedCand
+			end
+			-- Committed quest has 0 progress: allow preemption only by a decisively stronger available quest
+			if bestAvail and bestAvail.score >= math.max(committedCand.score * 1.65, committedCand.score + 350) then
+				return bestAvail
+			end
+			if bestAct and bestAct.qId ~= committedCand.qId and bestAct.score > (committedCand.score + 350) then
+				return bestAct
+			end
+			return committedCand
+		end
+
+		if bestAct then
+			if bestAct.cur == 0 and bestAvail and bestAvail.score >= math.max(bestAct.score * 1.65, bestAct.score + 350) then
+				return bestAvail
+			end
+			return bestAct
+		end
+
+		if bestAvail then
+			return bestAvail
+		end
+
+		return { action = "grind" }
 	end
+	ClientCtx.selectLevelQuestDecision = selectLevelQuestDecision
 
 	-- Shared helper to mine/gather an item node (e.g. Coal / IronOre) with StreamingEnabled fallback to giverNpc
 	local function doGatherItemStep(itemId, giverNpc, abortFn)
@@ -2520,18 +3222,51 @@ do (function()
 		return false
 	end
 
+	local function getQuestProgressSig(qId)
+		local qs = LS.ps("QuestState")
+		local q = qs and type(qs.quests) == "table" and qs.quests[qId]
+		if type(q) ~= "table" then return "", 0 end
+		local sum = 0
+		if type(q.counts) == "table" then
+			for _, v in ipairs(q.counts) do
+				sum = sum + (tonumber(v) or 0)
+			end
+		end
+		return tostring(q.state or ""), sum
+	end
+
+	-- Verifies actual quest state/count transition after talking to NPC so silent dialogue refusals never cause infinite loops
 	local function talkWithFailGuard(qId, npcId, now)
+		local prevState, prevSum = getQuestProgressSig(qId)
 		local ok = ClientCtx.talkToNPC(npcId, function() return not S.level.enabled end)
-		if not ok then
+		local progressed = false
+		if ok then
+			-- Dynamic ping-aware wait (exits immediately on first state/count change; tolerates 3-hop NPC dialogues at 250-350ms ping)
+			local pingPad = (type(ClientCtx.getPingSec) == "function") and math.clamp(ClientCtx.getPingSec() * 3.0, 0, 1.5) or 0.4
+			local deadline = os.clock() + 1.8 + pingPad
+			while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
+				local curState, curSum = getQuestProgressSig(qId)
+				if curState ~= prevState or curSum ~= prevSum then
+					progressed = true
+					break
+				end
+				task.wait(0.12)
+			end
+		end
+		if not progressed then
 			LV.questFailCount[qId] = (LV.questFailCount[qId] or 0) + 1
 			if LV.questFailCount[qId] >= 3 then
-				LV.questBlacklist[qId] = now + 90
+				LV.questBlacklist[qId] = os.clock() + 120
 				LV.questFailCount[qId] = 0
+				if LV.committedQuestId == qId then
+					LV.committedQuestId = nil
+					LV.committedIsMain = false
+				end
 			end
 		else
 			LV.questFailCount[qId] = 0
 		end
-		return ok
+		return progressed
 	end
 
 	-- Dynamically pick the highest-XP safe mob on the current floor using Workspace.SpawnZones + MobData
@@ -2814,139 +3549,113 @@ do (function()
 			return
 		end
 
-		-- Phase 1 (Smart Mode): Turn-in READY quests, finish ACTIVE safe quests, or accept highest-XP AVAILABLE safe quest
+		-- Phase 1 (Smart Mode): Deterministic Quest Decision Engine (Turn-In -> Main Chain w/ Miniboss Guard -> Committed Sticky Quest -> Best Efficiency Quest)
 		if S.level.mode ~= "Mobs Only" then
 			local qs = LS.ps("QuestState")
 			local qd = LS.shared("QuestData")
 			if qs and type(qs.quests) == "table" and type(qd) == "table" then
 				local curFloor = getCurrentFloor()
-
-				-- 1A) Turn in READY quests immediately
-				for qId, q in pairs(qs.quests) do
-					local def = qd[qId]
-					if type(q) == "table" and q.state == "ready" and type(def) == "table" and getQuestFloor(qs, qId, def) == curFloor then
-						if not (LV.questBlacklist[qId] and now < LV.questBlacklist[qId]) then
-							local npcId = def.turnIn or def.giver
-							if type(npcId) == "string" and getNPCCFrame(npcId) then
-								QR.desiredQuestId = qId
-								LV.status = "Quest Turn-In"
-								LV.targetText = tostring(def.name or qId)
-								if (now - QR.lastTalkAt) >= 1.2 then
-									talkWithFailGuard(qId, npcId, now)
-								end
-								task.wait(0.45)
-								return
+				-- Fast combat-frame cache (0.5s TTL) while actively fighting a live quest target whose quest state/counts haven't changed
+				local decision = nil
+				local dc = LV._decCache
+				if dc and dc.decision and dc.decision.action == "do" and (now - dc.at) < 0.50
+					and dc.floor == curFloor and dc.level == myLevel
+					and dc.committedId == LV.committedQuestId and dc.mode == S.level.mode
+					and dc.maxMobDelta == S.level.maxMobDelta and dc.includeBosses == S.level.includeBosses
+					and LV.stuckMob and isMobAlive(LV.stuckMob, true) then
+					local qId = dc.decision.qId
+					local blExp = qId and LV.questBlacklist[qId]
+					if qId and not (blExp and now < blExp) then
+						local qSt = qs.quests[qId]
+						if type(qSt) == "table" and qSt.state == "active" then
+							local cSum = 0
+							if type(qSt.counts) == "table" then
+								for _, cv in ipairs(qSt.counts) do cSum = cSum + (tonumber(cv) or 0) end
+							end
+							if cSum == dc.countSum then
+								decision = dc.decision
 							end
 						end
 					end
 				end
-
-				-- 1A.5) PRIORITY #1: Active Main Quest chain on current floor!
-				-- Always progress/complete Main Quest prerequisites first (unlocking huge Main Quest XP chains),
-				-- then smoothly fall back to one-time & repeatable quests once all doable Main Quest steps are depleted.
-				local mainStep = resolveMainQuestStep(qs, qd, curFloor, myLevel, now)
-				if mainStep then
-					if mainStep.action == "turnin" then
-						QR.desiredQuestId = mainStep.qId
-						LV.status = "Main Turn-In"
-						LV.targetText = tostring(mainStep.def.name or mainStep.qId)
-						if (now - QR.lastTalkAt) >= 1.2 then
-							talkWithFailGuard(mainStep.qId, mainStep.npcId, now)
+				if not decision then
+					decision = selectLevelQuestDecision({
+						qs               = qs,
+						qd               = qd,
+						md               = LS.shared("MobData") or {},
+						curFloor         = curFloor,
+						myLevel          = myLevel,
+						now              = now,
+						maxMobDelta      = S.level.maxMobDelta,
+						includeBosses    = S.level.includeBosses,
+						blacklist        = LV.questBlacklist,
+						minibossCheckAt  = LV.minibossCheckAt,
+						myPos            = hrp and hrp.Position or Vector3.zero,
+						committedQuestId = LV.committedQuestId,
+						committedIsMain  = LV.committedIsMain,
+						dailyOffers      = LV.dailyState and LV.dailyState.offers or nil,
+					})
+					if decision and decision.action == "do" and decision.qId then
+						local qSt = decision.qState or qs.quests[decision.qId]
+						local cSum = 0
+						if type(qSt) == "table" and type(qSt.counts) == "table" then
+							for _, cv in ipairs(qSt.counts) do cSum = cSum + (tonumber(cv) or 0) end
 						end
-						task.wait(0.45)
-						return
-					elseif mainStep.action == "accept" then
-						QR.desiredQuestId = mainStep.qId
-						LV.status = "Main Accept"
-						LV.targetText = tostring(mainStep.def.name or mainStep.qId) .. " (" .. tostring(mainStep.mainName) .. ")"
-						if (now - QR.lastTalkAt) >= 1.2 then
-							talkWithFailGuard(mainStep.qId, mainStep.npcId, now)
-						end
-						task.wait(0.5)
-						return
+						LV._decCache = {
+							at            = now,
+							decision      = decision,
+							floor         = curFloor,
+							level         = myLevel,
+							committedId   = LV.committedQuestId,
+							mode          = S.level.mode,
+							maxMobDelta   = S.level.maxMobDelta,
+							includeBosses = S.level.includeBosses,
+							countSum      = cSum,
+						}
+					else
+						LV._decCache = nil
 					end
 				end
 
-				-- Pre-scan best AVAILABLE safe leveling quest (prefer one-time quests & guaranteed kill quests over RNG repeatable collect quests)
-				local bestQId, bestQDef, bestQScore = nil, nil, -1
-				if not mainStep then
-					for qId, q in pairs(qs.quests) do
-						local def = qd[qId]
-						if type(q) == "table" and q.state == "available" and type(def) == "table" then
-							if getQuestFloor(qs, qId, def) == curFloor and (tonumber(def.minLevel) or 1) <= myLevel then
-								if type(def.giver) == "string" and isLevelQuestSafe(def, myLevel, qId, now, false) and getNPCCFrame(def.giver) then
-									local qScore = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 50
-									local firstKind = def.objectives and def.objectives[1] and def.objectives[1].kind
-									if def.repeatable and firstKind == "collect" then
-										-- RNG drop repeatables (e.g. WoolForTheWinter 20% drop) are much slower XP/hr than guaranteed kill repeatables
-										qScore = qScore * 0.40
-									elseif firstKind == "kill" then
-										qScore = qScore + 200
-									end
-									if qId == "TheWitheredGrove" then
-										-- CragLizard repeatable (3000 XP / 400 Col, very clean parries & flat ground): prioritize once unlocked!
-										qScore = qScore + 1500
-									end
-									if not def.repeatable then
-										qScore = qScore + 5000
-									end
-									if qScore > bestQScore then
-										bestQScore = qScore
-										bestQId = qId
-										bestQDef = def
-									end
-								end
-							end
-						end
-					end
-				end
-
-				-- 1B) Pick Main Quest active sub-quest FIRST; otherwise pick highest-priority ACTIVE safe quest
-				local actId, actDef, actState, actScore, actPrefix = nil, nil, nil, -1, "Quest: "
-				if mainStep and mainStep.action == "do" then
-					actId, actDef, actState, actScore = mainStep.qId, mainStep.def, mainStep.qState, 1000000
-					actPrefix = "Main: "
-				else
-					for qId, q in pairs(qs.quests) do
-						local def = qd[qId]
-						if type(q) == "table" and q.state == "active" and type(def) == "table" and getQuestFloor(qs, qId, def) == curFloor then
-							if isLevelQuestSafe(def, myLevel, qId, now, false) then
-								local obj = getIncompleteObjective(q, def)
-								if obj and LEVEL_QUEST_KINDS[obj.kind] then
-									local qScore = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 50
-									if def.repeatable and obj.kind == "collect" then
-										qScore = qScore * 0.40
-									elseif obj.kind == "kill" then
-										qScore = qScore + 200
-									end
-									if qId == "TheWitheredGrove" then
-										qScore = qScore + 1500
-									end
-									if not def.repeatable then
-										qScore = qScore + 5000
-									end
-									if qScore > actScore then
-										actId, actDef, actState, actScore = qId, def, q, qScore
-									end
-								end
-							end
-						end
-					end
-				end
-
-				-- If no Main Quest step is active and an available quest outranks our active repeatable/low-XP quest, grab it first
-				if (not mainStep) and bestQId and bestQDef and (not actId or bestQScore >= math.max(actScore * 1.5, actScore + 150)) then
-					QR.desiredQuestId = bestQId
-					LV.status = "Accept Quest"
-					LV.targetText = tostring(bestQDef.name or bestQId)
+				if decision.action == "turnin" and decision.qId and decision.def and decision.npcId then
+					LV._decCache = nil
+					QR.desiredQuestId = decision.qId
+					LV.status = decision.isMain and "Main Turn-In" or "Quest Turn-In"
+					LV.targetText = tostring(decision.def.name or decision.qId)
 					if (now - QR.lastTalkAt) >= 1.2 then
-						talkWithFailGuard(bestQId, bestQDef.giver, now)
+						if talkWithFailGuard(decision.qId, decision.npcId, now) and LV.committedQuestId == decision.qId then
+							LV.committedQuestId = nil
+							LV.committedIsMain = false
+						end
 					end
-					task.wait(0.5)
+					task.wait(0.35)
 					return
-				end
+				elseif decision.action == "accept" and decision.qId and decision.def and decision.npcId then
+					QR.desiredQuestId = decision.qId
+					LV.status = decision.isMain and "Main Accept" or "Accept Quest"
+					LV.targetText = decision.mainName
+						and (tostring(decision.def.name or decision.qId) .. " (" .. tostring(decision.mainName) .. ")")
+						or tostring(decision.def.name or decision.qId)
+					if (now - QR.lastTalkAt) >= 1.2 then
+						if talkWithFailGuard(decision.qId, decision.npcId, now) then
+							LV.committedQuestId = decision.qId
+							LV.committedIsMain = decision.isMain == true
+							LV.committedSince = os.clock()
+						end
+					end
+					task.wait(0.35)
+					return
+				elseif decision.action == "do" and decision.qId and decision.def then
+					local actId = decision.qId
+					local actDef = decision.def
+					local actState = decision.qState or qs.quests[actId]
+					local actPrefix = decision.isMain and "Main: " or "Quest: "
+					if LV.committedQuestId ~= actId then
+						LV.committedQuestId = actId
+						LV.committedIsMain = decision.isMain == true
+						LV.committedSince = now
+					end
 
-				if actId and actDef then
 					local obj = getIncompleteObjective(actState, actDef)
 					if obj then
 						QR.desiredQuestId = actId
@@ -2956,8 +3665,10 @@ do (function()
 						local huntMobId = nil
 						if obj.kind == "kill" and type(obj.mob) == "string" then
 							huntMobId = obj.mob
+						elseif obj.kind == "kill" and type(obj.mobs) == "table" and type(obj.mobs[1]) == "string" then
+							huntMobId = obj.mobs[1]
 						elseif obj.kind == "collect" and type(obj.item) == "string" then
-							huntMobId = resolveCollectQuestMob(obj.item, myLevel)
+							huntMobId = resolveCollectQuestMob(obj.item, myLevel, decision.isMain == true, true)
 						end
 
 						if huntMobId then
@@ -2996,16 +3707,23 @@ do (function()
 									return
 								end
 								-- Anti-stall: if no live target exists (and we're already at zone or zone is unknown), rotate to other quests/mobs!
-								-- Minibosses (e.g. RazorbackBoar) have multi-minute respawns: wait only 6s and rotate for 120s instead of ping-ponging every 45s.
+								-- Minibosses (e.g. RazorbackBoar) have multi-minute respawns: wait only 6s and mark minibossCheckAt so we never ping-pong!
 								local mdNow = LS.shared("MobData") or {}
 								local isMiniHunt = type(mdNow[huntMobId]) == "table" and (mdNow[huntMobId].miniboss == true or mdNow[huntMobId].boss == true)
-								local stallLimit = isMiniHunt and 6 or 12
-								local blDur = isMiniHunt and 120 or 45
+								local stallLimit = (not zcf) and 2.0 or (isMiniHunt and 6 or 12)
+								local blDur = (isMiniHunt or not zcf) and 180 or 45
 								if not LV.questNoMobSince[actId] then
 									LV.questNoMobSince[actId] = now
 								elseif (now - LV.questNoMobSince[actId]) >= stallLimit then
 									LV.questBlacklist[actId] = now + blDur
 									LV.questNoMobSince[actId] = nil
+									if isMiniHunt then
+										LV.minibossCheckAt[huntMobId] = now
+									end
+									if LV.committedQuestId == actId then
+										LV.committedQuestId = nil
+										LV.committedIsMain = false
+									end
 									return
 								end
 								task.wait(0.2)
@@ -3027,6 +3745,7 @@ do (function()
 								if LV.questFailCount[actId] >= 4 then
 									LV.questBlacklist[actId] = now + 90
 									LV.questFailCount[actId] = 0
+									if LV.committedQuestId == actId then LV.committedQuestId = nil end
 								end
 								task.wait(0.5)
 							end
@@ -3043,6 +3762,7 @@ do (function()
 								if LV.questFailCount[actId] >= 3 then
 									LV.questBlacklist[actId] = now + 90
 									LV.questFailCount[actId] = 0
+									if LV.committedQuestId == actId then LV.committedQuestId = nil end
 								end
 								task.wait(0.5)
 							else
@@ -3073,18 +3793,6 @@ do (function()
 							end
 						end
 					end
-				end
-
-				-- 1C) Fallback accept if no active quest
-				if bestQId and bestQDef then
-					QR.desiredQuestId = bestQId
-					LV.status = "Accept Quest"
-					LV.targetText = tostring(bestQDef.name or bestQId)
-					if (now - QR.lastTalkAt) >= 1.2 then
-						talkWithFailGuard(bestQId, bestQDef.giver, now)
-					end
-					task.wait(0.5)
-					return
 				end
 			end
 		end

@@ -424,6 +424,7 @@ do (function()
 	end)
 
 	-- Zero-Fling Safe Noclip loop (Stepped) — never restores CanCollide=true while overlapping solid parts
+	local getCharBaseParts = ClientCtx.getCharBaseParts
 	local wasNoclipOn = false
 	local postRestoreClampUntil = 0
 	regConn(RunService.Stepped:Connect(function()
@@ -439,8 +440,9 @@ do (function()
 		local now = os.clock()
 		if active then
 			wasNoclipOn = true
-			for _, p in ipairs(ch:GetDescendants()) do
-				if p:IsA("BasePart") and p.CanCollide then
+			local parts = type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants()
+			for _, p in ipairs(parts) do
+				if p.Parent and p:IsA("BasePart") and p.CanCollide then
 					p.CanCollide = false
 				end
 			end
@@ -453,17 +455,18 @@ do (function()
 		elseif wasNoclipOn then
 			local overlapping = type(ClientCtx.isCharOverlappingSolid) == "function"
 				and ClientCtx.isCharOverlappingSolid(ch)
+			local parts = type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants()
 			if overlapping then
-				for _, p in ipairs(ch:GetDescendants()) do
-					if p:IsA("BasePart") and p.CanCollide then
+				for _, p in ipairs(parts) do
+					if p.Parent and p:IsA("BasePart") and p.CanCollide then
 						p.CanCollide = false
 					end
 				end
 				return
 			end
 			wasNoclipOn = false
-			for _, p in ipairs(ch:GetDescendants()) do
-				if p:IsA("BasePart") and (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
+			for _, p in ipairs(parts) do
+				if p.Parent and p:IsA("BasePart") and (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
 					p.CanCollide = true
 				end
 			end

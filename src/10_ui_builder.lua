@@ -338,9 +338,36 @@ do (function()
 				Tooltip = "Smart (Auto Trait) allocates milestone stats matching your character's Trait automatically",
 				Callback = function(v) S.level.statBuild = v end,
 			})
+			gbL:AddToggle("LevelAutoSkills", {
+				Text = "Auto Use Sword Skills", Default = S.level.autoSkills,
+				Tooltip = "Automatically casts equipped hotbar weapon skills during Auto Leveling whenever SP and cooldown are ready",
+				Callback = function(v) S.level.autoSkills = v end,
+			})
 			gbL:AddToggle("LevelIncludeBoss", {
 				Text = "Include Floor Bosses", Default = S.level.includeBosses,
 				Callback = function(v) S.level.includeBosses = v end,
+			})
+			local tgRestock = gbL:AddToggle("LevelAutoRestock", {
+				Text = "Auto Restock Potions", Default = S.level.autoRestock,
+				Tooltip = "Automatically glides to the nearest potion shop when Healing Potions drop to or below the threshold",
+				Callback = function(v) S.level.autoRestock = v end,
+			})
+			local depRestock = gbL:AddDependencyBox()
+			depRestock:SetupDependencies({ { tgRestock, true } })
+			depRestock:AddSlider("LevelRestockWhen", {
+				Text = "Restock When Potions <=", Default = S.level.restockWhen, Min = 0, Max = 10, Rounding = 0,
+				Tooltip = "Trigger Auto Restock when Healing Potions in bag are at or below this count",
+				Callback = function(v) S.level.restockWhen = v end,
+			})
+			depRestock:AddSlider("LevelRestockTarget", {
+				Text = "Restock Up To", Default = S.level.restockTarget, Min = 1, Max = 20, Rounding = 0,
+				Tooltip = "Target Healing Potion count to buy up to when restocking",
+				Callback = function(v) S.level.restockTarget = v end,
+			})
+			depRestock:AddToggle("LevelAutoSell", {
+				Text = "Auto Sell Junk if Low Col", Default = S.level.autoSellForRestock,
+				Tooltip = "Sells low-value junk (never sells gear, crystals, tame food, memories, or rare drops >35 Col) if Col is short",
+				Callback = function(v) S.level.autoSellForRestock = v end,
 			})
 
 			ui.lblLevelStatus = gbR:AddLabel("Status: Idle", true)
@@ -596,6 +623,91 @@ do (function()
 			end })
 			ui.lblFishStatus = gbR:AddLabel("Fish: Idle | Catches: 0", true)
 			ui.lblFishStats  = gbR:AddLabel("Perf: 0 | 2x: 0 | Carp: 0 | Hearts: 0", true)
+		end
+
+		-- ====================================================================
+		-- 5B. WORLD -> TAMING (AUTO PATROL, TRUST APPROACH & PERFECT FEED)
+		-- ====================================================================
+		do
+			local tab = catWorld:AddTab("Taming", "heart", "Auto patrol tameable mobs & perfect feed")
+			local gbL = tab:AddLeftGroupbox("Auto Tame Patrol")
+			local gbR = tab:AddRightGroupbox("Feed, Mounts & Status")
+
+			local tameValues = ClientCtx.TameDropdownValues or { "All Tameable", "Wolf (Wolf Cub)", "Ragout Rabbit", "Snow Rabbit", "Truffle Mole" }
+			gbL:AddToggle("TameEnabled", {
+				Text = "Enable Auto Tame", Default = S.tame.enabled,
+				Tooltip = "Patrols tameable mobs (<40 studs) to trigger Befriend roll, approaches friendly mobs, and auto-feeds",
+				Callback = function(v)
+					S.tame.enabled = v
+					if not v then ClientCtx.cancelMove() end
+				end,
+			})
+			gbL:AddDropdown("TameTargetMob", {
+				Text = "Target Mob", Default = S.tame.targetMob, Values = tameValues,
+				Callback = function(v) S.tame.targetMob = v end,
+			})
+			gbL:AddDropdown("TameOnFailedRoll", {
+				Text = "On Failed Roll", Default = S.tame.onFailedRoll,
+				Values = { "Kill Failed Mob", "Server Hop", "Wait Cooldown" },
+				Tooltip = "Kill Failed Mob forces fresh respawns (+XP), Server Hop jumps when all mobs are on CD, Wait Cooldown skips for 10m",
+				Callback = function(v) S.tame.onFailedRoll = v end,
+			})
+			gbL:AddToggle("TameAutoPatrol", {
+				Text = "Auto Patrol / Glide to Mobs", Default = S.tame.autoPatrol,
+				Tooltip = "Automatically glides within 40 studs of eligible mobs (skips failed mobs for 600s server cooldown)",
+				Callback = function(v) S.tame.autoPatrol = v end,
+			})
+			gbL:AddToggle("TameAutoApproach", {
+				Text = "Auto Approach Friendly Mob", Default = S.tame.autoApproach,
+				Tooltip = "Glides to friendly mob to start Trust Test (stands still for passive mobs, keeps range for aggressive mobs)",
+				Callback = function(v) S.tame.autoApproach = v end,
+			})
+			gbL:AddToggle("TameStopOnFriendly", {
+				Text = "Stop on Friendly (Manual Test)", Default = S.tame.stopOnFriendly,
+				Tooltip = "Pauses movement and alerts you as soon as a mob becomes friendly",
+				Callback = function(v) S.tame.stopOnFriendly = v end,
+			})
+			gbL:AddToggle("TameIncludeMounts", {
+				Text = "Include Mounts in All Mode", Default = S.tame.includeMounts,
+				Tooltip = "Also patrol Giant Truffle Mole & Mistbough Leo (requires Taming 75 / Beast Rider)",
+				Callback = function(v) S.tame.includeMounts = v end,
+			})
+			gbL:AddSlider("TameMaxRange", {
+				Text = "Patrol Max Range", Default = S.tame.maxRange, Min = 200, Max = 2500, Rounding = 0, Suffix = "m",
+				Callback = function(v) S.tame.maxRange = v end,
+			})
+
+			gbR:AddToggle("TameAutoFeed", {
+				Text = "Auto Trigger Feed Prompt", Default = S.tame.autoFeed,
+				Tooltip = "Fires FamiliarRequest('Feed') automatically when Trust reaches ready phase (keep required food in bag)",
+				Callback = function(v) S.tame.autoFeed = v end,
+			})
+			gbR:AddToggle("TameAutoPerfectFeed", {
+				Text = "Auto Perfect Feed Timing", Default = S.tame.autoPerfectFeed,
+				Tooltip = "Fires FamiliarRequest('FeedPress') at the exact gold-zone centre from server timing",
+				Callback = function(v) S.tame.autoPerfectFeed = v end,
+			})
+			gbR:AddSlider("TameFeedBiasMs", {
+				Text = "Feed Timing Bias", Default = S.tame.feedBiasMs, Min = -80, Max = 80, Rounding = 0, Suffix = "ms",
+				Callback = function(v) S.tame.feedBiasMs = v end,
+			})
+			gbR:AddToggle("TameAutoMountTame", {
+				Text = "Auto Tame Tired Mount", Default = S.tame.autoMountTame,
+				Tooltip = "Automatically triggers MountRequest('Tame') when a chased mount enters the tired phase",
+				Callback = function(v) S.tame.autoMountTame = v end,
+			})
+			gbR:AddButton({ Text = "Glide to Nearest Tameable", Func = function()
+				if type(ClientCtx.glideToNearestTameable) == "function" then
+					ClientCtx.glideToNearestTameable()
+				end
+			end })
+			gbR:AddButton({ Text = "Reset Patrol Cooldowns", Func = function()
+				if type(ClientCtx.resetTameCooldowns) == "function" then
+					ClientCtx.resetTameCooldowns()
+				end
+			end })
+			ui.lblTameStatus = gbR:AddLabel("Tame: Idle | Target: None", true)
+			ui.lblTameStats  = gbR:AddLabel("Rolled: 0 | Friendly: 0 | Tamed: 0 | Food: -", true)
 		end
 
 		-- ====================================================================
@@ -996,6 +1108,13 @@ do (function()
 						ui.lblFishStats:SetText(("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Joe:%d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, f.joeTurnIns or 0, fProf, cProf))
 					end
 				end
+				if ui.lblTameStatus and ClientCtx.TameState then
+					local tm = ClientCtx.TameState
+					ui.lblTameStatus:SetText(("Tame: %s | Target: %s"):format(tostring(tm.status or "Idle"), tostring(tm.activeMob or "None")))
+					if ui.lblTameStats then
+						ui.lblTameStats:SetText(("Rolled: %d | Kill: %d | Friendly: %d | Tamed: %d | Food: %s"):format(tm.rolledCount or 0, tm.killedCount or 0, tm.friendlyFound or 0, tm.tamedCount or 0, tostring(tm.requiredFood or "-")))
+					end
+				end
 				if ui.lblGuardStatus and ClientCtx.MovementStatus then
 					local ms = ClientCtx.MovementStatus
 					ui.lblGuardStatus:SetText(("Anti-Detect: Safe | Speed: %d | Corrections: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0))
@@ -1024,7 +1143,7 @@ do (function()
 					ui.lblLevelRate:SetText(("Rate: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
 					ui.lblLevelStats:SetText(("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
 				end
-				local anyActive = S.level.enabled or S.farm.enabled or S.quest.enabled or S.parry.enabled or S.gather.enabled or S.fish.enabled
+				local anyActive = S.level.enabled or S.farm.enabled or S.quest.enabled or S.parry.enabled or S.gather.enabled or S.fish.enabled or S.tame.enabled
 				Window:SetScriptStatus(anyActive and "Running" or "Idle", ("FPS %d · %dms"):format(math.floor(curFps), pingMs))
 				if anyActive and type(Window.ReportScriptHeartbeat) == "function" then
 					Window:ReportScriptHeartbeat()
