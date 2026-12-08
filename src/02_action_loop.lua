@@ -19,6 +19,8 @@ do (function()
 	local isMobAlive        = ClientCtx.isMobAlive
 	local isBossModel       = ClientCtx.isBossModel
 	local getMobId          = ClientCtx.getMobId
+	local isMobWarded       = ClientCtx.isMobWarded
+	local isInertMob        = ClientCtx.isInertMob
 	local getMobDisplayName = ClientCtx.getMobDisplayName
 	local getAllMobs         = ClientCtx.getAllMobs
 	local getSpawnZoneCFrame= ClientCtx.getSpawnZoneCFrame
@@ -136,8 +138,8 @@ do (function()
 		local best, bestScore = nil, math.huge
 
 		for _, h in ipairs(mobs) do
-			if S.farm.skipShelled and h:GetAttribute("Shelled") == true then
-				-- Skip shelled crabs/mobs when requested
+			if isInertMob(h) or (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
+				-- Skip inert obstacles (e.g. NeriusVineWall) and shelled crabs/mobs when requested
 			else
 				local cf = getMobCF(h)
 				if cf then
@@ -168,9 +170,9 @@ do (function()
 	end
 
 	local function getFallbackFarmCFrame()
-		-- Inside an instanced Boss Room (X > 4000), never glide back to Floor 1 overworld SpawnZones (which slams into the left wall!)
+		-- Inside an instanced Boss Room (BossFight attribute or X > 4000), never glide back to overworld SpawnZones
 		local hrp = getHRP()
-		if hrp and hrp.Position.X > 4000 then
+		if hrp and (LocalPlayer:GetAttribute("BossFight") ~= nil or hrp.Position.X > 4000) then
 			-- Walk straight toward the Throne / Arena trigger ahead (-Z) to wake the boss cleanly
 			local bestPart, bestD = nil, math.huge
 			for _, d in ipairs(Workspace:GetDescendants()) do
@@ -200,25 +202,46 @@ do (function()
 		return getSpawnZoneForMob(nil)
 	end
 
-	-- Find nearby non-boss adds (e.g. Illfang's Ruin Kobold Sentinels) so we clear kroco first & never get 4v1 dogpiled
-	local function findNearbyBossAdd(maxDist)
+	-- Find nearby non-boss adds (e.g. Illfang's Ruin Kobold Sentinels, Nerius's NeriusVineStalk) so we clear adds & break Ward first
+	local function findNearbyBossAdd(maxDist, boss)
 		local hrp = getHRP()
 		if not hrp then return nil end
+		local allMobs = getAllMobs(nil, false)
+		local bossWarded = (boss ~= nil and isMobWarded(boss))
+		if not bossWarded then
+			for _, h in ipairs(allMobs) do
+				if isBossModel(h) and isMobWarded(h) then
+					bossWarded = true
+					break
+				end
+			end
+		end
 		local limit = tonumber(maxDist) or 75
+		if bossWarded and limit < 220 then
+			limit = 220
+		end
+		local bestStalk, bestStalkD = nil, limit
 		local best, bestD = nil, limit
-		for _, h in ipairs(getAllMobs(nil, false)) do
-			if isMobAlive(h) and not isBossModel(h) then
+		for _, h in ipairs(allMobs) do
+			if isMobAlive(h) and (not isBossModel(h)) and (not isInertMob(h)) then
 				local cf = getMobCF(h)
 				if cf then
 					local d = (cf.Position - hrp.Position).Magnitude
-					if d < bestD then
-						best = h
-						bestD = d
+					if d < limit then
+						if getMobId(h) == "NeriusVineStalk" then
+							if d < bestStalkD then
+								bestStalk = h
+								bestStalkD = d
+							end
+						elseif d < bestD then
+							best = h
+							bestD = d
+						end
 					end
 				end
 			end
 		end
-		return best
+		return bestStalk or best
 	end
 
 	local function getMobHorizVel(mob)
@@ -334,6 +357,7 @@ do (function()
 		local rem = LS.getRemotes()
 		local cr = rem and rem.CombatRequest
 		if not char or not hrp or not cr then return end
+		if isMobWarded(target) or isInertMob(target) then return end
 
 		local mcf = getMobCF(target)
 		if not mcf then return end
@@ -342,17 +366,24 @@ do (function()
 
 		if not ensureUnsheathed(cr, char) then return end
 
-		-- Skip swinging while blocking, clashing, stunned, ragdolled, bound, paralysed, or drinking potion
+		-- Skip swinging while blocking, clashing, pinned, jumping, stunned, ragdolled, bound, paralysed, or drinking potion
 		if char:GetAttribute("Ragdolled") == true or char:GetAttribute("Blocking") == true then return end
 		local pe = ClientCtx.PE
-		if pe and pe.activeClash == true then return end
+		if pe and (pe.activeClash == true or pe.activePin == true) then return end
+		if pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil then return end
 		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + 0.42) then
 			return
 		end
-		if pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
-			local nextEta = pe.nextIncomingThreatEta()
-			if nextEta <= 0.62 then
-				return
+		if pe and S.parry and S.parry.enabled then
+			if type(pe.getSoonestIncomingEta) == "function" then
+				if pe.getSoonestIncomingEta(0.62) ~= nil then
+					return
+				end
+			elseif type(pe.nextIncomingThreatEta) == "function" then
+				local nextEta = pe.nextIncomingThreatEta()
+				if type(nextEta) == "number" and nextEta <= 0.62 then
+					return
+				end
 			end
 		end
 		local srvNow = Workspace:GetServerTimeNow()
@@ -431,8 +462,20 @@ do (function()
 					Combat.lastSwingEndAt = Combat.nextSwingAt
 					Combat.comboIdx = 0
 					task.delay(math.max(wu, 0.08), function()
-						if not isAliveEpoch() then return end
+						if not isAliveEpoch() or not isLocalAlive() then return end
 						local curChar = getChar()
+						if not curChar then return end
+						if curChar:GetAttribute("Ragdolled") == true or curChar:GetAttribute("Blocking") == true then return end
+						local curPe = ClientCtx.PE
+						local curNow = os.clock()
+						if curPe and (
+							curPe.activeClash == true
+							or curPe.activePin == true
+							or (type(curPe.defendingUntil) == "number" and curPe.defendingUntil > curNow)
+							or (type(curPe.jumpingUntil) == "number" and curPe.jumpingUntil > curNow)
+						) then
+							return
+						end
 						local curHrp = getHRP(curChar)
 						local curMcf = getMobCF(target)
 						local relDir = aimDir
@@ -563,8 +606,10 @@ do (function()
 		lastCombatAttachAt = now
 		setNoclipOwner("Combat", true)
 		local pe = ClientCtx.PE
-		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + 0.42) then
-			Combat.status = "Defending"
+		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
+		local apDefending = pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + 0.42)
+		if pe and (pe.activeClash == true or pe.activePin == true or apJumping or apDefending) then
+			Combat.status = (pe.activeClash and "Clashing") or (pe.activePin and "Pinned") or (apJumping and "Jumping") or "Defending"
 			RunService.Heartbeat:Wait()
 			return
 		end
@@ -583,6 +628,15 @@ do (function()
 				moveToCFrame(desiredCF, nil, function()
 					if (type(isActiveFn) == "function" and not isActiveFn()) or isGuardPaused() or (not isMobAlive(target, allowLurking)) then
 						return true
+					end
+					local curPe = ClientCtx.PE
+					if curPe then
+						local curNow = os.clock()
+						if curPe.activeClash == true or curPe.activePin == true
+							or (type(curPe.jumpingUntil) == "number" and curNow < curPe.jumpingUntil)
+							or (type(curPe.defendingUntil) == "number" and curNow < curPe.defendingUntil) then
+							return true
+						end
 					end
 					local liveCF = getMobCF(target)
 					local curH = getHRP()
@@ -694,18 +748,18 @@ do (function()
 		end
 
 		local target = Combat.currentTarget
-		-- If fighting a Boss (e.g. Illfang) and adds/kroco (Ruin Kobold Sentinel) spawn nearby, clear adds first!
+		-- If fighting a Boss (e.g. Illfang or Warded Nerius) and adds/stalks spawn nearby, clear adds first!
 		if target and isMobAlive(target) and isBossModel(target) then
-			local addMob = findNearbyBossAdd(75)
+			local addMob = findNearbyBossAdd(75, target)
 			if addMob then
 				target = addMob
 				Combat.currentTarget = addMob
 			end
 		end
-		if not target or not isMobAlive(target) then
-			-- 1) Prefer nearby boss adds if inside a Boss Room (X > 4000)
+		if not target or not isMobAlive(target) or isInertMob(target) then
+			-- 1) Prefer nearby boss adds if inside a Boss Room (BossFight attribute or X > 4000)
 			local curHrp = getHRP()
-			if curHrp and curHrp.Position.X > 4000 then
+			if curHrp and (LocalPlayer:GetAttribute("BossFight") ~= nil or curHrp.Position.X > 4000) then
 				target = findNearbyBossAdd(75)
 			end
 			-- 2) Prefer mobs inside Scan Range

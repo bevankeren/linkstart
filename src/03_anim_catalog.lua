@@ -21,35 +21,41 @@ do (function()
 	local MAX_LOGS = 200
 
 	local PE = {
-		animDb        = {}, -- [animIdDigits] = { id, name, category, hits={...}, start, finish, range, width, unblockable, verified }
-		passiveIds    = {}, -- [animIdDigits] = true
-		skillById     = {}, -- [skillId] = normalized skill timing entry
-		mobAttackDb   = {}, -- [mobId][attackId] = normalized mob attack entry
-		mobClipDb     = {}, -- [mobId][clipName] = { windup, impact, length }
-		learned       = {}, -- [animIdDigits] = { samples, avgAtFrac, biasSec, hits, parries, lastSeen }
-		catalogCount  = 0,
-		mobAtkCount   = 0,
-		mobClipCount  = 0,
-		learnedCount  = 0,
-		catalogReady  = false,
-		calDirty      = false,
-		lastCalSaveAt = 0,
-		activeTracks  = setmetatable({}, { __mode = "k" }),
-		boundAnimators= setmetatable({}, { __mode = "k" }),
-		logs          = {},
-		logSeq        = 0,
-		logDirty      = true,
-		hudDirty      = true,
-		records       = {},
-		recordSeq     = 0,
-		lastPingMs    = 0,
-		lastActionText= "Idle",
-		lastHitboxInfo= "",
-		totalBlocks   = 0,
-		perfectBlocks = 0,
-		totalDodges   = 0,
-		perfectDodges = 0,
-		totalMisses   = 0,
+		animDb          = {}, -- [animIdDigits] = { id, name, category, hits={...}, start, finish, range, width, unblockable, verified }
+		passiveIds      = {}, -- [animIdDigits] = true
+		skillById       = {}, -- [skillId] = normalized skill timing entry
+		mobAttackDb     = {}, -- [mobId][attackId] = normalized base/P1 mob attack entry
+		mobAttackDbPhase= {}, -- [mobId][attackId] = normalized mid-phase mob attack entry
+		mobAttackDbFinal= {}, -- [mobId][attackId] = normalized finalPhase mob attack entry
+		mobClipDb       = {}, -- [mobId][clipName] = { windup, impact, length }
+		learned         = {}, -- [animIdDigits] = { samples, avgAtFrac, biasSec, hits, parries, lastSeen }
+		catalogCount    = 0,
+		mobAtkCount     = 0,
+		mobClipCount    = 0,
+		learnedCount    = 0,
+		catalogReady    = false,
+		calDirty        = false,
+		lastCalSaveAt   = 0,
+		activeTracks    = setmetatable({}, { __mode = "k" }),
+		boundAnimators  = setmetatable({}, { __mode = "k" }),
+		logs            = {},
+		logSeq          = 0,
+		logDirty        = true,
+		hudDirty        = true,
+		records         = {},
+		recordSeq       = 0,
+		lastPingMs      = 0,
+		lastActionText  = "Idle",
+		lastHitboxInfo  = "",
+		totalBlocks     = 0,
+		perfectBlocks   = 0,
+		totalDodges     = 0,
+		perfectDodges   = 0,
+		totalMisses     = 0,
+		defendingUntil  = 0,
+		jumpingUntil    = 0,
+		activeClash     = false,
+		activePin       = false,
 		stats = {
 			parry = 0, evade = 0, block = 0, hit = 0,
 			defBlock = 0, defDodge = 0, skip = 0,
@@ -469,90 +475,165 @@ do (function()
 			end
 		end
 
-		-- E. ReplicatedStorage.Shared.MobData (77 mobs / 287 attacks)
+		-- E. ReplicatedStorage.Shared.MobData (77 mobs / 287 attacks — phase-scoped so finalPhase never overwrites P1!)
 		local mobData = LS.shared("MobData")
 		if type(mobData) == "table" then
 			for mobId, m in pairs(mobData) do
 				if type(m) == "table" then
-					local atks = {}
-					local function ingestList(tbl)
+					local baseAtks = {}
+					local phaseAtks = {}
+					local finalAtks = {}
+					local function ingestList(tbl, destMap)
 						if type(tbl) ~= "table" then return end
 						for _, a in pairs(tbl) do
 							if type(a) == "table" and type(a.id) == "string" then
 								local tell = a.tell
-								local isUnblockable = (tell == "unblockable" or tell == "deathblow" or a.unblockable == true or a.parryable == false)
 								local kind = tostring(a.kind or "melee")
+								-- BestiaryWindow:1549-1600 4-way defense classification:
+								--   jumpOnly    : MUST jump (cannot parry or dodge)
+								--   isDeathblow : MUST parry (cannot dodge)
+								--   unparryable : parryable == false -> MUST dodge (cannot parry/block)
+								--   unblockable : breaks plain block, STILL parryable unless unparryable or jumpOnly
+								local isJumpOnly    = a.jumpOnly == true
+								local isDeathblow   = (a.deathblow ~= nil) or (tell == "deathblow")
+								local isUnparryable = (a.parryable == false)
+								local isDodgeable   = (not isJumpOnly) and (a.dodgeable ~= false) and (not isDeathblow)
+								local isExplicitUnblock = (not isDeathblow) and (tell == "unblockable" or a.unblockable == true or isUnparryable)
+								local isUnblockable = isExplicitUnblock or ((not isDeathblow) and tell == nil and (kind == "aoe" or kind == "leap"))
 								local rng = tonumber(a.range) or tonumber(a.maxRange) or tonumber(a.radius) or 10
 								local wid = tonumber(a.width) or (tonumber(a.radius) and tonumber(a.radius) * 2) or 8
 								local rad = tonumber(a.radius)
 								local hitCount = type(a.hits) == "number" and a.hits or (type(a.hits) == "table" and #a.hits) or 1
 								local dmg = tonumber(a.damage) or 0
-								local nonDamaging = (dmg <= 0 and a.bind == nil and a.feint == nil) or (kind == "call" or kind == "stalks")
-								atks[a.id] = {
-									id          = a.id,
-									kind        = kind,
-									damage      = dmg,
-									nonDamaging = nonDamaging,
-									telegraph   = tonumber(a.telegraph) or 0.7,
-									duration    = tonumber(a.duration) or 0,
-									interval    = tonumber(a.interval) or 0.3,
-									speed       = tonumber(a.speed) or 0,
-									walk        = tonumber(a.walk) or 0,
-									defScale    = tonumber(m.scale) or 1,
-									hits        = hitCount,
-									hitsTable   = type(a.hits) == "table" and a.hits or nil,
-									blows       = type(a.blows) == "table" and a.blows or nil,
-									tell        = tell,
-									unblockable = isUnblockable,
-									jumpOnly    = a.jumpOnly == true,
-									storm       = type(a.storm) == "table" and a.storm or nil,
-									relentless  = a.relentless == true,
-									noAutoParry = a.noAutoParry == true,
-									feint       = a.feint ~= nil,
-									feintTarget = type(a.feint) == "string" and a.feint or nil,
-									range       = rng,
-									width       = wid,
-									radius      = rad,
-									behind      = a.behind == true,
-									atTarget    = a.atTarget == true,
-									deathblow   = tonumber(a.deathblow) or nil,
-									hold        = tonumber(a.hold) or 0,
-									first       = tonumber(a.first) or 0,
-									perch       = tonumber(a.perch) or 0,
-									diveTime    = tonumber(a.diveTime) or 0,
-									hop         = tonumber(a.hop) or 0,
-									kicks       = type(a.kicks) == "table" and a.kicks or nil,
-									withdraw    = type(a.withdraw) == "table" and a.withdraw or nil,
-									top         = tonumber(a.top) or 0,
-									swing       = type(a.swing) == "table" and a.swing or nil,
-									clipAs      = a.clipAs,
-									autoParry   = a.autoParry,
-									lateGrace   = tonumber(a.lateGrace) or 0,
-									atLeft      = (type(a.at) == "table" and tonumber(a.at.left)) or 0,
-									atAhead     = (type(a.at) == "table" and tonumber(a.at.ahead)) or 0,
-									blowAt      = type(a.at) == "number" and a.at or nil,
-									whirl       = type(a.whirl) == "table" and a.whirl or nil,
-									vines       = type(a.vines) == "table" and a.vines or nil,
-									hammer      = type(a.hammer) == "table" and a.hammer or nil,
-									tempest     = type(a.tempest) == "table" and a.tempest or nil,
-									rings       = type(a.rings) == "table" and a.rings or nil,
-									snore       = type(a.snore) == "table" and a.snore or nil,
+								local hasHazard = (a.bind ~= nil) or (a.feint ~= nil) or (type(a.lifeRings) == "table")
+									or (a.id == "LastStand" and type(m.lastStand) == "table")
+								local nonDamaging = (dmg <= 0 and not hasHazard) or ((kind == "call" or kind == "stalks") and not hasHazard)
+								local atLeftVal  = (type(a.at) == "table" and tonumber(a.at.left)) or tonumber(a.left) or 0
+								local atAheadVal = (type(a.at) == "table" and tonumber(a.at.ahead)) or tonumber(a.ahead) or 0
+								destMap[a.id] = {
+									id             = a.id,
+									kind           = kind,
+									damage         = dmg,
+									nonDamaging    = nonDamaging,
+									telegraph      = tonumber(a.telegraph) or 0.7,
+									duration       = tonumber(a.duration) or 0,
+									interval       = tonumber(a.interval) or 0.3,
+									speed          = tonumber(a.speed) or 0,
+									walk           = tonumber(a.walk) or 0,
+									defScale       = tonumber(m.scale) or 1,
+									hits           = hitCount,
+									hitsTable      = type(a.hits) == "table" and a.hits or nil,
+									blows          = type(a.blows) == "table" and a.blows or nil,
+									tell           = tell,
+									parryable      = (not isJumpOnly) and (not isUnparryable),
+									unparryable    = isUnparryable,
+									dodgeable      = isDodgeable,
+									unblockable    = isUnblockable,
+									preferDodge    = isExplicitUnblock,
+									jumpOnly       = isJumpOnly,
+									isDeathblow    = isDeathblow,
+									storm          = type(a.storm) == "table" and a.storm or nil,
+									relentless     = a.relentless == true,
+									relentlessFree = tonumber(a.relentlessFree) or nil,
+									noAutoParry    = a.noAutoParry == true,
+									anyFacing      = a.anyFacing == true,
+									feint          = a.feint ~= nil,
+									feintTarget    = type(a.feint) == "string" and a.feint or nil,
+									range          = rng,
+									width          = wid,
+									radius         = rad,
+									near           = tonumber(a.near) or 0,
+									behind         = a.behind == true,
+									atTarget       = a.atTarget == true,
+									deathblow      = tonumber(a.deathblow) or nil,
+									hold           = tonumber(a.hold) or 0,
+									first          = tonumber(a.first) or 0,
+									perch          = tonumber(a.perch) or 0,
+									diveTime       = tonumber(a.diveTime) or 0,
+									hop            = tonumber(a.hop) or 0,
+									kicks          = type(a.kicks) == "table" and a.kicks or nil,
+									withdraw       = type(a.withdraw) == "table" and a.withdraw or nil,
+									top            = tonumber(a.top) or 0,
+									swing          = type(a.swing) == "table" and a.swing or nil,
+									clipAs         = a.clipAs,
+									autoParry      = tonumber(a.autoParry) or nil,
+									lateGrace      = tonumber(a.lateGrace) or 0,
+									atLeft         = atLeftVal,
+									atAhead        = atAheadVal,
+									blowAt         = type(a.at) == "number" and a.at or nil,
+									whirl          = type(a.whirl) == "table" and a.whirl or nil,
+									vines          = type(a.vines) == "table" and a.vines or nil,
+									hammer         = type(a.hammer) == "table" and a.hammer or nil,
+									tempest        = type(a.tempest) == "table" and a.tempest or nil,
+									rings          = type(a.rings) == "table" and a.rings or nil,
+									snore          = type(a.snore) == "table" and a.snore or nil,
+									roll           = type(a.roll) == "table" and a.roll or nil,
+									lob            = type(a.lob) == "table" and a.lob or nil,
+									beats          = type(a.beats) == "table" and a.beats or nil,
+									detonate       = type(a.detonate) == "table" and a.detonate or nil,
+									lunge          = type(a.lunge) == "table" and a.lunge or nil,
+									brand          = type(a.brand) == "table" and a.brand or nil,
+									skewer         = type(a.skewer) == "table" and a.skewer or nil,
+									stalks         = type(a.stalks) == "table" and a.stalks or nil,
+									lifeRings      = type(a.lifeRings) == "table" and a.lifeRings or nil,
+									paralyse       = type(a.paralyse) == "table" and a.paralyse or nil,
+									roof           = type(a.roof) == "table" and a.roof or nil,
+									ensnare        = type(a.ensnare) == "table" and a.ensnare or nil,
+									growth         = type(a.growth) == "table" and a.growth or nil,
+									wave           = type(a.wave) == "table" and a.wave or nil,
+									combo          = type(a.combo) == "table" and a.combo or nil,
+									followup       = type(a.followup) == "table" and a.followup or nil,
+									lastStand      = (a.id == "LastStand" and type(m.lastStand) == "table") and m.lastStand or nil,
 								}
 								PE.mobAtkCount = PE.mobAtkCount + 1
 							end
 						end
 					end
-					ingestList(m.attacks)
-					if type(m.phase) == "table" then ingestList(m.phase.attacks) end
+					ingestList(m.attacks, baseAtks)
+					if type(m.phase) == "table" then ingestList(m.phase.attacks, phaseAtks) end
 					if type(m.boss) == "table" and type(m.boss.finalPhase) == "table" then
-						ingestList(m.boss.finalPhase.attacks)
+						ingestList(m.boss.finalPhase.attacks, finalAtks)
 					end
-					PE.mobAttackDb[mobId] = atks
+					-- Add phase-only attack IDs to baseAtks fallback WITHOUT overwriting P1 shared IDs
+					for id, entry in pairs(phaseAtks) do
+						if baseAtks[id] == nil then baseAtks[id] = entry end
+					end
+					for id, entry in pairs(finalAtks) do
+						if baseAtks[id] == nil then baseAtks[id] = entry end
+					end
+					PE.mobAttackDb[mobId] = baseAtks
+					if next(phaseAtks) ~= nil then PE.mobAttackDbPhase[mobId] = phaseAtks end
+					if next(finalAtks) ~= nil then PE.mobAttackDbFinal[mobId] = finalAtks end
 				end
 			end
 		end
 
 		PE.catalogReady = true
+	end
+
+	function PE.getMobAttack(mobId, atkId, isFinalPhase)
+		if type(mobId) ~= "string" or type(atkId) ~= "string" then return nil end
+		if isFinalPhase == true then
+			local fm = PE.mobAttackDbFinal[mobId]
+			if fm and fm[atkId] then return fm[atkId] end
+			local pm = PE.mobAttackDbPhase[mobId]
+			if pm and pm[atkId] then return pm[atkId] end
+		end
+		local bm = PE.mobAttackDb[mobId]
+		if bm and bm[atkId] then return bm[atkId] end
+		local pm = PE.mobAttackDbPhase[mobId]
+		if pm and pm[atkId] then return pm[atkId] end
+		local fm = PE.mobAttackDbFinal[mobId]
+		if fm and fm[atkId] then return fm[atkId] end
+		return nil
+	end
+
+	function PE.getMobAttackMap(mobId, isFinalPhase)
+		if type(mobId) ~= "string" then return nil end
+		if isFinalPhase == true then
+			return PE.mobAttackDbFinal[mobId] or PE.mobAttackDbPhase[mobId] or PE.mobAttackDb[mobId]
+		end
+		return PE.mobAttackDb[mobId]
 	end
 
 	-- ========================================================================

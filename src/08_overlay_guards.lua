@@ -310,9 +310,16 @@ do (function()
 		end
 		-- Don't start a 1.5s potion drink animation right before an incoming parry window (non-emergency HP > 25%)
 		local pe = ClientCtx.PE
-		if inCombat and pct > 25 and pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
-			if pe.nextIncomingThreatEta() <= 0.85 then
-				return false, nil
+		if inCombat and pct > 25 and pe and S.parry and S.parry.enabled then
+			if type(pe.getSoonestIncomingEta) == "function" then
+				if pe.getSoonestIncomingEta(0.85) ~= nil then
+					return false, nil
+				end
+			elseif type(pe.nextIncomingThreatEta) == "function" then
+				local nextEta = pe.nextIncomingThreatEta()
+				if type(nextEta) == "number" and nextEta <= 0.85 then
+					return false, nil
+				end
 			end
 		end
 
@@ -438,6 +445,8 @@ do (function()
 		local hrp = getHRP(ch)
 		local hum = getHum(ch)
 		local now = os.clock()
+		local pe = ClientCtx.PE
+		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
 		if active then
 			wasNoclipOn = true
 			local parts = type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants()
@@ -446,7 +455,7 @@ do (function()
 					p.CanCollide = false
 				end
 			end
-			if hrp and hum and not hum.Jump then
+			if hrp and hum and (not apJumping) and (not hum.Jump) and hum:GetState() ~= Enum.HumanoidStateType.Jumping then
 				local vel = hrp.AssemblyLinearVelocity
 				if vel.Y > 48 then
 					hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 10, vel.Z)
@@ -472,9 +481,9 @@ do (function()
 			end
 			postRestoreClampUntil = now + 0.35
 		end
-		if hrp and now < postRestoreClampUntil then
+		if hrp and now < postRestoreClampUntil and not apJumping then
 			local vel = hrp.AssemblyLinearVelocity
-			if vel.Y > 22 and (not hum or not hum.Jump) then
+			if vel.Y > 22 and (not hum or ((not hum.Jump) and hum:GetState() ~= Enum.HumanoidStateType.Jumping)) then
 				hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
 			end
 		end

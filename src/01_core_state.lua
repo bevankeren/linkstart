@@ -872,20 +872,33 @@ end
 
 local function getMobCF(handleOrModel)
 	if not handleOrModel then return nil end
+	-- Prefer real-time CFrameValue.Value over MobState.cframeOf (which reads os.clock() - 0.16 -> 160ms lag on charging bosses)
+	if typeof(handleOrModel) == "Instance" and handleOrModel:IsA("CFrameValue") then
+		local val = handleOrModel.Value
+		if typeof(val) == "CFrame" then return val end
+	end
 	local ms = LS.ps("MobState")
-	if ms and type(ms.cframeOf) == "function" then
-		local ok, cf = pcall(ms.cframeOf, handleOrModel)
-		if ok and typeof(cf) == "CFrame" then return cf end
+	if ms then
+		if type(ms.handleOf) == "function" then
+			local okH, h = pcall(ms.handleOf, handleOrModel)
+			if okH and typeof(h) == "Instance" and h:IsA("CFrameValue") then
+				local val = h.Value
+				if typeof(val) == "CFrame" then return val end
+			end
+		end
+		if type(ms.cframeOf) == "function" then
+			local ok, cf = pcall(ms.cframeOf, handleOrModel)
+			if ok and typeof(cf) == "CFrame" then return cf end
+		end
 	end
-	if handleOrModel:IsA("CFrameValue") then
-		return handleOrModel.Value
-	end
-	if handleOrModel:IsA("Model") then
-		local hrp = handleOrModel:FindFirstChild("HumanoidRootPart") or handleOrModel.PrimaryPart
-		return hrp and hrp.CFrame or handleOrModel:GetPivot()
-	end
-	if handleOrModel:IsA("BasePart") then
-		return handleOrModel.CFrame
+	if typeof(handleOrModel) == "Instance" then
+		if handleOrModel:IsA("Model") then
+			local hrp = handleOrModel:FindFirstChild("HumanoidRootPart") or handleOrModel.PrimaryPart
+			return hrp and hrp.CFrame or handleOrModel:GetPivot()
+		end
+		if handleOrModel:IsA("BasePart") then
+			return handleOrModel.CFrame
+		end
 	end
 	return nil
 end
@@ -993,6 +1006,17 @@ local function getMobId(mob)
 	local h = resolveMobHandle(mob) or mob
 	local id = h:GetAttribute("MobId")
 	return type(id) == "string" and id or nil
+end
+
+local function isMobWarded(mob)
+	if not mob then return false end
+	local h = resolveMobHandle(mob) or mob
+	return typeof(h) == "Instance" and h:GetAttribute("Warded") == true
+end
+
+local function isInertMob(mob)
+	if not mob then return false end
+	return getMobId(mob) == "NeriusVineWall"
 end
 
 local function getAllMobs(maxDist, includeLurking)
@@ -1956,7 +1980,13 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 		setPhysicsHold("Glide", false)
 		setNoclipOwner("Glide", false)
 		if endHrp then
-			endHrp.AssemblyLinearVelocity = Vector3.zero
+			local pe = ClientCtx.PE
+			local endHum = getHum()
+			local apJumping = (pe and type(pe.jumpingUntil) == "number" and os.clock() < pe.jumpingUntil)
+				or (endHum and (endHum.Jump or endHum:GetState() == Enum.HumanoidStateType.Jumping))
+			if not apJumping then
+				endHrp.AssemblyLinearVelocity = Vector3.zero
+			end
 		end
 	end
 	return completed and tok == _moveToken and isAliveEpoch()
@@ -1989,6 +2019,8 @@ ClientCtx.isBossModel       = isBossModel
 ClientCtx.isPhantomModel    = isPhantomModel
 ClientCtx.getMobDisplayName = getMobDisplayName
 ClientCtx.getMobId          = getMobId
+ClientCtx.isMobWarded       = isMobWarded
+ClientCtx.isInertMob        = isInertMob
 ClientCtx.getAllMobs         = getAllMobs
 ClientCtx.getSpawnZoneNames = getSpawnZoneNames
 ClientCtx.getSpawnZoneCFrame= getSpawnZoneCFrame
