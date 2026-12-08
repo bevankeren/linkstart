@@ -48,579 +48,30 @@ do (function()
 		task.wait(5)
 	end)
 
-	-- Append-only Idled listener (never disconnects TamperWatch's own Idled hook)
-	regConn(LocalPlayer.Idled:Connect(function()
-		if not isAliveEpoch() or not S.player.antiAfk then return end
-		lastAfkPulse = os.clock()
-		pcall(function()
-			VirtualUser:CaptureController()
-			VirtualUser:ClickButton2(Vector2.new(0, 0))
-		end)
-	end))
-
-	-- ========================================================================
-	-- 1B. MULTI-LAYER AC BYPASS (ClientError, ClientErrors, CombatClient, MoveClient)
-	-- ========================================================================
-	if type(rawget(_G, "__LinkStartBypass")) == "table" and type(_G.__LinkStartBypass.unload) == "function" then
-		pcall(_G.__LinkStartBypass.unload)
-	end
-
-	local acState = {
-		patchedUpvalues = {},
-		hookedClosures = {},
-		wrappedClosures = setmetatable({}, { __mode = "k" }),
-		disabledConns = {},
-		origFireServer = nil,
-		origPromptJoin = nil,
-		fireHookOk = false,
-		travelSpeedOverride = nil,
-		combatWsState = nil,
-		stats = {
-			clientErrorsBlocked = 0,
-			clientErrorsForwarded = 0,
-			upvaluesPatched = 0,
-			combatSpeedHooks = 0,
-			walkSpeedHooks = 0,
-			groupPromptsBlocked = 0,
-			serverMoveBlocked = 0,
-			lastBlockedMsg = "",
-		},
-	}
-	local clientErrorProxyCache = {}
-
-	local function getClientErrorRemote()
-		local rem = ReplicatedStorage:FindFirstChild("Remotes")
-		local ev = rem and rem:FindFirstChild("ClientError")
-		if ev and ev:IsA("RemoteEvent") then
-			return ev
-		end
-		return nil
-	end
-
-	local function isTamperPayload(msg, stack, src)
-		local msgStr = type(msg) == "string" and msg or tostring(msg or "")
-		local stackStr = type(stack) == "string" and stack or ""
-		local srcStr = type(src) == "string" and src or ""
-		if srcStr == "TamperWatch" or srcStr == "CombatClient" then
-			return true
-		end
-		if msgStr:find("^%[tamper%]") or msgStr:find("^MoveSpeed:") or msgStr:find("^%[note%]") then
-			return true
-		end
-		local low = msgStr:lower()
-		if low:find("tamper", 1, true) or low:find("walkspeed", 1, true) or low:find("animationtrack limit", 1, true) then
-			return true
-		end
-		local combined = (msgStr .. "\n" .. stackStr .. "\n" .. srcStr):lower()
-		if combined:find("clientctx", 1, true) or combined:find("fluffy", 1, true) or combined:find("hookfunction", 1, true) or combined:find("hookmetamethod", 1, true) or combined:find("newcclosure", 1, true) or combined:find("getgenv", 1, true) then
-			return true
-		end
-		return false
-	end
-
-	local function makeClientErrorProxy(realRemote)
-		if clientErrorProxyCache[realRemote] then
-			return clientErrorProxyCache[realRemote]
-		end
-		local proxy
-		proxy = {
-			Name = realRemote.Name,
-			ClassName = realRemote.ClassName,
-			Parent = realRemote.Parent,
-			IsA = function(_, cls)
-				return realRemote:IsA(cls)
-			end,
-			FireServer = function(selfArg, ...)
-				local args = { ... }
-				if isAliveEpoch() and S.guard.antiDetect and isTamperPayload(args[1], args[2], args[3]) then
-					acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
-					acState.stats.lastBlockedMsg = tostring(args[1] or "")
-					return nil
-				end
-				acState.stats.clientErrorsForwarded = acState.stats.clientErrorsForwarded + 1
-				if selfArg == nil or selfArg == proxy then
-					return realRemote:FireServer(...)
-				end
-				return realRemote.FireServer(selfArg, ...)
-			end,
-		}
-		setmetatable(proxy, {
-			__index = realRemote,
-			__tostring = function()
-				return tostring(realRemote)
-			end,
-		})
-		clientErrorProxyCache[realRemote] = proxy
-		return proxy
-	end
-
-	-- Persistent single-install hook table in getgenv() so re-executing loader.lua swaps callbacks
-	-- cleanly instead of re-calling hookmetamethod/hookfunction on unload (which causes C stack overflow).
-	local _genv = (type(getgenv) == "function" and getgenv()) or _G
-	_genv._FluffyHooks = _genv._FluffyHooks or { closures = {}, handlers = {} }
-	local FH = _genv._FluffyHooks
-	FH.closures = FH.closures or {}
-	FH.handlers = FH.handlers or {}
-	local _myFireServerCb = nil
-	local _myNamecallCb = nil
-	local _myPromptJoinCb = nil
-	local _myClosureCbs = {}
-
-	local function installFireServerHook()
-		if type(hookfunction) ~= "function" then
-			return false
-		end
-		local clientError = getClientErrorRemote()
-		if not clientError then
-			return false
-		end
-		local cachedCE = clientError
-		_myFireServerCb = function(origFn, selfArg, ...)
-			if isAliveEpoch() and S.guard.antiDetect and typeof(selfArg) == "Instance" and selfArg == cachedCE then
-				local args = { ... }
-				if isTamperPayload(args[1], args[2], args[3]) then
-					acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
-					acState.stats.lastBlockedMsg = tostring(args[1] or "")
-					return nil
-				end
-				local isExternal = type(checkcaller) == "function" and checkcaller()
-				if not isExternal then
-					acState.stats.clientErrorsForwarded = acState.stats.clientErrorsForwarded + 1
-				end
-			end
-			return origFn(selfArg, ...)
-		end
-		FH.onFireServer = _myFireServerCb
-		if FH.fireServerInstalled then
-			acState.origFireServer = FH.origFireServer
-			return true
-		end
-		local targetFn = clientError.FireServer
-		if type(targetFn) ~= "function" then
-			return false
-		end
-		local origFn
-		origFn = hookfunction(targetFn, function(selfArg, ...)
-			local cb = FH.onFireServer
-			if cb then
-				return cb(origFn, selfArg, ...)
-			end
-			return origFn(selfArg, ...)
-		end)
-		if type(origFn) == "function" then
-			FH.fireServerInstalled = true
-			FH.origFireServer = origFn
-			acState.origFireServer = origFn
-			return true
-		end
-		return false
-	end
-
-	local function installNamecallHook()
-		if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
-			return false
-		end
-		local cachedCE = getClientErrorRemote()
-		_myNamecallCb = function(origNc, selfArg, method, ...)
-			if isAliveEpoch() and S.guard.antiDetect then
-				if method == "FireServer" and cachedCE and selfArg == cachedCE then
-					local args = { ... }
-					if isTamperPayload(args[1], args[2], args[3]) then
-						acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
-						acState.stats.lastBlockedMsg = tostring(args[1] or "")
-						return nil
-					end
-				elseif method == "PromptJoinAsync" and typeof(selfArg) == "Instance" and selfArg.ClassName == "GroupService" then
-					if S.guard.blockGroupPrompt ~= false then
-						return Enum.GroupMembershipStatus.None
-					end
-				end
-			end
-			return origNc(selfArg, ...)
-		end
-		FH.onNamecall = _myNamecallCb
-		if FH.namecallInstalled then
-			acState.origNamecall = FH.origNamecall
-			return true
-		end
-		local wrap = type(newcclosure) == "function" and newcclosure or function(f) return f end
-		local origNc
-		local okH, res = pcall(function()
-			origNc = hookmetamethod(game, "__namecall", wrap(function(selfArg, ...)
-				local cb = FH.onNamecall
-				if cb then
-					local method = getnamecallmethod()
-					return cb(origNc, selfArg, method, ...)
-				end
-				return origNc(selfArg, ...)
-			end))
-			return origNc
-		end)
-		if okH and type(res) == "function" then
-			FH.namecallInstalled = true
-			FH.origNamecall = res
-			acState.origNamecall = res
-			return true
-		end
-		return false
-	end
-
-	local function installGroupPromptHook()
-		if type(hookfunction) ~= "function" then
-			return false
-		end
-		_myPromptJoinCb = function(origFn, selfArg, groupId, ...)
-			if isAliveEpoch() and S.guard.blockGroupPrompt ~= false then
-				local isExternal = type(checkcaller) == "function" and checkcaller()
-				if not isExternal then
-					acState.stats.groupPromptsBlocked = acState.stats.groupPromptsBlocked + 1
+	-- Suppress annoying "Join Link Start?" Roblox GroupService:PromptJoinAsync popup (DailyClient/ThanksClient)
+	-- Safe single-install hookfunction in getgenv() (zero __namecall hook, zero C stack overflow)
+	pcall(function()
+		if type(hookfunction) ~= "function" then return end
+		local gs = game:GetService("GroupService")
+		if not gs or type(gs.PromptJoinAsync) ~= "function" then return end
+		local genv = (type(getgenv) == "function" and getgenv()) or _G
+		genv._FluffyGroupBlock = genv._FluffyGroupBlock or {}
+		local gb = genv._FluffyGroupBlock
+		gb.active = true
+		if not gb.installed then
+			local origPrompt
+			origPrompt = hookfunction(gs.PromptJoinAsync, function(selfArg, groupId, ...)
+				if gb.active then
 					return Enum.GroupMembershipStatus.None
 				end
-			end
-			return origFn(selfArg, groupId, ...)
+				return origPrompt(selfArg, groupId, ...)
+			end)
+			gb.installed = true
 		end
-		FH.onPromptJoin = _myPromptJoinCb
-		if FH.promptJoinInstalled then
-			acState.origPromptJoin = FH.origPromptJoin
-			return true
-		end
-		local gs = game:GetService("GroupService")
-		if not gs or type(gs.PromptJoinAsync) ~= "function" then
-			return false
-		end
-		local origFn
-		local repFn
-		repFn = function(selfArg, groupId, ...)
-			local cb = FH.onPromptJoin
-			if cb then
-				return cb(origFn, selfArg, groupId, ...)
-			end
-			return origFn(selfArg, groupId, ...)
-		end
-		acState.wrappedClosures[repFn] = true
-		origFn = hookfunction(gs.PromptJoinAsync, repFn)
-		if type(origFn) == "function" then
-			FH.promptJoinInstalled = true
-			FH.origPromptJoin = origFn
-			acState.origPromptJoin = origFn
-			return true
-		end
-		return false
-	end
-
-	local function patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
-		if type(fn) ~= "function" or type(getUps) ~= "function" or type(setUp) ~= "function" then
-			return
-		end
-		local okU, ups = pcall(getUps, fn)
-		if not okU or type(ups) ~= "table" then return end
-		for upIdx, val in pairs(ups) do
-			if typeof(val) == "Instance" and val:IsA("RemoteEvent") and val.Name == "ClientError" then
-				local key = tostring(fn) .. "#" .. tostring(upIdx)
-				if not acState.patchedUpvalues[key] then
-					local proxy = makeClientErrorProxy(val)
-					if pcall(setUp, fn, upIdx, proxy) then
-						acState.patchedUpvalues[key] = { fn = fn, idx = upIdx, orig = val }
-						acState.stats.upvaluesPatched = acState.stats.upvaluesPatched + 1
-					end
-				end
-			elseif type(val) == "function" then
-				local fnInfo = debug and debug.info
-				local okS, s = fnInfo and pcall(fnInfo, val, "s")
-				if okS and type(s) == "string" and s:find("ClientErrors", 1, true) then
-					local okU2, ups2 = pcall(getUps, val)
-					if okU2 and type(ups2) == "table" then
-						for upIdx2, val2 in pairs(ups2) do
-							if typeof(val2) == "Instance" and val2:IsA("RemoteEvent") and val2.Name == "ClientError" then
-								local key2 = tostring(val) .. "#" .. tostring(upIdx2)
-								if not acState.patchedUpvalues[key2] then
-									local proxy = makeClientErrorProxy(val2)
-									if pcall(setUp, val, upIdx2, proxy) then
-										acState.patchedUpvalues[key2] = { fn = val, idx = upIdx2, orig = val2 }
-										acState.stats.upvaluesPatched = acState.stats.upvaluesPatched + 1
-									end
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-
-	local function patchInstantSignals()
-		local getUps = getupvalues or (debug and debug.getupvalues)
-		local setUp = setupvalue or (debug and debug.setupvalue)
-		local fnInfo = debug and debug.info
-		if type(getconnections) ~= "function" or type(fnInfo) ~= "function" then return end
-		local sigs = { game:GetService("ScriptContext").Error, game:GetService("LogService").MessageOut }
-		for _, sig in ipairs(sigs) do
-			local okC, conns = pcall(getconnections, sig)
-			if okC and type(conns) == "table" then
-				for _, conn in ipairs(conns) do
-					local fn = conn.Function
-					if type(fn) == "function" then
-						local okS, src = pcall(fnInfo, fn, "s")
-						if okS and type(src) == "string" and src:find("ClientErrors", 1, true) then
-							patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
-						end
-					end
-				end
-			end
-		end
-	end
-
-	local function scanAndPatchGC()
-		if not isAliveEpoch() or not S.guard.antiDetect then
-			return
-		end
-		patchInstantSignals()
-		if type(getgc) ~= "function" then
-			return
-		end
-		local getUps = getupvalues or (debug and debug.getupvalues)
-		local setUp = setupvalue or (debug and debug.setupvalue)
-		local fnInfo = debug and debug.info
-		local okGc, objs = pcall(getgc, false)
-		if not okGc or type(objs) ~= "table" then
-			return
-		end
-
-		local playerName = LocalPlayer.Name
-		local clientErrorsPath = "Players." .. playerName .. ".PlayerScripts.ClientErrors"
-		local combatClientPath = "Players." .. playerName .. ".PlayerScripts.CombatClient"
-		local sliceStart = os.clock()
-
-		for idx, fn in ipairs(objs) do
-			if idx % 12000 == 0 and (os.clock() - sliceStart) >= 0.008 then
-				task.wait()
-				if not isAliveEpoch() then return end
-				sliceStart = os.clock()
-			end
-			if type(fn) == "function" and not acState.wrappedClosures[fn] and type(fnInfo) == "function" then
-				local okS, src, fnName = pcall(fnInfo, fn, "sn")
-				if okS and type(src) == "string" then
-					if src == clientErrorsPath then
-						patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
-					end
-
-					if src == combatClientPath and fnName == "speedSelfCheck" and type(hookfunction) == "function" then
-						if not _myClosureCbs[fn] then
-							local cb = function(origFn, ...)
-								if isAliveEpoch() and S.guard.antiDetect then
-									return nil
-								end
-								return origFn(...)
-							end
-							_myClosureCbs[fn] = cb
-							FH.handlers[fn] = cb
-							if not FH.closures[fn] then
-								local origFn
-								local repFn
-								repFn = function(...)
-									local h = FH.handlers[fn]
-									if h then return h(origFn, ...) end
-									return origFn(...)
-								end
-								acState.wrappedClosures[repFn] = true
-								origFn = hookfunction(fn, repFn)
-								if type(origFn) == "function" then
-									FH.closures[fn] = origFn
-								end
-							end
-							if FH.closures[fn] then
-								acState.hookedClosures[fn] = FH.closures[fn]
-								acState.stats.combatSpeedHooks = acState.stats.combatSpeedHooks + 1
-							end
-						end
-					end
-
-					if src == combatClientPath and fnName == "updateWalkSpeed" and type(hookfunction) == "function" then
-						if not _myClosureCbs[fn] then
-							local wsStateTbl = nil
-							if type(getUps) == "function" then
-								local okU, ups = pcall(getUps, fn)
-								if okU and type(ups) == "table" then
-									for _, uv in pairs(ups) do
-										if type(uv) == "table" and (rawget(uv, "wsWrote") ~= nil or rawget(uv, "wsHumanoid") ~= nil or rawget(uv, "legalTop") ~= nil) then
-											wsStateTbl = uv
-											acState.combatWsState = uv
-											break
-										end
-									end
-								end
-							end
-
-							local cb = function(origFn, wsHum, nowT, ...)
-								if wsHum and typeof(wsHum) == "Instance" and wsStateTbl then
-									local prevWrote = rawget(wsStateTbl, "wsWrote")
-									if type(prevWrote) == "number" and prevWrote >= 0 and prevWrote < 500 then
-										pcall(function() wsHum.WalkSpeed = prevWrote end)
-									end
-								end
-								local res = origFn(wsHum, nowT, ...)
-								if isAliveEpoch() and S.guard.antiDetect and wsHum and typeof(wsHum) == "Instance" then
-									local ch = getChar()
-									local myHum = ch and getHum(ch)
-									if myHum and wsHum == myHum and wsHum.WalkSpeed > 0 then
-										local wantSpd = acState.travelSpeedOverride
-										if not wantSpd and S.player.speedBoost then
-											wantSpd = math.clamp(tonumber(S.player.walkSpeed) or 42, 16, 65)
-										end
-										if type(wantSpd) == "number" and wantSpd > 0 then
-											-- Respect CombatClient hit/block/gather slowdowns if base WalkSpeed dropped < 15
-											if wsHum.WalkSpeed >= 15 then
-												wsHum.WalkSpeed = wantSpd
-												if wsStateTbl then
-													wsStateTbl.wsWrote = wantSpd
-												end
-											end
-										end
-									end
-								end
-								return res
-							end
-							_myClosureCbs[fn] = cb
-							FH.handlers[fn] = cb
-							if not FH.closures[fn] then
-								local origFn
-								local repFn
-								repFn = function(wsHum, nowT, ...)
-									local h = FH.handlers[fn]
-									if h then return h(origFn, wsHum, nowT, ...) end
-									return origFn(wsHum, nowT, ...)
-								end
-								acState.wrappedClosures[repFn] = true
-								origFn = hookfunction(fn, repFn)
-								if type(origFn) == "function" then
-									FH.closures[fn] = origFn
-								end
-							end
-							if FH.closures[fn] then
-								acState.hookedClosures[fn] = FH.closures[fn]
-								acState.stats.walkSpeedHooks = acState.stats.walkSpeedHooks + 1
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-
-	local function applyServerMoveGuard(shouldBlock)
-		S.guard.blockServerMove = shouldBlock == true
-		if type(getconnections) ~= "function" then
-			return false
-		end
-		local rem = ReplicatedStorage:FindFirstChild("Remotes")
-		local serverMove = rem and rem:FindFirstChild("ServerMove")
-		if not serverMove or not serverMove:IsA("RemoteEvent") then
-			return false
-		end
-		local okC, conns = pcall(getconnections, serverMove.OnClientEvent)
-		if not okC or type(conns) ~= "table" then
-			return false
-		end
-
-		local fnInfo = debug and debug.info
-		local targetPath = "Players." .. LocalPlayer.Name .. ".PlayerScripts.MoveClient"
-		for _, conn in ipairs(conns) do
-			local fn = conn.Function
-			if type(fn) == "function" and type(fnInfo) == "function" then
-				local okS, src = pcall(fnInfo, fn, "s")
-				if okS and src == targetPath then
-					if S.guard.blockServerMove then
-						if conn.Enabled then
-							pcall(function() conn:Disable() end)
-							acState.disabledConns[conn] = true
-							acState.stats.serverMoveBlocked = acState.stats.serverMoveBlocked + 1
-						end
-					elseif acState.disabledConns[conn] then
-						pcall(function() conn:Enable() end)
-						acState.disabledConns[conn] = nil
-					end
-				end
-			end
-		end
-		return true
-	end
-
-	acState.fireHookOk = installFireServerHook()
-	acState.namecallHookOk = installNamecallHook()
-	installGroupPromptHook()
-	ClientCtx.regTask(task.spawn(scanAndPatchGC))
-	if S.guard.blockServerMove then
-		applyServerMoveGuard(true)
-	end
-
-	regConn(LocalPlayer.CharacterAdded:Connect(function()
-		task.defer(function()
-			if isAliveEpoch() then
-				ClientCtx.regTask(task.spawn(scanAndPatchGC))
-				if S.guard.blockServerMove then
-					applyServerMoveGuard(true)
-				end
-			end
+		regCleanup(function()
+			gb.active = false
 		end)
-	end))
-
-	regCleanup(function()
-		for conn in pairs(acState.disabledConns) do
-			pcall(function() conn:Enable() end)
-		end
-		table.clear(acState.disabledConns)
-
-		local setUp = setupvalue or (debug and debug.setupvalue)
-		if type(setUp) == "function" then
-			for _, rec in pairs(acState.patchedUpvalues) do
-				pcall(setUp, rec.fn, rec.idx, rec.orig)
-			end
-		end
-		table.clear(acState.patchedUpvalues)
-
-		-- Detach only our active callbacks from the persistent single-install dispatchers
-		-- (NEVER re-call hookmetamethod/hookfunction on unload -> prevents C stack overflow!)
-		if _myFireServerCb and FH.onFireServer == _myFireServerCb then
-			FH.onFireServer = nil
-		end
-		if _myNamecallCb and FH.onNamecall == _myNamecallCb then
-			FH.onNamecall = nil
-		end
-		if _myPromptJoinCb and FH.onPromptJoin == _myPromptJoinCb then
-			FH.onPromptJoin = nil
-		end
-		for fn, cb in pairs(_myClosureCbs) do
-			if FH.handlers[fn] == cb then
-				FH.handlers[fn] = nil
-			end
-		end
-		table.clear(_myClosureCbs)
-		table.clear(acState.hookedClosures)
 	end)
-
-	ClientCtx.setTravelSpeedBypass = function(spd)
-		if type(spd) == "number" and spd > 0 then
-			acState.travelSpeedOverride = math.clamp(spd, 16, 65)
-		else
-			acState.travelSpeedOverride = nil
-		end
-	end
-	ClientCtx.setBlockServerMove = applyServerMoveGuard
-	ClientCtx.AcBypass = {
-		setBlockServerMove = applyServerMoveGuard,
-		rescan = function()
-			return ClientCtx.regTask(task.spawn(scanAndPatchGC))
-		end,
-		getStats = function()
-			return {
-				antiDetect = S.guard.antiDetect,
-				fireHookOk = acState.fireHookOk,
-				namecallHookOk = acState.namecallHookOk,
-				blockServerMove = S.guard.blockServerMove,
-				stats = acState.stats,
-			}
-		end,
-	}
 
 	-- ========================================================================
 	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Admins, GameMaster, CmdrModerator, Invisible)
@@ -649,20 +100,6 @@ do (function()
 		if pl:GetAttribute("CmdrModerator") == true then return "CmdrModerator" end
 		if pl:GetAttribute("Staff") == true then return "Staff" end
 		if pl:GetAttribute("ImmortalAllowed") == true then return "ImmortalAllowed" end
-		-- GroupId 708463589 (Link Start?) rank/role check
-		local okRank, rank = pcall(function() return pl:GetRankInGroup(708463589) end)
-		if okRank and type(rank) == "number" and rank >= 50 then
-			return "GroupRank:" .. tostring(rank)
-		end
-		local okRole, role = pcall(function() return pl:GetRoleInGroup(708463589) end)
-		if okRole and type(role) == "string" and role ~= "" then
-			local low = role:lower()
-			for _, kw in ipairs({ "owner", "dev", "admin", "mod", "staff", "manager", "tester", "creator" }) do
-				if low:find(kw, 1, true) then
-					return "GroupRole:" .. role
-				end
-			end
-		end
 		-- NOTE: Do NOT flag HideBody/Invisible — normal players receive HideBody=true during character creation, intro, and cutscenes!
 		return nil
 	end
@@ -874,8 +311,7 @@ do (function()
 		-- Don't start a 1.5s potion drink animation right before an incoming parry window (non-emergency HP > 25%)
 		local pe = ClientCtx.PE
 		if inCombat and pct > 25 and pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
-			local pComp = (type(pe.getPingCompSec) == "function") and pe.getPingCompSec() or 0
-			if pe.nextIncomingThreatEta() <= (0.85 + pComp) then
+			if pe.nextIncomingThreatEta() <= 0.85 then
 				return false, nil
 			end
 		end
@@ -900,36 +336,22 @@ do (function()
 	-- ========================================================================
 	local lastSprintAt = 0
 	local lastPotionAt = 0
-	local function triggerOfficialSprintToggle(wantState)
+	local function triggerOfficialSprintToggle()
 		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
 		local hud = pgui and pgui:FindFirstChild("HUD")
 		local tb = hud and hud:FindFirstChild("TouchButtons")
 		local btn = tb and tb:FindFirstChild("SprintButton")
 		if btn then
+			if type(firesignal) == "function" then
+				local ok = pcall(firesignal, btn.Activated)
+				if ok then return true end
+			end
 			if type(getconnections) == "function" then
 				local ok, list = pcall(getconnections, btn.Activated)
 				if ok and type(list) == "table" and #list > 0 then
 					for _, conn in ipairs(list) do
-						if type(conn.Function) == "function" then
-							pcall(conn.Function)
-						else
-							pcall(function() conn:Fire() end)
-						end
-						if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
-							return true
-						end
-					end
-					for _, conn in ipairs(list) do
 						pcall(function() conn:Fire() end)
-						if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
-							return true
-						end
 					end
-				end
-			end
-			if type(firesignal) == "function" then
-				pcall(firesignal, btn.Activated)
-				if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
 					return true
 				end
 			end
@@ -943,15 +365,16 @@ do (function()
 		local hum = getHum(ch)
 		local rem = LS.getRemotes()
 
-		-- Auto Sprint (or WalkSpeed Bypass > 17.5 while moving) via official toggleSprint so CombatClient plays SheathedSprint/SwordSprint!
-		local wantSprintAnim = S.player.autoSprint or (S.player.speedBoost and hum and hum.MoveDirection.Magnitude > 0.1 and (tonumber(S.player.walkSpeed) or 42) > 17.5)
-		if wantSprintAnim and hum then
+		-- Auto Sprint via official HUD SprintButton.Activated (lets CombatClient update flag_10 + state.wsWrote + WalkSpeed=25.6 safely!)
+		if S.player.autoSprint and hum then
 			local isSprinting = LocalPlayer:GetAttribute("Sprinting") == true
 			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
 			local now = os.clock()
-			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.22 then
+			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.35 then
 				lastSprintAt = now
-				triggerOfficialSprintToggle(true)
+				if not triggerOfficialSprintToggle() and rem and rem.CombatRequest then
+					pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sprint", true)
+				end
 			end
 		end
 
@@ -1000,10 +423,8 @@ do (function()
 		task.wait(0.25)
 	end)
 
-	-- Zero-Fling Safe Noclip loop (Stepped) — pauses on ragdoll/hitstun, defers collision restore
-	-- while overlapping solid parts, and clamps involuntary upward depenetration velocity spikes.
+	-- Zero-Fling Safe Noclip loop (Stepped) — never restores CanCollide=true while overlapping solid parts
 	local wasNoclipOn = false
-	local deferRestoreUntil = 0
 	local postRestoreClampUntil = 0
 	regConn(RunService.Stepped:Connect(function()
 		if not isAliveEpoch() then return end
@@ -1011,132 +432,47 @@ do (function()
 		local ch = getChar()
 		if not ch then
 			wasNoclipOn = false
-			deferRestoreUntil = 0
 			return
 		end
 		local hrp = getHRP(ch)
 		local hum = getHum(ch)
 		local now = os.clock()
-		local humSt = hum and hum:GetState() or nil
-		local isRagdollOrHit = (ch:GetAttribute("Ragdolled") == true)
-			or (humSt == Enum.HumanoidStateType.Ragdoll)
-			or (humSt == Enum.HumanoidStateType.FallingDown)
-			or (humSt == Enum.HumanoidStateType.Physics)
-
-		if active and not isRagdollOrHit then
+		if active then
 			wasNoclipOn = true
-			deferRestoreUntil = 0
-			if type(ClientCtx.recordAndDisableCollision) == "function" then
-				ClientCtx.recordAndDisableCollision(ch)
-			else
+			for _, p in ipairs(ch:GetDescendants()) do
+				if p:IsA("BasePart") and p.CanCollide then
+					p.CanCollide = false
+				end
+			end
+			if hrp and hum and not hum.Jump then
+				local vel = hrp.AssemblyLinearVelocity
+				if vel.Y > 48 then
+					hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 10, vel.Z)
+				end
+			end
+		elseif wasNoclipOn then
+			local overlapping = type(ClientCtx.isCharOverlappingSolid) == "function"
+				and ClientCtx.isCharOverlappingSolid(ch)
+			if overlapping then
 				for _, p in ipairs(ch:GetDescendants()) do
 					if p:IsA("BasePart") and p.CanCollide then
 						p.CanCollide = false
 					end
 				end
-			end
-			-- Clamp abnormal upward physics-seam fling while noclipping (never interferes with normal Jump)
-			if hrp and hum and not hum.Jump then
-				local vel = hrp.AssemblyLinearVelocity
-				if vel.Y > 52 then
-					hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 12, vel.Z)
-				end
-			end
-		elseif wasNoclipOn then
-			local overlapping = (not isRagdollOrHit)
-				and type(ClientCtx.isCharOverlappingSolid) == "function"
-				and ClientCtx.isCharOverlappingSolid(ch)
-			if overlapping then
-				if deferRestoreUntil == 0 then
-					deferRestoreUntil = now + 1.25
-				end
-				if now < deferRestoreUntil then
-					if type(ClientCtx.recordAndDisableCollision) == "function" then
-						ClientCtx.recordAndDisableCollision(ch)
-					end
-					return
-				end
+				return
 			end
 			wasNoclipOn = false
-			deferRestoreUntil = 0
-			if type(ClientCtx.restoreCharCollision) == "function" then
-				ClientCtx.restoreCharCollision(ch)
+			for _, p in ipairs(ch:GetDescendants()) do
+				if p:IsA("BasePart") and (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
+					p.CanCollide = true
+				end
 			end
-			postRestoreClampUntil = now + 0.18
+			postRestoreClampUntil = now + 0.35
 		end
-
 		if hrp and now < postRestoreClampUntil then
 			local vel = hrp.AssemblyLinearVelocity
-			if vel.Y > 24 and (not hum or not hum.Jump) then
+			if vel.Y > 22 and (not hum or not hum.Jump) then
 				hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
-			end
-		end
-	end))
-
-	-- ========================================================================
-	-- 3B. AUTO RODEO (GIANT TRUFFLE MOLE MOUNT TAMING — 100% GREEN + AUTO BRACE)
-	-- ========================================================================
-	local rodeoKeyA, rodeoKeyD = false, false
-	local rodeoBracedIdx = {}
-	local rodeoLastRig = nil
-	local function releaseRodeoKeys()
-		if rodeoKeyA then
-			rodeoKeyA = false
-			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, false, Enum.KeyCode.A, false, game)
-		end
-		if rodeoKeyD then
-			rodeoKeyD = false
-			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, false, Enum.KeyCode.D, false, game)
-		end
-	end
-	regCleanup(releaseRodeoKeys)
-
-	regConn(RunService.RenderStepped:Connect(function()
-		if not isAliveEpoch() then return end
-		if not (S.player and S.player.autoRodeo) then
-			if rodeoKeyA or rodeoKeyD then releaseRodeoKeys() end
-			return
-		end
-		local rsMod = LS.ps("RodeoState")
-		local cur = type(rsMod) == "table" and rsMod.current or nil
-		local st = cur and cur.state or nil
-		if not (cur and st and not st.result and type(cur.at) == "number") then
-			if rodeoKeyA or rodeoKeyD then releaseRodeoKeys() end
-			if rodeoLastRig ~= nil then
-				rodeoLastRig = nil
-				table.clear(rodeoBracedIdx)
-			end
-			return
-		end
-		if rodeoLastRig ~= cur.rig then
-			rodeoLastRig = cur.rig
-			table.clear(rodeoBracedIdx)
-		end
-
-		local tNow = Workspace:GetServerTimeNow() - cur.at
-		-- 1. PD balance steering: keep |x| dead-center inside green zone (< 0.38)
-		local pred = (tonumber(st.x) or 0) + (tonumber(st.v) or 0) * 0.14
-		local wantA = pred > 0.06
-		local wantD = pred < -0.06
-		if wantA ~= rodeoKeyA then
-			rodeoKeyA = wantA
-			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, wantA, Enum.KeyCode.A, false, game)
-		end
-		if wantD ~= rodeoKeyD then
-			rodeoKeyD = wantD
-			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, wantD, Enum.KeyCode.D, false, game)
-		end
-
-		-- 2. Auto-Brace: fire RodeoState.brace() exactly once per upcoming dive inside [-0.55, +0.08]
-		if type(st.events) == "table" and type(rsMod.brace) == "function" then
-			for idx, ev in ipairs(st.events) do
-				if ev.kind == "dive" and not rodeoBracedIdx[idx] and not (st.braced and st.braced[idx]) then
-					if tNow >= (ev.t - 0.55) and tNow <= (ev.t + 0.08) then
-						rodeoBracedIdx[idx] = true
-						pcall(rsMod.brace)
-						break
-					end
-				end
 			end
 		end
 	end))

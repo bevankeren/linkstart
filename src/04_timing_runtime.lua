@@ -482,13 +482,16 @@ do (function()
 		return true
 	end
 
-	local function computeDodgeDir(char, attacker, fixedOriginCF)
+	local function computeDodgeDir(char, attacker, fixedOriginCF, preferRadialAway)
 		local hrp = getHRP(char)
 		if not hrp then return Vector3.new(0, 0, -1) end
 		local threatPos = (fixedOriginCF and fixedOriginCF.Position) or (attacker and getActorCF(attacker) and getActorCF(attacker).Position)
 		if threatPos then
 			local away = Vector3.new(hrp.Position.X - threatPos.X, 0, hrp.Position.Z - threatPos.Z)
 			if away.Magnitude > 0.1 then
+				if preferRadialAway then
+					return away.Unit
+				end
 				local side = Vector3.new(-away.Z, 0, away.X).Unit
 				return (away.Unit * 0.55 + side * 0.83).Unit
 			end
@@ -594,7 +597,8 @@ do (function()
 
 		if action == "Dodge" then
 			releaseBlock()
-			local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF)
+			local isCircleAoe = item.geo and (item.geo.shape == "circle" or item.geo.shape == "ring")
+			local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF, isCircleAoe)
 			local ok = pcall(cr.FireServer, cr, "Dodge", dDir)
 			if not ok then return false end
 			LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
@@ -685,6 +689,7 @@ do (function()
 			end
 
 			local holdSec = math.clamp((tonumber(S.parry.holdMs) or 210) / 1000, 0.14, cc.parryWindow + cc.tapBlock)
+			local pingPad = math.clamp(getPingSec() * 0.85, 0.08, 0.28)
 			blockingActive = true
 			lastParryAt = now
 			lastParryHitAt = item.hitAt or now
@@ -693,7 +698,7 @@ do (function()
 			if item.attacker and typeof(item.attacker) == "Instance" then
 				lastHandledByAttacker[item.attacker] = now
 			end
-			blockReleaseAt = math.max(now + holdSec, (item.hitAt or now) + 0.08)
+			blockReleaseAt = math.max(now + holdSec + pingPad * 0.5, (item.hitAt or now) + 0.10 + pingPad)
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, blockReleaseAt)
 			nextParryAt = (now <= relentlessUntil or item.relentless) and now or (now + (isStunned and cc.stunnedCd or cc.parryCooldown))
 			nextDefense = now + 0.12
@@ -1182,7 +1187,7 @@ do (function()
 						source      = moveLabel,
 						geoSource   = "MOBDATA_CHARGE",
 						geo         = { shape = "lane", range = pbReach, width = wid, offset = 0 },
-						hitAt       = now + totalWindup,
+						hitAt       = now + math.max(0.05, totalWindup - 0.10),
 						forceDodge  = isUnblockable,
 						unblockable = isUnblockable,
 					})
@@ -2024,7 +2029,7 @@ do (function()
 							source      = ch.source,
 							geoSource   = "SWEPT_CHARGE_TTC",
 							geo         = { shape = "circle", range = ch.width + 8, offset = 0 },
-							hitAt       = now + effTtc,
+							hitAt       = now + math.max(0.02, effTtc - 0.11),
 							forceDodge  = ch.unblockable,
 							unblockable = ch.unblockable,
 						})

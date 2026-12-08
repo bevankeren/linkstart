@@ -21,15 +21,11 @@ do (function()
 	local getMobId          = ClientCtx.getMobId
 	local getMobDisplayName = ClientCtx.getMobDisplayName
 	local getAllMobs         = ClientCtx.getAllMobs
-	local getMobAggroInfo   = ClientCtx.getMobAggroInfo
-	local evaluateMobIsolation = ClientCtx.evaluateMobIsolation
 	local getSpawnZoneCFrame= ClientCtx.getSpawnZoneCFrame
 	local getSpawnZoneForMob= ClientCtx.getSpawnZoneForMob
 	local setNoclipOwner    = ClientCtx.setNoclipOwner
 	local hasWallAhead      = ClientCtx.hasWallAhead
-	local hasWallBetween    = ClientCtx.hasWallBetween
 	local findGroundY       = ClientCtx.findGroundY
-	local findOpenEscapePoint = ClientCtx.findOpenEscapePoint
 	local getStandHeight    = ClientCtx.getStandHeight
 	local setRootCFrame     = ClientCtx.setRootCFrame
 	local setFlatFacing     = ClientCtx.setFlatFacing
@@ -67,7 +63,7 @@ do (function()
 	function Combat.getNetMargin()
 		local okP, ping = pcall(function() return LocalPlayer:GetNetworkPing() end)
 		local p = (okP and type(ping) == "number" and ping > 0) and ping or 0.08
-		return math.clamp(p * 0.38, 0.09, 0.16)
+		return math.clamp(p * 0.55 + 0.08, 0.16, 0.28)
 	end
 
 	function Combat.notifyExternalSwing(durationSec, newComboIdx)
@@ -94,12 +90,21 @@ do (function()
 						Combat.comboIdx = a3
 					end
 					local now = os.clock()
-					Combat.nextSwingAt = math.max(Combat.nextSwingAt, now + 0.18)
+					Combat.nextSwingAt = math.max(Combat.nextSwingAt, now + 0.35)
+				end
+			elseif (evName == "Stagger" or evName == "Break" or evName == "Cancel" or evName == "Guard") then
+				local ch = getChar()
+				if ch and (a1 == ch or (type(a1) == "table" and a1.target == ch)) then
+					local lockDur = (evName == "Break") and 0.90 or ((evName == "Stagger") and 0.70 or 0.35)
+					Combat.nextSwingAt = math.max(Combat.nextSwingAt, os.clock() + lockDur)
 				end
 			elseif evName == "Hit" and type(a1) == "table" then
 				local ch = getChar()
 				if ch and a1.attacker == ch then
 					Combat.hitsLanded = Combat.hitsLanded + 1
+				elseif ch and a1.target == ch then
+					-- Hitstun lockout when we take damage so next swing is never sent during server stagger
+					Combat.nextSwingAt = math.max(Combat.nextSwingAt, os.clock() + 0.65)
 				end
 			end
 		end))
@@ -126,8 +131,6 @@ do (function()
 		local myPos = hrp.Position
 		local maxR = ignoreRange and nil or (tonumber(S.farm.maxRange) or 180)
 		local mobs = getAllMobs(maxR)
-		local allFloorMobs = (S.farm.prefer1v1 ~= false) and getAllMobs(nil) or nil
-		local myUid = LocalPlayer and LocalPlayer.UserId or 0
 
 		local zoneCF = (S.farm.mode == "Spawn Zone") and getSpawnZoneCFrame(S.farm.selectedZone) or nil
 		local best, bestScore = nil, math.huge
@@ -150,19 +153,6 @@ do (function()
 					end
 					if okMode then
 						local score = dPlayer
-						if S.farm.prefer1v1 ~= false and evaluateMobIsolation and not isBossModel(h) then
-							local hp = ClientCtx.getMobHP(h)
-							local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
-							local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
-							local engaged = (h:GetAttribute("LastHitBy") == myUid) or (hpPct < 0.98)
-							if engaged and dPlayer <= 34 then
-								-- Finish already-aggroed/damaged attackers first to shrink 1vMany -> 1v1 fast
-								score = dPlayer - 60 - (1 - hpPct) * 55
-							else
-								local iso = evaluateMobIsolation(h, allFloorMobs, myPos)
-								score = dPlayer + iso.penalty
-							end
-						end
 						if S.farm.mode == "Boss Priority" and isBossModel(h) then
 							score = score * 0.25
 						end
@@ -202,26 +192,6 @@ do (function()
 		elseif S.farm.mode == "Selected Mob" then
 			local sel = S.farm.selectedMobs
 			if type(sel) == "table" and next(sel) ~= nil then
-				-- 1) Prefer any live or lurking mob matching the selection on this floor (handles mobs without SpawnZones like CragLizard!)
-				local bestCF, bestName, bestD = nil, nil, math.huge
-				local myPos = hrp and hrp.Position or Vector3.zero
-				for _, h in ipairs(getAllMobs(nil, true)) do
-					local mId = getMobId(h) or ""
-					local mName = getMobDisplayName(h)
-					if sel[mId] == true or sel[mName] == true then
-						local cf = getMobCF(h)
-						if cf then
-							local d = (cf.Position - myPos).Magnitude
-							if d < bestD then
-								bestD = d
-								bestCF = cf
-								bestName = mName
-							end
-						end
-					end
-				end
-				if bestCF then return bestCF, bestName end
-				-- 2) Fallback to SpawnZones part matching the mob
 				local zcf, zName = getSpawnZoneForMob(sel)
 				if zcf then return zcf, zName end
 			end
@@ -266,9 +236,9 @@ do (function()
 		local cf = getMobCF(mob)
 		if not cf then return nil end
 		local rawReach = getMobReach(mob)
-		-- Cap effective Behind offset on huge bosses (e.g. Razorback Boar Z=16.1 -> reach=8.05) so we hug hindquarters cleanly inside weapon hitRange
-		local attachReach = (rawReach > 5.0) and (rawReach * 0.72) or rawReach
-		local dist = attachReach + (tonumber(S.farm.attackDist) or 3.5)
+		-- Keep standoff cleanly OUTSIDE mob/boss mesh (never clip inside Razorback Boar or large bosses!)
+		local attachReach = (rawReach > 5.0) and (rawReach * 0.96) or (rawReach + 0.65)
+		local dist = attachReach + math.max(tonumber(S.farm.attackDist) or 3.5, 3.2)
 		local mode = S.farm.positionMode or "Front"
 		if mode == "Above" then mode = "Front" end -- Grounded-only for anti-cheat safety
 
@@ -287,36 +257,10 @@ do (function()
 		if mode == "Orbit" then
 			Combat.orbitAngle = (Combat.orbitAngle + (tonumber(S.farm.orbitSpeed) or 2.6) * dt) % (math.pi * 2)
 			pos = basePos + Vector3.new(math.cos(Combat.orbitAngle) * dist, 0, math.sin(Combat.orbitAngle) * dist)
-		else
-			-- 1v1 safe-side standoff: if other aggressive/heavy mobs are near target, stand on the outward side
-			-- so target stays between us and the neighboring pack (maximizing clearance from neighbors' aggro circles)
-			local safePos = nil
-			if S.farm.prefer1v1 ~= false and evaluateMobIsolation and not isBossModel(mob) then
-				local nearAll = getAllMobs(95)
-				local iso = evaluateMobIsolation(mob, nearAll, nil)
-				if iso.awayDir then
-					local baseAng = math.atan2(iso.awayDir.Z, iso.awayDir.X)
-					for _, off in ipairs({ 0, 0.55, -0.55, 1.15, -1.15 }) do
-						local ang = baseAng + off
-						local cand = Vector3.new(basePos.X + math.cos(ang) * dist, basePos.Y, basePos.Z + math.sin(ang) * dist)
-						local cgy = findGroundY(cand.X, cand.Z, basePos.Y + 4, false)
-						if cgy ~= nil and math.abs(cgy - basePos.Y) <= 8 then
-							local grounded = Vector3.new(cand.X, cgy + 1.5, cand.Z)
-							if (not hasWallBetween) or not hasWallBetween(basePos, grounded) then
-								safePos = Vector3.new(cand.X, basePos.Y, cand.Z)
-								break
-							end
-						end
-					end
-				end
-			end
-			if safePos then
-				pos = safePos
-			elseif mode == "Front" then
-				pos = (yawCF * CFrame.new(0, 0, -dist)).Position
-			else -- "Behind"
-				pos = (yawCF * CFrame.new(0, 0, dist)).Position
-			end
+		elseif mode == "Front" then
+			pos = (yawCF * CFrame.new(0, 0, -dist)).Position
+		else -- "Behind"
+			pos = (yawCF * CFrame.new(0, 0, dist)).Position
 		end
 
 		local lookAt = Vector3.new(basePos.X, pos.Y, basePos.Z)
@@ -353,10 +297,12 @@ do (function()
 		-- Skip swinging while blocking, stunned, ragdolled, bound, paralysed, or drinking potion
 		if char:GetAttribute("Ragdolled") == true or char:GetAttribute("Blocking") == true then return end
 		local pe = ClientCtx.PE
+		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + 0.42) then
+			return
+		end
 		if pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
-			local pComp = (type(pe.getPingCompSec) == "function") and pe.getPingCompSec() or 0
 			local nextEta = pe.nextIncomingThreatEta()
-			if nextEta <= (0.48 + math.min(pComp, 0.25)) then
+			if nextEta <= 0.62 then
 				return
 			end
 		end
@@ -427,8 +373,8 @@ do (function()
 					LS.playSkillWindupAnim(char, chosenSk)
 					pcall(cr.FireServer, cr, "Skill", chosenSlot, aimDir, seq)
 					Combat.skillCooldowns[chosenSk.id] = now + (tonumber(chosenSk.cooldown) or 6)
-					Combat.nextSkillAt = now + wu + mot + postD + endL + 0.45
-					Combat.nextSwingAt = now + wu + mot + postD + endL + Combat.getNetMargin()
+					Combat.nextSkillAt = now + wu + mot + postD + endL + 0.55
+					Combat.nextSwingAt = now + wu + mot + postD + endL + 0.25 + Combat.getNetMargin()
 					Combat.lastSwingEndAt = Combat.nextSwingAt
 					Combat.comboIdx = 0
 					task.delay(math.max(wu, 0.15), function()
@@ -499,10 +445,10 @@ do (function()
 			local endLag = (mv and tonumber(mv.endlag)) or 0
 			local moveTotal = wu + mot + postD + endLag
 
-			-- Hold new swing if an incoming attack lands before this swing finishes (prevents server rejecting Block mid-swing)
+			-- Hold new swing if an incoming attack lands before this swing finishes (prevents server rejecting Block/Dodge mid-swing)
 			local pe = ClientCtx.PE
 			if S.parry.enabled and pe and type(pe.getSoonestIncomingEta) == "function" then
-				if pe.getSoonestIncomingEta(moveTotal + 0.08) ~= nil then
+				if pe.getSoonestIncomingEta(moveTotal + 0.22) ~= nil then
 					return
 				end
 			end
@@ -521,13 +467,16 @@ do (function()
 				if nextIdx == maxHits and cc and type(cc.comboCooldownFor) == "function" then
 					local okCd, cdVal = pcall(cc.comboCooldownFor, wType, haste)
 					if okCd and type(cdVal) == "number" then
-						extraComboCd = cdVal
+						extraComboCd = cdVal + 0.08
 					end
 				end
 			end
 
 			local seq = Combat.nextAttackSeq()
 			Combat.swingsTotal = Combat.swingsTotal + 1
+			if LocalPlayer:GetAttribute("Sprinting") == true then
+				pcall(cr.FireServer, cr, "Sprint", false)
+			end
 			setFlatFacing(char, mcf.Position)
 			pcall(cr.FireServer, cr, "Attack", moveTag, aimDir, seq)
 			LS.playAttackAnim(char, moveTag, nextIdx)
@@ -546,81 +495,12 @@ do (function()
 	-- Direct HRP CFrame (no R6 Head sink), verified ground Y only (nil-safe, <= 1.2 stud/frame Y clamp -> impossible to rocket!).
 	-- Keeps Combat noclip owner active while attached so Behind/Orbit never snags on ruin pillars, rocks, or fences.
 	local lastCombatAttachAt = 0
-	local lastCombatMoveAt = 0
-	local combatLastPos = nil
-	local combatProgressAt = 0
-	local combatChasing = false
-	local pullTargetRef = nil
-	local pullCountForTarget = 0
-	local lastPullOutAt = 0
-	local pullOutGoal = nil
-	local pullOutUntil = 0
-	local lastRepositionAt = 0
-
-	local function pickSafePullPoint(curPos, awayVec, stepDist, nearMobs, ignoreTarget, standH)
-		if not curPos or not awayVec then return nil end
-		local flat = Vector3.new(awayVec.X, 0, awayVec.Z)
-		if flat.Magnitude < 0.05 then return nil end
-		local baseAng = math.atan2(flat.Z, flat.X)
-		local bestPt, bestScore = nil, -math.huge
-		for _, off in ipairs({ 0, 0.45, -0.45, 0.90, -0.90, 1.35, -1.35 }) do
-			local ang = baseAng + off
-			local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
-			if not hasWallAhead(curPos, dir, stepDist + 1.5, true) then
-				local px = curPos.X + dir.X * stepDist
-				local pz = curPos.Z + dir.Z * stepDist
-				local pgy = findGroundY(px, pz, curPos.Y, false)
-				local mgy = findGroundY(curPos.X + dir.X * (stepDist * 0.5), curPos.Z + dir.Z * (stepDist * 0.5), curPos.Y, false)
-				if pgy ~= nil and mgy ~= nil and math.abs((pgy + standH) - curPos.Y) <= 4.0 and math.abs((mgy + standH) - curPos.Y) <= 4.0 then
-					local minOtherD = math.huge
-					local aggroViolations = 0
-					for _, o in ipairs(nearMobs) do
-						if o ~= ignoreTarget and isMobAlive(o) then
-							local ocf = getMobCF(o)
-							if ocf then
-								local oInfo = getMobAggroInfo and getMobAggroInfo(o) or nil
-								if (not oInfo) or oInfo.aggressive or oInfo.isHeavy then
-									local od = Vector3.new(px - ocf.Position.X, 0, pz - ocf.Position.Z).Magnitude
-									if od < minOtherD then minOtherD = od end
-									local effR = oInfo and math.max(oInfo.aggroRange, oInfo.isHeavy and 28 or 16) or 18
-									if od <= (effR + 2.0) then
-										aggroViolations = aggroViolations + (oInfo and oInfo.isHeavy and 3 or 1)
-									end
-								end
-							end
-						end
-					end
-					local score = math.min(minOtherD, 50) - (aggroViolations * 35) - (math.abs(off) * 4)
-					if score > bestScore then
-						bestScore = score
-						bestPt = Vector3.new(px, pgy + standH, pz)
-					end
-				end
-			end
-		end
-		return bestPt
-	end
-
 	local function engageTargetStep(target, dt, isActiveFn, allowLurking)
-		if not isMobAlive(target, allowLurking) then return end
 		local now = os.clock()
 		lastCombatAttachAt = now
-		if pullTargetRef ~= target then
-			pullTargetRef = target
-			pullCountForTarget = 0
-			pullOutGoal = nil
-			pullOutUntil = 0
-			combatChasing = false
-		end
-		local useSafeMove = (S.travel.safeMove ~= false)
-		local noclipEnabled = (S.travel.noclipTravel ~= false) or (S.player.noclip == true)
-		if (not useSafeMove) then
-			setNoclipOwner("Combat", true)
-		elseif not noclipEnabled then
-			setNoclipOwner("Combat", false)
-		end
+		setNoclipOwner("Combat", true)
 		local pe = ClientCtx.PE
-		if pe and type(pe.defendingUntil) == "number" and now < pe.defendingUntil then
+		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + 0.42) then
 			Combat.status = "Defending"
 			RunService.Heartbeat:Wait()
 			return
@@ -628,144 +508,15 @@ do (function()
 
 		local ch = getChar()
 		local hrp = getHRP(ch)
-		local hum = getHum(ch)
-
-		-- Active 1v1 edge-pull (lure engaged mob out of neighbors' aggro border) & anti-surround cone spacing
-		if useSafeMove and ch and hrp and hum and S.farm.prefer1v1 ~= false and not isBossModel(target) then
-			if pullOutGoal and now < pullOutUntil then
-				local dPull = Vector3.new(pullOutGoal.X - hrp.Position.X, 0, pullOutGoal.Z - hrp.Position.Z).Magnitude
-				if dPull <= 2.4 then
-					pullOutGoal = nil
-					pullOutUntil = 0
-				else
-					Combat.status = "Luring 1v1 -> " .. getMobDisplayName(target)
-					if noclipEnabled then
-						setNoclipOwner("Combat", true)
-					end
-					if type(ClientCtx.setTravelSpeedBypass) == "function" then
-						ClientCtx.setTravelSpeedBypass(math.clamp(tonumber(S.travel.glideSpeed) or 25, 16, 48))
-					end
-					if type(ClientCtx.setTravelSprint) == "function" then
-						ClientCtx.setTravelSprint(true)
-					end
-					if (now - lastCombatMoveAt) >= 0.08 then
-						lastCombatMoveAt = now
-						pcall(hum.MoveTo, hum, pullOutGoal)
-					end
-					local mcfPull = getMobCF(target)
-					if mcfPull and Vector3.new(mcfPull.Position.X - hrp.Position.X, 0, mcfPull.Position.Z - hrp.Position.Z).Magnitude <= (getMobReach(target) + 7.5) then
-						fireCombatRotation(target)
-					end
-					return
-				end
-			else
-				pullOutGoal = nil
-				local mcfChk = getMobCF(target)
-				if mcfChk then
-					local dToTgt = Vector3.new(mcfChk.Position.X - hrp.Position.X, 0, mcfChk.Position.Z - hrp.Position.Z)
-					if dToTgt.Magnitude <= (getMobReach(target) + 12) then
-						local myUid = LocalPlayer and LocalPlayer.UserId or 0
-						local tHp = ClientCtx.getMobHP(target)
-						local tMaxHp = tonumber(target:GetAttribute("MaxHealth")) or tonumber(target:GetAttribute("MaxHP")) or 0
-						local tgtEngaged = (target:GetAttribute("LastHitBy") == myUid) or (tMaxHp > 0 and tHp > 0 and tHp < tMaxHp)
-						local nearMobs = getAllMobs(52)
-						local borderCount, flanked = 0, false
-						local borderAwayX, borderAwayZ = 0, 0
-						local closeAwayX, closeAwayZ = 0, 0
-						local tgtDir = dToTgt.Magnitude > 0.2 and dToTgt.Unit or nil
-						for _, o in ipairs(nearMobs) do
-							if o ~= target and isMobAlive(o) then
-								local ocf = getMobCF(o)
-								if ocf then
-									local oInfo = getMobAggroInfo and getMobAggroInfo(o) or nil
-									if (not oInfo) or oInfo.aggressive or oInfo.isHeavy or o:GetAttribute("LastHitBy") == myUid then
-										local vx = hrp.Position.X - ocf.Position.X
-										local vz = hrp.Position.Z - ocf.Position.Z
-										local od = math.sqrt(vx * vx + vz * vz)
-										local effAggro = oInfo and math.max(oInfo.aggroRange, oInfo.isHeavy and 28 or 16) or 18
-										if od <= 14.5 then
-											local w = 1 / math.max(od, 3)
-											closeAwayX = closeAwayX + (vx / math.max(od, 0.2)) * w
-											closeAwayZ = closeAwayZ + (vz / math.max(od, 0.2)) * w
-											if tgtDir and od > 0.5 then
-												local toOther = Vector3.new(-vx / od, 0, -vz / od)
-												if tgtDir:Dot(toOther) < 0.20 then
-													flanked = true
-												end
-											end
-										elseif od <= (effAggro + 6.5) then
-											borderCount = borderCount + 1
-											local w = (oInfo and oInfo.isHeavy and 2.5 or 1.0) / math.max(od, 4)
-											borderAwayX = borderAwayX + (vx / math.max(od, 0.2)) * w
-											borderAwayZ = borderAwayZ + (vz / math.max(od, 0.2)) * w
-										end
-									end
-								end
-							end
-						end
-						local standH = getStandHeight(ch)
-						if flanked and (now - lastRepositionAt) >= 2.1 then
-							local allAway = Vector3.new(closeAwayX - (tgtDir and tgtDir.X * 0.4 or 0), 0, closeAwayZ - (tgtDir and tgtDir.Z * 0.4 or 0))
-							local stepPt = pickSafePullPoint(hrp.Position, allAway, 9.5, nearMobs, nil, standH)
-							if stepPt then
-								lastRepositionAt = now
-								pullOutGoal = stepPt
-								pullOutUntil = now + 0.55
-								pcall(hum.MoveTo, hum, stepPt)
-								return
-							end
-						elseif tgtEngaged and borderCount > 0 and pullCountForTarget < 2 and (now - lastPullOutAt) >= 3.2 then
-							local bAway = Vector3.new(borderAwayX, 0, borderAwayZ)
-							local lurePt = pickSafePullPoint(hrp.Position, bAway, 15.0, nearMobs, target, standH)
-							if lurePt then
-								lastPullOutAt = now
-								pullCountForTarget = pullCountForTarget + 1
-								pullOutGoal = lurePt
-								pullOutUntil = now + 1.05
-								Combat.status = "Luring 1v1 -> " .. getMobDisplayName(target)
-								pcall(hum.MoveTo, hum, lurePt)
-								return
-							end
-						end
-					end
-				end
-			end
-		end
-
 		local desiredCF = computeFarmTargetCF(target, dt)
 		if hrp and ch and desiredCF then
 			local flatToGoal = Vector3.new(desiredCF.Position.X - hrp.Position.X, 0, desiredCF.Position.Z - hrp.Position.Z)
 			local horizDist = flatToGoal.Magnitude
 			local mobR = getMobReach(target)
-			local mcfNow = getMobCF(target)
-			local posMode = S.farm.positionMode or "Front"
-			local flatToMob = mcfNow and Vector3.new(mcfNow.Position.X - hrp.Position.X, 0, mcfNow.Position.Z - hrp.Position.Z).Magnitude or horizDist
-			local minSafeDist = math.max(mobR + 1.0, 2.2)
-			local maxMeleeDist = mobR + math.max(tonumber(S.farm.attackDist) or 3.5, 3.0) + 1.2
-			local inFrontStand = (posMode == "Front" or posMode == "Above") and (flatToMob <= maxMeleeDist) and (flatToMob >= minSafeDist)
-			local tooCloseToMob = (flatToMob < minSafeDist)
-			local holdingMelee = useSafeMove and (inFrontStand or tooCloseToMob)
-
-			local noclipChase = (S.travel.noclipTravel ~= false) or (S.player.noclip == true)
-			local blockedDirect = (not holdingMelee) and (not noclipChase) and (horizDist > 4.5) and hasWallAhead(hrp.Position, flatToGoal, math.min(horizDist, 16))
-			local combatStuck = false
-			if useSafeMove and (not holdingMelee) and horizDist > 3.5 then
-				if (not combatLastPos) or (hrp.Position - combatLastPos).Magnitude > 1.2 then
-					combatLastPos = hrp.Position
-					combatProgressAt = now
-				elseif (now - combatProgressAt) >= 0.70 then
-					combatStuck = true
-					combatProgressAt = now
-				end
-			else
-				combatLastPos = hrp.Position
-				combatProgressAt = now
-			end
-			local glideThresh = useSafeMove
-				and ((blockedDirect or combatStuck) and 4 or math.max(18, mobR * 2.0 + 8))
-				or (blockedDirect and math.max(24, mobR * 2.2 + (tonumber(S.farm.attackDist) or 3.5) + 8) or math.max(52, mobR * 2.5 + 16))
-			if (not holdingMelee) and horizDist > glideThresh then
-				Combat.status = (useSafeMove and "Moving -> " or "Gliding -> ") .. getMobDisplayName(target)
+			-- Long-range glide threshold scales with mob size so flipping Front->Behind on huge bosses never triggers moveToCFrame ping-pong!
+			local glideThresh = math.max(24, mobR * 2.2 + (tonumber(S.farm.attackDist) or 3.5) + 8)
+			if horizDist > glideThresh then
+				Combat.status = "Gliding -> " .. getMobDisplayName(target)
 				moveToCFrame(desiredCF, nil, function()
 					if (type(isActiveFn) == "function" and not isActiveFn()) or isGuardPaused() or (not isMobAlive(target, allowLurking)) then
 						return true
@@ -773,10 +524,9 @@ do (function()
 					local liveCF = getMobCF(target)
 					local curH = getHRP()
 					if liveCF and curH then
-						-- Cancel long-range move early ONLY when close AND line-of-sight is actually clear (no fence/wall ping-pong!)
-						local toGoal = Vector3.new(desiredCF.Position.X - curH.Position.X, 0, desiredCF.Position.Z - curH.Position.Z)
-						local dGoal = toGoal.Magnitude
-						if dGoal <= 9.0 and (dGoal < 2.5 or not hasWallAhead(curH.Position, toGoal, dGoal)) then
+						-- Cancel long-range glide only when close to the ACTUAL desired Behind/Orbit point, not just mob center!
+						local dGoal = Vector3.new(desiredCF.Position.X - curH.Position.X, 0, desiredCF.Position.Z - curH.Position.Z).Magnitude
+						if dGoal <= 4.5 then
 							return true
 						end
 						if (liveCF.Position - desiredCF.Position).Magnitude > (mobR + 24) then
@@ -785,111 +535,18 @@ do (function()
 					end
 					return false
 				end)
-			elseif useSafeMove and hum then
-				local mcf = mcfNow or getMobCF(target)
-				-- Hysteresis deadband prevents Chasing <-> Fighting flicker & Sprint/WalkSpeed stutter
-				local isFrontOrAbove = (posMode == "Front" or posMode == "Above")
-				local startChaseD = isFrontOrAbove and (maxMeleeDist + 1.0) or 3.4
-				local stopChaseD = isFrontOrAbove and math.max(minSafeDist, maxMeleeDist - 0.9) or 1.9
-				local measDist = isFrontOrAbove and flatToMob or horizDist
-				local wasChasing = combatChasing
-				if tooCloseToMob then
-					combatChasing = false
-				elseif not combatChasing and measDist > startChaseD then
-					combatChasing = true
-				elseif combatChasing and measDist <= stopChaseD then
-					combatChasing = false
-				end
-				if combatChasing then
-					Combat.status = "Chasing -> " .. getMobDisplayName(target)
-					if noclipChase then
-						setNoclipOwner("Combat", true)
-					end
-					local chaseSpd = math.clamp(tonumber(S.travel.glideSpeed) or 25, 16, 65)
-					if ClientCtx.MovementStatus and type(ClientCtx.MovementStatus.speedCap) == "number" then
-						chaseSpd = math.min(chaseSpd, ClientCtx.MovementStatus.speedCap)
-					end
-					if type(ClientCtx.setTravelSpeedBypass) == "function" then
-						ClientCtx.setTravelSpeedBypass(chaseSpd)
-					end
-					if type(ClientCtx.setTravelSprint) == "function" then
-						ClientCtx.setTravelSprint(horizDist > 4.0 or chaseSpd > 17.5)
-					end
-					local moveGoal = desiredCF.Position
-					local gy = findGroundY(moveGoal.X, moveGoal.Z, hrp.Position.Y)
-					local wallBlk = noclipChase
-						and (type(ClientCtx.hasThickObstacleAhead) == "function" and ClientCtx.hasThickObstacleAhead(hrp.Position, flatToGoal.Unit, math.min(horizDist, 7.5)) or false)
-						or hasWallAhead(hrp.Position, flatToGoal.Unit, math.min(horizDist, 7.5))
-					if gy == nil or wallBlk then
-						if mcf then
-							local dist = math.max(mobR + (tonumber(S.farm.attackDist) or 3.5), 2.5)
-							local fwd = mcf.LookVector
-							local baseAng = math.atan2(fwd.Z, fwd.X)
-							for _, off in ipairs({ 1.57, -1.57, 0.78, -0.78, 0 }) do
-								local ang = baseAng + off
-								local ax = mcf.Position.X + math.cos(ang) * dist
-								local az = mcf.Position.Z + math.sin(ang) * dist
-								local agy = findGroundY(ax, az, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
-								if agy ~= nil then
-									local dVec = Vector3.new(ax - hrp.Position.X, 0, az - hrp.Position.Z)
-									local candBlk = dVec.Magnitude >= 0.2 and (
-										noclipChase
-										and (type(ClientCtx.hasThickObstacleAhead) == "function" and ClientCtx.hasThickObstacleAhead(hrp.Position, dVec.Unit, math.min(dVec.Magnitude, 6.5)) or false)
-										or hasWallAhead(hrp.Position, dVec.Unit, math.min(dVec.Magnitude, 6.5))
-									)
-									if not candBlk then
-										moveGoal = Vector3.new(ax, agy + getStandHeight(ch), az)
-										break
-									end
-								end
-							end
-						end
-					end
-					if (now - lastCombatMoveAt) >= 0.10 then
-						lastCombatMoveAt = now
-						pcall(hum.MoveTo, hum, moveGoal)
-					end
-				else
-					Combat.status = "Fighting -> " .. getMobDisplayName(target)
-					-- Release Combat noclip while standing in melee so taking hits/knockback NEVER causes depenetration sky-flings!
-					setNoclipOwner("Combat", false)
-					if wasChasing then
-						if type(ClientCtx.setTravelSpeedBypass) == "function" then
-							ClientCtx.setTravelSpeedBypass(nil)
-						end
-						if type(ClientCtx.setTravelSprint) == "function" then
-							ClientCtx.setTravelSprint(false)
-						end
-						pcall(hum.MoveTo, hum, hrp.Position)
-					end
-					if mcf then
-						setFlatFacing(ch, mcf.Position)
-					end
-				end
 			elseif horizDist > 0.55 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 48)
-				if S.guard.antiDetect and type(ClientCtx.getLegalMaxSpeed) == "function" then
-					local _, legalTop = ClientCtx.getLegalMaxSpeed()
-					followSpd = math.min(followSpd, math.max(15, legalTop * 0.94))
-				end
-				local stepCap = tonumber(S.travel.safeStepMax) or 1.4
-				if S.guard.antiDetect then
-					stepCap = math.min(stepCap, 1.4)
-				end
-				local step = math.min(horizDist, followSpd * dt, stepCap)
+				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 16, 48)
+				local step = math.min(horizDist, followSpd * dt, tonumber(S.travel.safeStepMax) or 1.4)
 				local flatDir = flatToGoal.Unit
 				local nextX = hrp.Position.X + flatDir.X * step
 				local nextZ = hrp.Position.Z + flatDir.Z * step
 				local standH = getStandHeight(ch)
-				local mcf = getMobCF(target)
 				local gy = findGroundY(nextX, nextZ, hrp.Position.Y)
-				-- On steep hills (e.g. Crag Lizard slopes in The Withered Grove), retry using mob's Y as reference!
-				if gy == nil and mcf then
-					gy = findGroundY(nextX, nextZ, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
-				end
+				local mcf = getMobCF(target)
 				-- Never let attachBehind clip through a hollow mountain wall or step over void (gy == nil)!
-				if gy == nil or (gy + standH - hrp.Position.Y) > 12 then
+				if gy == nil or (gy + standH - hrp.Position.Y) > 7 then
 					local foundSafe = false
 					if mcf then
 						local dist = math.max(getMobReach(target) + (tonumber(S.farm.attackDist) or 3.5), 2.5)
@@ -900,14 +557,14 @@ do (function()
 							local ang = baseAng + off
 							local ax = mcf.Position.X + math.cos(ang) * dist
 							local az = mcf.Position.Z + math.sin(ang) * dist
-							local agy = findGroundY(ax, az, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
-							if agy ~= nil and math.abs((agy + standH) - hrp.Position.Y) <= 14 then
+							local agy = findGroundY(ax, az, mcf.Position.Y)
+							if agy ~= nil and math.abs((agy + standH) - hrp.Position.Y) <= 8 then
 								local aDelta = Vector3.new(ax - hrp.Position.X, 0, az - hrp.Position.Z)
 								if aDelta.Magnitude > 0.1 then
 									local aStep = math.min(aDelta.Magnitude, step)
 									local sx = hrp.Position.X + aDelta.Unit.X * aStep
 									local sz = hrp.Position.Z + aDelta.Unit.Z * aStep
-									local sgy = findGroundY(sx, sz, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
+									local sgy = findGroundY(sx, sz, hrp.Position.Y)
 									if sgy ~= nil then
 										nextX, nextZ, gy = sx, sz, sgy
 										foundSafe = true
@@ -924,7 +581,7 @@ do (function()
 					end
 				end
 				if gy ~= nil then
-					local dy = math.clamp((gy + standH) - hrp.Position.Y, -2.0, 1.8)
+					local dy = math.clamp((gy + standH) - hrp.Position.Y, -1.6, 1.2)
 					local nextY = hrp.Position.Y + dy
 					local nextPos = Vector3.new(nextX, nextY, nextZ)
 					local look = mcf and Vector3.new(mcf.Position.X, nextPos.Y, mcf.Position.Z) or (nextPos + hrp.CFrame.LookVector)
@@ -981,30 +638,8 @@ do (function()
 				target = addMob
 				Combat.currentTarget = addMob
 			end
-		elseif target and isMobAlive(target) and S.farm.prefer1v1 ~= false and not isBossModel(target) then
-			-- If multiple mobs are crowding us, focus-fire the weakest close attacker first to shrink 1vMany -> 1v1
-			local curHrp = getHRP()
-			if curHrp then
-				local curHp = ClientCtx.getMobHP(target)
-				local bestWeak, bestWeakHp = nil, curHp * 0.65
-				for _, h in ipairs(getAllMobs(18)) do
-					if h ~= target and not isBossModel(h) then
-						local ohp = ClientCtx.getMobHP(h)
-						local oMax = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
-						if ohp > 0 and oMax > 0 and ohp < oMax and ohp <= 95 and ohp < bestWeakHp then
-							bestWeak = h
-							bestWeakHp = ohp
-						end
-					end
-				end
-				if bestWeak then
-					target = bestWeak
-					Combat.currentTarget = bestWeak
-				end
-			end
 		end
 		if not target or not isMobAlive(target) then
-			target = nil
 			-- 1) Prefer nearby boss adds if inside a Boss Room (X > 4000)
 			local curHrp = getHRP()
 			if curHrp and curHrp.Position.X > 4000 then

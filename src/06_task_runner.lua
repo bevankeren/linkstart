@@ -56,9 +56,6 @@ do (function()
 	end
 
 	local function getCurrentFloor()
-		if type(ClientCtx.getCurrentFloor) == "function" then
-			return ClientCtx.getCurrentFloor()
-		end
 		return tonumber(LocalPlayer:GetAttribute("Floor")) or 1
 	end
 
@@ -336,10 +333,7 @@ do (function()
 		regConn(qe.OnClientEvent:Connect(function(evName, npc, node, opts, questList)
 			if not isAliveEpoch() then return end
 			if evName ~= "Dialogue" or type(npc) ~= "string" or type(node) ~= "string" then return end
-			if node == "End" then
-				QR.dialogueEndedAt = os.clock()
-				return
-			end
+			if node == "End" then return end
 			local now = os.clock()
 			local scriptInitiated = (QR.desiredAction ~= nil) or ((S.quest.enabled or S.level.enabled) and (now - (QR.lastTalkAt or 0)) <= 4.5)
 			if not (scriptInitiated or S.quest.autoDialogue) then
@@ -359,42 +353,6 @@ do (function()
 		end))
 	end)
 
-	-- Computes an unobstructed, grounded radial standoff CFrame toward `fromPos` (default fallback = +Z)
-	-- so rotated forges and cliffside ore veins never send the player into a wall or rock behind them.
-	local function findOpenApproachCF(targetPos, fromPos, standoff)
-		local r = tonumber(standoff) or 4.0
-		local flat = fromPos and Vector3.new(fromPos.X - targetPos.X, 0, fromPos.Z - targetPos.Z) or Vector3.zero
-		local baseAng = (flat.Magnitude > 0.2) and math.atan2(flat.Z, flat.X) or (math.pi * 0.5)
-		local rp = RaycastParams.new()
-		rp.FilterType = Enum.RaycastFilterType.Exclude
-		local ex = {}
-		local ch = getChar()
-		if ch then table.insert(ex, ch) end
-		rp.FilterDescendantsInstances = ex
-
-		for _, off in ipairs({ 0, 0.65, -0.65, 1.3, -1.3, 2.1, -2.1, 3.14 }) do
-			local ang = baseAng + off
-			local cx = targetPos.X + math.cos(ang) * r
-			local cz = targetPos.Z + math.sin(ang) * r
-			local gHit = Workspace:Raycast(Vector3.new(cx, targetPos.Y + 6.0, cz), Vector3.new(0, -14.0, 0), rp)
-			if gHit and gHit.Material ~= Enum.Material.Water and math.abs(gHit.Position.Y - targetPos.Y) <= 5.5 then
-				local cand = Vector3.new(cx, gHit.Position.Y + 2.75, cz)
-				local wallHit = Workspace:Raycast(cand + Vector3.new(0, 0.5, 0), Vector3.new(targetPos.X - cx, 0, targetPos.Z - cz), rp)
-				local blocked = false
-				if wallHit and wallHit.Instance and wallHit.Instance:IsA("BasePart") and wallHit.Instance.CanCollide then
-					local sz = wallHit.Instance.Size
-					if math.min(sz.X, sz.Z) >= 7.0 and sz.Y >= 7.5 then
-						blocked = true
-					end
-				end
-				if not blocked then
-					return CFrame.new(cand)
-				end
-			end
-		end
-		return CFrame.new(targetPos.X + math.cos(baseAng) * r, targetPos.Y + 2.0, targetPos.Z + math.sin(baseAng) * r)
-	end
-
 	function ClientCtx.talkToNPC(npcId, abortFn)
 		local cf = getNPCCFrame(npcId)
 		local rem = LS.getRemotes()
@@ -406,13 +364,10 @@ do (function()
 				if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
 					return true
 				end
-				local curH = getHRP()
-				if curH and (cf.Position - curH.Position).Magnitude <= 10.0 then
-					return true
-				end
 				-- Once the live NPC streams into ClientVillagers and is close, break early to lock onto live model
 				local liveM = findVillagerNPC(npcId)
-				if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 11.0 then
+				local curH = getHRP()
+				if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 12 then
 					return true
 				end
 				return false
@@ -425,34 +380,14 @@ do (function()
 			hrp = getHRP()
 			if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
 				moveToCFrame(cf, nil, function()
-					if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
-						return true
-					end
-					local curH = getHRP()
-					return curH ~= nil and (cf.Position - curH.Position).Magnitude <= 10.0
+					return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
 				end)
 			end
 		end
 		hrp = getHRP()
 		if cf and hrp and (cf.Position - hrp.Position).Magnitude <= 18 then
-			local talkStartedAt = os.clock()
-			QR.lastTalkAt = talkStartedAt
+			QR.lastTalkAt = os.clock()
 			pcall(qr.FireServer, qr, "Talk", npcId)
-			-- Wait for server Dialogue nodes + 0.18s choice steps to finish before returning
-			-- so talkWithFailGuard does not falsely count 0ms latency as a quest failure.
-			local waitUntil = talkStartedAt + 2.6
-			while os.clock() < waitUntil and isAliveEpoch() do
-				if isGuardPaused() or (type(abortFn) == "function" and abortFn()) then break end
-				if (QR.dialogueEndedAt or 0) >= talkStartedAt then
-					task.wait(0.12)
-					break
-				end
-				local nowT = os.clock()
-				local waitingFirst = (nowT - talkStartedAt) < 0.65 and (QR.lastDialogueAt or 0) < talkStartedAt
-				local activeDlg = (nowT - (QR.lastDialogueAt or 0)) < 0.85
-				if not waitingFirst and not activeDlg then break end
-				task.wait(0.15)
-			end
 			return true
 		end
 		return false
@@ -511,9 +446,6 @@ do (function()
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
 		local mobs = getAllMobs(nil, includeLurking)
-		local evalIso = ClientCtx.evaluateMobIsolation
-		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
-		local myUid = LocalPlayer and LocalPlayer.UserId or 0
 		local best, bestScore = nil, math.huge
 		for _, h in ipairs(mobs) do
 			if getMobId(h) == mobId then
@@ -521,18 +453,7 @@ do (function()
 				if cf then
 					local d = (cf.Position - hrp.Position).Magnitude
 					local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
-					local hp = ClientCtx.getMobHP(h)
-					local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
-					local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 					local score = d + (isLurk and 60 or 0)
-					if prefer1v1 and not isBossModel(h) then
-						local engaged = (h:GetAttribute("LastHitBy") == myUid) or (hpPct < 0.98)
-						if engaged and d <= 34 then
-							score = d - 55 - (1 - hpPct) * 50
-						else
-							score = score + evalIso(h, mobs, hrp.Position).penalty
-						end
-					end
 					if score < bestScore then
 						best = h
 						bestScore = score
@@ -776,7 +697,7 @@ do (function()
 						local hrp = getHRP()
 						local np = node:GetPivot().Position
 						if hrp and (hrp.Position - np).Magnitude > 8 then
-							moveToCFrame(findOpenApproachCF(np, hrp.Position, 3.8), nil, function()
+							moveToCFrame(CFrame.new(np + Vector3.new(0, 2.5, 4)), nil, function()
 								return (not S.quest.enabled) or isGuardPaused() or (node:GetAttribute("Depleted") == true)
 							end)
 						end
@@ -942,7 +863,7 @@ do (function()
 		for _, dr in ipairs(droppers) do
 			local mInfo = md[dr.mobId]
 			local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-			local isBoss = mInfo and (mInfo.boss == true or type(mInfo.boss) == "table" or mInfo.miniboss == true)
+			local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
 			if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]) and mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
 				local hasHere = (getSpawnZoneForMob(dr.mobId) ~= nil) or (findMobById(dr.mobId) ~= nil)
 				if hasHere then
@@ -968,61 +889,29 @@ do (function()
 	local function findFreshMobById(mobId, now, includeLurking)
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
-		local allMobs = getAllMobs(nil, includeLurking)
-		local evalIso = ClientCtx.evaluateMobIsolation
-		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
-		local myUid = LocalPlayer and LocalPlayer.UserId or 0
-
 		-- Target stickiness: stay locked on current target until it dies (prevents dropping 16 HP mobs & pulling 3v1!)
-		-- Exception in 1v1 mode: if another same-id attacker within 16 studs is nearly dead (<65% of current HP), finish it first!
 		local cur = LV.stuckMob
 		if cur and isMobAlive(cur, includeLurking) and getMobId(cur) == mobId and not isMobBlacklisted(cur, now) then
 			if not (S.farm.skipShelled and cur:GetAttribute("Shelled") == true) then
 				local curCF = getMobCF(cur)
 				if curCF and (curCF.Position - hrp.Position).Magnitude <= 80 then
-					if prefer1v1 and not isBossModel(cur) then
-						local curHp = ClientCtx.getMobHP(cur)
-						local bestFin, bestFinHp = nil, curHp * 0.65
-						for _, h in ipairs(allMobs) do
-							if h ~= cur and getMobId(h) == mobId and not isMobBlacklisted(h, now) then
-								local hcf = getMobCF(h)
-								if hcf and (hcf.Position - hrp.Position).Magnitude <= 16 then
-									local ohp = ClientCtx.getMobHP(h)
-									local oMax = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
-									if ohp > 0 and oMax > 0 and ohp < (oMax * 0.55) and ohp < bestFinHp then
-										bestFin = h
-										bestFinHp = ohp
-									end
-								end
-							end
-						end
-						if bestFin then return bestFin end
-					end
 					return cur
 				end
 			end
 		end
 		local best, bestScore = nil, math.huge
-		for _, h in ipairs(allMobs) do
+		for _, h in ipairs(getAllMobs(nil, includeLurking)) do
 			if getMobId(h) == mobId and not isMobBlacklisted(h, now) then
 				if not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 					local cf = getMobCF(h)
 					if cf then
 						local d = (cf.Position - hrp.Position).Magnitude
-						-- Strongly prefer finishing already-damaged nearby awake mobs; otherwise prefer isolated 1v1 edge mobs
+						-- Strongly prefer finishing already-damaged nearby awake mobs; still wake Lurking/Burrowed quest mobs if needed
 						local hp = ClientCtx.getMobHP(h)
 						local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
 						local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 						local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
 						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0)
-						if prefer1v1 and not isBossModel(h) then
-							local engaged = (h:GetAttribute("LastHitBy") == myUid) or (hpPct < 0.98)
-							if engaged and d <= 34 then
-								score = d - 55 - (1 - hpPct) * 50
-							else
-								score = score + evalIso(h, allMobs, hrp.Position).penalty
-							end
-						end
 						if score < bestScore then best = h; bestScore = score end
 					end
 				end
@@ -1256,12 +1145,9 @@ do (function()
 					if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
 						return true
 					end
-					local curH = getHRP()
-					if curH and (cf.Position - curH.Position).Magnitude <= 10.0 then
-						return true
-					end
 					local liveM = findVillagerNPC(npcId)
-					if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 11.0 then
+					local curH = getHRP()
+					if liveM and liveM:IsA("PVInstance") and curH and (liveM:GetPivot().Position - curH.Position).Magnitude <= 12 then
 						return true
 					end
 					return false
@@ -1273,11 +1159,7 @@ do (function()
 				hrp = getHRP()
 				if hrp and (cf.Position - hrp.Position).Magnitude > 10 then
 					moveToCFrame(cf, nil, function()
-						if (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn()) then
-							return true
-						end
-						local curH = getHRP()
-						return curH ~= nil and (cf.Position - curH.Position).Magnitude <= 10.0
+						return (not isAliveEpoch()) or isGuardPaused() or (type(abortFn) == "function" and abortFn())
 					end)
 				end
 			end
@@ -1361,15 +1243,12 @@ do (function()
 				return "need_gather", bestMissing
 			end
 
-			-- Stream forge if needed by gliding to giverNpc or Blacksmith
+			-- Stream forge if needed by gliding to giverNpc (e.g. Blacksmith Hagen)
 			local forge, forgeCF = findNearestForge()
-			if not (forge and forgeCF) then
-				local streamNpc = (type(giverNpc) == "string" and getNPCCFrame(giverNpc)) and giverNpc or "Blacksmith"
-				if getNPCCFrame(streamNpc) then
-					glideToNPC(streamNpc, abortFn)
-					task.wait(0.25)
-					forge, forgeCF = findNearestForge()
-				end
+			if not (forge and forgeCF) and type(giverNpc) == "string" then
+				glideToNPC(giverNpc, abortFn)
+				task.wait(0.25)
+				forge, forgeCF = findNearestForge()
 			end
 			if not (forge and forgeCF) then return "fail" end
 
@@ -1393,15 +1272,8 @@ do (function()
 			end
 
 			local hrp = getHRP()
-			local fdata = LS.shared("ForgeData")
-			local barCF = nil
-			if hrp and fdata and type(fdata.barFor) == "function" then
-				local okB, b = pcall(fdata.barFor, forge, hrp.Position)
-				if okB and typeof(b) == "CFrame" then barCF = b end
-			end
 			if hrp and (forgeCF.Position - hrp.Position).Magnitude > 10 then
-				local approachCF = barCF or findOpenApproachCF(forgeCF.Position, hrp.Position, 4.5)
-				moveToCFrame(approachCF, nil, abortFn)
+				moveToCFrame(forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
 			end
 			hrp = getHRP()
 			if not hrp or (forgeCF.Position - hrp.Position).Magnitude > 16 then
@@ -1420,7 +1292,9 @@ do (function()
 					task.wait(0.30)
 				end
 			end
-			if not barCF and fdata and type(fdata.barFor) == "function" then
+			local fdata = LS.shared("ForgeData")
+			local barCF = nil
+			if fdata and type(fdata.barFor) == "function" then
 				local okB, b = pcall(fdata.barFor, forge, hrp.Position)
 				if okB then barCF = b end
 			end
@@ -1591,14 +1465,8 @@ do (function()
 				LV.status = "Auto Craft Weapon"
 				LV.targetText = tostring(cand.def.name or cand.itemId)
 				local hrp = getHRP()
-				local fdata = LS.shared("ForgeData")
-				local barCF = nil
-				if hrp and fdata and type(fdata.barFor) == "function" then
-					local okB, b = pcall(fdata.barFor, cand.forge, hrp.Position)
-					if okB and typeof(b) == "CFrame" then barCF = b end
-				end
 				if hrp and (cand.forgeCF.Position - hrp.Position).Magnitude > 10 then
-					moveToCFrame(barCF or findOpenApproachCF(cand.forgeCF.Position, hrp.Position, 4.5), nil, abortFn)
+					moveToCFrame(cand.forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
 				end
 				hrp = getHRP()
 				if not hrp or (cand.forgeCF.Position - hrp.Position).Magnitude > 16 then
@@ -2203,7 +2071,7 @@ do (function()
 				if offer.kind == "kill" and type(offer.mob) == "string" then
 					local mInfo = md[offer.mob]
 					local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-					local isBoss = mInfo and (mInfo.boss == true or type(mInfo.boss) == "table" or mInfo.miniboss == true)
+					local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
 					if mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
 						local zcf, zName = getSpawnZoneForMob(offer.mob)
 						local live = findFreshMobById(offer.mob, os.clock())
@@ -2398,15 +2266,9 @@ do (function()
 
 		local ds = LV.dailyState
 		if ds.streakClaimed == false then
-			if LV.isInGroup == nil then
-				local okGrp, inGrp = pcall(LocalPlayer.IsInGroup, LocalPlayer, game.CreatorId)
-				LV.isInGroup = okGrp and inGrp == true
-			end
-			if LV.isInGroup then
-				LV.lastDailyAt = now
-				pcall(dr.FireServer, dr, "Streak")
-				return false
-			end
+			LV.lastDailyAt = now
+			pcall(dr.FireServer, dr, "Streak")
+			return false
 		end
 		if type(ds.offers) == "table" then
 			for idx, offer in ipairs(ds.offers) do
@@ -2479,7 +2341,7 @@ do (function()
 				local mInfo = md[obj.mob]
 				if type(mInfo) == "table" then
 					local mLvl = tonumber(mInfo.level) or 1
-					local isFullBoss = (mInfo.boss == true or type(mInfo.boss) == "table")
+					local isFullBoss = mInfo.boss == true
 					local isMini = mInfo.miniboss == true
 					if isFullBoss then
 						-- Instanced Floor Bosses (e.g. Illfang behind BossDoor) cannot be farmed in overworld unless includeBosses is explicitly enabled
@@ -2498,6 +2360,24 @@ do (function()
 				-- Only accept collect quests whose item drops from a safe mob on the current floor
 				if not resolveCollectQuestMob(obj.item, myLevel) then
 					return false
+				end
+			elseif obj.kind == "deliver" and type(obj.item) == "string" then
+				-- Skip active deliver quests if the required delivery item (e.g. HuntersStew) is not in inventory
+				local qsNow = LS.ps("QuestState")
+				local qEntry = qsNow and type(qsNow.quests) == "table" and qId and qsNow.quests[qId]
+				if type(qEntry) == "table" and qEntry.state == "active" then
+					local inv = LS.ps("InventoryState")
+					local have = 0
+					if inv and type(inv.items) == "table" then
+						for _, it in ipairs(inv.items) do
+							if type(it) == "table" and (it.id == obj.item or it.item == obj.item) then
+								have = have + (tonumber(it.count) or tonumber(it.qty) or 1)
+							end
+						end
+					end
+					if have <= 0 then
+						return false
+					end
 				end
 			elseif obj.kind == "gather" or obj.kind == "craft" or obj.kind == "carry" then
 				-- Only auto-run gather/craft/carry when driven by Main Quest chain (prevents detouring into random side crafts)
@@ -2598,42 +2478,18 @@ do (function()
 				if ncf and hrp and (ncf.Position - hrp.Position).Magnitude > 45 then
 					LV.status = "Glide -> " .. tostring(giverNpc)
 					LV.targetText = "Stream " .. tostring(itemId) .. " nodes"
-					moveToCFrame(findOpenApproachCF(ncf.Position, hrp.Position, 5.0), nil, abortFn)
+					moveToCFrame(ncf + Vector3.new(0, 1.5, 4), nil, abortFn)
 					task.wait(0.35)
 					node, reach = findGatherNodeForItem(itemId)
 				end
 			end
 		end
-		if not node then
-			-- If matching gather nodes exist nearby in Depleted state, wait for respawn instead of failing/blacklisting
-			local hrp = getHRP()
-			local myPos = hrp and hrp.Position or Vector3.zero
-			local ldata = LS.shared("LifeSkillData")
-			local gTable = ldata and type(ldata.Gathering) == "table" and ldata.Gathering or {}
-			for _, g in ipairs(CollectionService:GetTagged("GatherNode")) do
-				if g:IsA("PVInstance") and g:GetAttribute("Depleted") == true then
-					local cfg = gTable[g:GetAttribute("NodeType")]
-					local match = (type(cfg) == "table" and cfg.item == itemId)
-					if not match and type(cfg) == "table" and type(cfg.drops) == "table" then
-						for _, dr in ipairs(cfg.drops) do
-							if type(dr) == "table" and dr.item == itemId then match = true; break end
-						end
-					end
-					if match and (g:GetPivot().Position - myPos).Magnitude <= 85 then
-						LV.status = "Wait Ore Respawn"
-						LV.targetText = tostring(itemId)
-						task.wait(0.75)
-						return true
-					end
-				end
-			end
-			return false
-		end
+		if not node then return false end
 
 		local np = node:GetPivot().Position
 		local hrp = getHRP()
 		if hrp and (np - hrp.Position).Magnitude > math.max((reach or 7) - 1.5, 4.5) then
-			moveToCFrame(findOpenApproachCF(np, hrp.Position, 3.8), nil, abortFn)
+			moveToCFrame(CFrame.new(np + Vector3.new(0, 2, 3.5)), nil, abortFn)
 		end
 		hrp = getHRP()
 		if not hrp or (np - hrp.Position).Magnitude > (reach or 7) + 4 then
@@ -2665,26 +2521,11 @@ do (function()
 	end
 
 	local function talkWithFailGuard(qId, npcId, now)
-		local qs = LS.ps("QuestState")
-		local qd = LS.shared("QuestData")
-		local beforeState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
 		local ok = ClientCtx.talkToNPC(npcId, function() return not S.level.enabled end)
-		local afterState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
-		if ok and beforeState ~= nil and afterState == beforeState then
-			local syncWait = os.clock() + 0.9
-			while os.clock() < syncWait and isAliveEpoch() do
-				afterState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
-				if afterState ~= beforeState then break end
-				task.wait(0.15)
-			end
-		end
-		local progressed = ok and (beforeState == nil or afterState ~= beforeState)
-		if not progressed then
+		if not ok then
 			LV.questFailCount[qId] = (LV.questFailCount[qId] or 0) + 1
-			if LV.questFailCount[qId] >= 5 then
-				local isMain = (qs and type(qs.isMain) == "function" and qs.isMain(qId))
-					or (qd and type(qd[qId]) == "table" and qd[qId].main == true)
-				LV.questBlacklist[qId] = os.clock() + (isMain and 25 or 45)
+			if LV.questFailCount[qId] >= 3 then
+				LV.questBlacklist[qId] = now + 90
 				LV.questFailCount[qId] = 0
 			end
 		else
@@ -2711,7 +2552,7 @@ do (function()
 					if type(mId) == "string" and mId ~= "" then
 						local info = md[mId]
 						local mLvl = (info and tonumber(info.level)) or 1
-						local isBoss = (info and (info.boss == true or type(info.boss) == "table" or info.miniboss == true)) or false
+						local isBoss = (info and (info.boss == true or info.miniboss == true)) or false
 						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
 						local entry = candidates[mId]
 						local dZone = (p.Position - myPos).Magnitude
@@ -2739,10 +2580,7 @@ do (function()
 			end
 		end
 
-		local liveSnapshot = getAllMobs(nil)
-		local evalIso = ClientCtx.evaluateMobIsolation
-		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
-		for _, h in ipairs(liveSnapshot) do
+		for _, h in ipairs(getAllMobs(nil)) do
 			if not isMobBlacklisted(h, now) and not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 				local mId = getMobId(h)
 				if type(mId) == "string" and mId ~= "" then
@@ -2751,9 +2589,8 @@ do (function()
 						local d = (cf.Position - myPos).Magnitude
 						local info = md[mId]
 						local mLvl = (info and tonumber(info.level)) or 1
-						local isBoss = isBossModel(h) or (info and (info.boss == true or type(info.boss) == "table" or info.miniboss == true)) or false
+						local isBoss = isBossModel(h) or (info and (info.boss == true or info.miniboss == true)) or false
 						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
-						local effLiveScore = d + ((prefer1v1 and not isBoss) and evalIso(h, liveSnapshot, myPos).penalty or 0)
 						local entry = candidates[mId]
 						if not entry then
 							entry = {
@@ -2767,13 +2604,11 @@ do (function()
 								zoneDist = d,
 								liveMob = h,
 								liveDist = d,
-								liveIsoScore = effLiveScore,
 							}
 							candidates[mId] = entry
-						elseif effLiveScore < (entry.liveIsoScore or entry.liveDist) then
+						elseif d < entry.liveDist then
 							entry.liveMob = h
 							entry.liveDist = d
-							entry.liveIsoScore = effLiveScore
 						end
 					end
 				end
@@ -2857,18 +2692,7 @@ do (function()
 			if hpPct <= 62 then
 				tryUseHealPotionNow(now)
 			end
-			-- Early tactical disengage if actively dogpiled by >=3 close mobs while <=55% HP (prevents burst deaths!)
-			local closeHostiles = 0
-			if S.farm.prefer1v1 ~= false and hpPct <= 55 then
-				local myUid = LocalPlayer and LocalPlayer.UserId or 0
-				for _, m in ipairs(getAllMobs(16)) do
-					local oInfo = ClientCtx.getMobAggroInfo and ClientCtx.getMobAggroInfo(m) or nil
-					if (not oInfo) or oInfo.aggressive or oInfo.isHeavy or m:GetAttribute("LastHitBy") == myUid then
-						closeHostiles = closeHostiles + 1
-					end
-				end
-			end
-			if hpPct <= 38 or (closeHostiles >= 3 and hpPct <= 55) then
+			if hpPct <= 38 then
 				LV.retreating = true
 			elseif hpPct >= 75 then
 				LV.retreating = false
