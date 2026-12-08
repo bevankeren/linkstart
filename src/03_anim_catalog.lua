@@ -371,16 +371,22 @@ do (function()
 					local wu = tonumber(sk.windup) or 0.5
 					local mot = tonumber(sk.motion) or 0.3
 					local hitList = {}
-					local maxRng, maxWid = 8, 8
+					local leapCfg = type(sk.leap) == "table" and sk.leap or nil
+					local defaultRng = leapCfg and (tonumber(leapCfg.radius) or 10) or 8
+					local maxRng, maxWid = defaultRng, defaultRng
 					if type(sk.hits) == "table" then
 						for _, h in ipairs(sk.hits) do
 							if type(h) == "table" and type(h.at) == "number" then
-								maxRng = math.max(maxRng, tonumber(h.range) or 8)
-								maxWid = math.max(maxWid, tonumber(h.width) or 8)
+								local hr = tonumber(h.range)
+								local hw = tonumber(h.width)
+								if not hr or hr <= 0 then hr = defaultRng end
+								if not hw or hw <= 0 then hw = defaultRng end
+								maxRng = math.max(maxRng, hr)
+								maxWid = math.max(maxWid, hw)
 								hitList[#hitList + 1] = {
 									at    = h.at,
-									range = tonumber(h.range) or 8,
-									width = tonumber(h.width) or 8,
+									range = hr,
+									width = hw,
 									area  = tonumber(h.area),
 									cutAt = tonumber(h.cutAt),
 								}
@@ -389,6 +395,10 @@ do (function()
 					end
 					if #hitList == 0 then
 						hitList[1] = { at = math.max(mot * 0.5, 0.1), range = maxRng, width = maxWid }
+					end
+					local dashReach = 0
+					if type(sk.dash) == "table" then
+						dashReach = (tonumber(sk.dash.speed) or 0) * (tonumber(sk.dash.duration) or 0)
 					end
 					PE.skillById[sid] = {
 						id          = sid,
@@ -401,6 +411,10 @@ do (function()
 						range       = maxRng,
 						width       = maxWid,
 						leap        = sk.leap ~= nil,
+						leapCfg     = leapCfg,
+						spin        = sk.spin ~= nil,
+						dashReach   = dashReach,
+						raw         = sk,
 						unblockable = sk.unblockable == true or sk.tell == "unblockable",
 						tell        = sk.tell,
 					}
@@ -483,11 +497,15 @@ do (function()
 									duration    = tonumber(a.duration) or 0,
 									interval    = tonumber(a.interval) or 0.3,
 									speed       = tonumber(a.speed) or 0,
+									walk        = tonumber(a.walk) or 0,
+									defScale    = tonumber(m.scale) or 1,
 									hits        = hitCount,
 									hitsTable   = type(a.hits) == "table" and a.hits or nil,
 									blows       = type(a.blows) == "table" and a.blows or nil,
 									tell        = tell,
 									unblockable = isUnblockable,
+									jumpOnly    = a.jumpOnly == true,
+									storm       = type(a.storm) == "table" and a.storm or nil,
 									relentless  = a.relentless == true,
 									noAutoParry = a.noAutoParry == true,
 									feint       = a.feint ~= nil,

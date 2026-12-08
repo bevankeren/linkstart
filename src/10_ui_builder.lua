@@ -186,21 +186,9 @@ do (function()
 			return opt
 		end
 
-		-- Dynamic Mob & Zone lists from live game
+		-- Dynamic Mob & Zone lists filtered strictly to the CURRENT floor (clean, level-sorted, zero cross-floor clutter)
 		local zoneNames = ClientCtx.getSpawnZoneNames()
-		local mobNames = {}
-		do
-			local md = LS.shared("MobData")
-			if type(md) == "table" then
-				for k, v in pairs(md) do
-					if type(k) == "string" and type(v) == "table" and v.attacks then
-						table.insert(mobNames, k)
-					end
-				end
-			end
-			table.sort(mobNames)
-			if #mobNames == 0 then mobNames = { "FrenzyBoar", "Wolf", "TruffleMole", "RuinKoboldTrooper" } end
-		end
+		local mobNames = (type(ClientCtx.getFloorMobIds) == "function") and ClientCtx.getFloorMobIds() or { "FrenzyBoar", "Wolf", "TruffleMole", "RuinKoboldTrooper" }
 
 		local catCombat   = Window:AddCategory("Combat")
 		local catWorld    = Window:AddCategory("World")
@@ -256,8 +244,8 @@ do (function()
 			depZone:SetupDependencies({ { ddMode, "Spawn Zone" } })
 
 			gbL:AddDropdown("FarmPosMode", {
-				Text = "Position", Default = (S.farm.positionMode == "Above") and "Behind" or S.farm.positionMode,
-				Values = { "Behind", "Orbit", "Front" },
+				Text = "Position", Default = (S.farm.positionMode == "Above") and "Front" or S.farm.positionMode,
+				Values = { "Front", "Behind", "Orbit" },
 				Callback = function(v) S.farm.positionMode = v end,
 			})
 			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 2, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
@@ -266,6 +254,7 @@ do (function()
 			bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
 				{ "Auto Attack", "autoAttack" },
 				{ "Heavy Finisher", "autoHeavy" },
+				{ "Prefer 1v1 (Isolate)", "prefer1v1" },
 				{ "Auto Collect Drops", "autoCollectDrops" },
 			}, "Unsheathe, full combo chain & smooth glide are built in")
 
@@ -516,8 +505,8 @@ do (function()
 				Callback = function(v) S.fish.waterFilter = v end,
 			})
 			local tgFishUG = gbR:AddToggle("FishUnderground", {
-				Text = "Underground Safe Fish", Default = S.fish.underground,
-				Tooltip = "Tucks beneath solid shoreline while fishing so mobs/players can't hit you (auto-surfaces on ServerMove)",
+				Text = "Underground Safe Fish (Risky)", Default = S.fish.underground,
+				Tooltip = "WARNING: Underground CFrame hold + noclip can trigger MoveWatch; leave OFF for safety",
 				Callback = function(v) S.fish.underground = v; notifyToggle("Underground Fish", v) end,
 			})
 			local depFishUG = gbR:AddDependencyBox()
@@ -627,20 +616,30 @@ do (function()
 				end
 			end })
 			gbL:AddDivider()
-			gbL:AddButton({ Text = "Glide to F1 Labyrinth (BaseCamp)", Func = function()
-				if type(ClientCtx.travelToF1Labyrinth) == "function" then
-					ClientCtx.travelToF1Labyrinth()
+			gbL:AddButton({ Text = "Glide to Labyrinth (Auto Floor)", Func = function()
+				if type(ClientCtx.travelToLabyrinth) == "function" then
+					ClientCtx.travelToLabyrinth()
 				end
 			end })
-			gbL:AddButton({ Text = "Glide to F1 BossDoor (Safe)", Func = function()
-				if type(ClientCtx.travelToF1BossDoor) == "function" then
-					ClientCtx.travelToF1BossDoor()
+			gbL:AddButton({ Text = "Glide to BossDoor (Safe Auto Floor)", Func = function()
+				if type(ClientCtx.travelToBossDoor) == "function" then
+					ClientCtx.travelToBossDoor()
 				end
 			end })
 
+			gbR:AddToggle("SafeMoveMode", {
+				Text = "Physics Speed Bypass (Anti-MoveWatch)", Default = S.travel.safeMove,
+				Tooltip = "Grounded Humanoid:MoveTo + NavMesh + CombatClient.updateWalkSpeed bypass (zero CFrame-TP)",
+				Callback = function(v) S.travel.safeMove = v end,
+			})
+			gbR:AddToggle("TravelNoclip", {
+				Text = "Travel & Combat Noclip", Default = S.travel.noclipTravel,
+				Tooltip = "Anti-snag noclip while moving/chasing over solid ground (auto-restores collision when idle)",
+				Callback = function(v) S.travel.noclipTravel = v end,
+			})
 			gbR:AddSlider("GlideSpeed", {
-				Text = "Glide Speed", Default = S.travel.glideSpeed, Min = 20, Max = 85, Rounding = 0, Suffix = " st/s",
-				Tooltip = "Terrain-hugging safe glide (keep <= 48 st/s to avoid ServerMove)",
+				Text = "Move / Bypass Speed", Default = S.travel.glideSpeed, Min = 16, Max = 65, Rounding = 0, Suffix = " st/s",
+				Tooltip = "Default 25 st/s stays inside legal Sprint cap (25.6 st/s); raises with Windrunner",
 				Callback = function(v) S.travel.glideSpeed = v; S.ui.glideSpeed = v end,
 			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
@@ -658,6 +657,11 @@ do (function()
 			local gbR = tab:AddRightGroupbox("Camera & Lighting")
 
 			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
+			local tgSpeed = gbL:AddToggle("CharSpeedBoost", { Text = "WalkSpeed Bypass", Default = S.player.speedBoost, Tooltip = "Always apply custom WalkSpeed via CombatClient.updateWalkSpeed bypass", Callback = function(v) S.player.speedBoost = v end })
+			local depSpeed = gbL:AddDependencyBox()
+			depSpeed:SetupDependencies({ { tgSpeed, true } })
+			depSpeed:AddSlider("CharWalkSpeed", { Text = "Bypass WalkSpeed", Default = S.player.walkSpeed, Min = 16, Max = 65, Rounding = 0, Suffix = " st/s", Callback = function(v) S.player.walkSpeed = v end })
+			gbL:AddToggle("CharAutoRodeo", { Text = "Auto Rodeo (Mole Mount)", Default = S.player.autoRodeo, Tooltip = "Automatically balances inside green zone & braces dives during Giant Truffle Mole rodeo", Callback = function(v) S.player.autoRodeo = v end })
 			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
 			local tgPot = gbL:AddToggle("CharAutoPot", {
 				Text = "Auto Heal (Food + Potion)", Default = S.player.autoPotion,
@@ -693,6 +697,14 @@ do (function()
 			local depProx = gbL:AddDependencyBox()
 			depProx:SetupDependencies({ { tgProx, true } })
 			depProx:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
+			gbL:AddToggle("GuardBlockGroup", { Text = "Block Group Join Prompts", Default = S.guard.blockGroupPrompt, Tooltip = "Blocks DailyClient/ThanksClient community join modal popups", Callback = function(v) S.guard.blockGroupPrompt = v end })
+			gbL:AddToggle("GuardBlockServerMove", { Text = "Block ServerMove Rollback", Default = S.guard.blockServerMove, Tooltip = "Disables MoveClient ServerMove rubberband listener (use carefully)", Callback = function(v)
+				if type(ClientCtx.setBlockServerMove) == "function" then
+					ClientCtx.setBlockServerMove(v)
+				else
+					S.guard.blockServerMove = v
+				end
+			end })
 			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 48 | Corrections: 0", true)
 
 			local tgWh = gbR:AddToggle("WebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
@@ -720,7 +732,15 @@ do (function()
 				{ "Gathering Nodes", "gathering" },
 				{ "Ground Drops", "drops" },
 			})
-			gbL:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1200, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
+			bindFlags(gbL, "EspStyle", "ESP Elements", S.esp, {
+				{ "2D Boxes", "boxes" },
+				{ "Names", "names" },
+				{ "Distance", "distance" },
+				{ "Health Bar", "healthBar" },
+				{ "Tracers", "tracers" },
+				{ "3D Chams", "chams" },
+			})
+			gbL:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
 
 			local tgRadar = gbR:AddToggle("EspRadar", { Text = "2D Minimap Radar", Default = S.esp.radar, Callback = function(v) S.esp.radar = v end })
 			local depRadar = gbR:AddDependencyBox()
@@ -990,7 +1010,8 @@ do (function()
 				end
 				if ui.lblGuardStatus and ClientCtx.MovementStatus then
 					local ms = ClientCtx.MovementStatus
-					ui.lblGuardStatus:SetText(("Anti-Detect: Safe | Speed: %d | Corrections: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0))
+					local acBlocked = (ClientCtx.AcBypass and ClientCtx.AcBypass.getStats().stats.clientErrorsBlocked) or 0
+					ui.lblGuardStatus:SetText(("Anti-Detect: Safe | Speed: %d | Corr: %d | AC Blocked: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0, acBlocked))
 				end
 				if ui.lblPerfStatus and ClientCtx.PerfState then
 					local ps = ClientCtx.PerfState

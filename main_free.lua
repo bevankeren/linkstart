@@ -275,7 +275,7 @@ local S = {
 		mode              = "Nearest Mob",     -- "Nearest Mob" | "Selected Mob" | "Spawn Zone" | "Boss Priority"
 		selectedMobs      = {},
 		selectedZone      = "F1 North Gate",
-		positionMode      = "Behind",          -- "Behind" | "Orbit" | "Front" | "Above"
+		positionMode      = "Front",           -- "Front" | "Behind" | "Orbit"
 		attackDist        = 3.5,
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
@@ -289,6 +289,7 @@ local S = {
 		skillSlots        = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true },
 		autoUnsheathe     = true,
 		autoCollectDrops  = true,
+		prefer1v1         = true,
 		skipShelled       = true,
 		skipLurking       = true,
 		useSmoothGlide    = true,
@@ -306,7 +307,7 @@ local S = {
 		holdMs            = 210,               -- Guard hold duration ms before release
 		minReactMs        = 15,                -- Ignore impacts below minReactMs unless instant reactive
 		pingComp          = true,
-		pingWeight        = 0.90,
+		pingWeight        = 0.88,
 		predictVel        = true,
 		hitboxCheck       = true,
 		faceAttacker      = true,
@@ -393,8 +394,10 @@ local S = {
 	},
 
 	travel = {
-		glideSpeed        = 42,                -- Safe default <= 48 studs/s to minimize ServerMove rubberbands
-		safeStepMax       = 3.2,
+		safeMove          = true,              -- Physics Humanoid:MoveTo + NavMesh + WalkSpeed Bypass (zero CFrame-TP)
+		noclipTravel      = true,              -- Enable anti-snag noclip during travel & combat chase (auto-restores when idle)
+		glideSpeed        = 25,                -- Legal-range Sprint speed (25 <= 25.6 MoveSpeed.top), backed off if ServerMove fires
+		safeStepMax       = 1.4,
 		autoSettle        = true,
 		wallAvoid         = true,              -- Horizontal raycast obstacle avoidance with sticky lateral detour
 		selectedZone      = "F1 North Gate",
@@ -403,7 +406,10 @@ local S = {
 
 	player = {
 		antiAfk           = true,              -- Safe VirtualUser anti-AFK (never touches Player.Idled!)
-		autoSprint        = false,             -- Uses CombatRequest("Sprint", true), never writes WalkSpeed!
+		autoSprint        = false,             -- Uses CombatRequest("Sprint", true), never writes WalkSpeed directly
+		speedBoost        = false,             -- Always-on manual WalkSpeed bypass (uses hooked CombatClient.updateWalkSpeed)
+		walkSpeed         = 42,                -- Manual WalkSpeed bypass target (st/s)
+		autoRodeo         = true,              -- Auto-steer (A/D) & auto-brace during Giant Truffle Mole rodeo taming
 		autoPotion        = false,
 		potionHpPct       = 45,
 		autoUnstuck       = true,
@@ -416,6 +422,8 @@ local S = {
 
 	guard = {
 		antiDetect        = true,              -- Strict anti-tamper & ServerMove protection
+		blockServerMove   = false,             -- Optional: disable MoveClient ServerMove rollback handler
+		blockGroupPrompt  = true,              -- Suppress DailyClient/ThanksClient GroupService:PromptJoinAsync spam
 		playerProximity   = false,
 		proximityRange    = 65,
 		staffGuard        = true,              -- Uses ReplicatedStorage.Shared.Admins, GameMaster & CmdrModerator flags
@@ -431,16 +439,22 @@ local S = {
 		players           = false,
 		gathering         = false,
 		drops             = false,
+		boxes             = true,
+		names             = true,
+		distance          = true,
+		healthBar         = true,
+		tracers           = false,
+		chams             = true,
 		radar             = false,
 		radarRange        = 220,
-		maxDist           = 450,
+		maxDist           = 600,
 	},
 
 	ui = {
 		theme             = "Fluffy",
 		notifySide        = "Right",
 		hideName          = false,
-		glideSpeed        = 48,
+		glideSpeed        = 25,
 	},
 
 	perf = {
@@ -820,28 +834,37 @@ local function isLocalAlive()
 	return true
 end
 
-local _recentPingPeak, _recentPingAt = 0.06, 0
+local _pingEma, _pingJitter, _pingLastSampleAt = 0.06, 0.0, 0
 local function getPingSec()
-	local best = 0
+	local raw = 0
 	local ok, np = pcall(function() return LocalPlayer:GetNetworkPing() end)
-	if ok and type(np) == "number" and np >= 0 and np < 2 then
-		best = math.max(best, np)
+	if ok and type(np) == "number" and np > 0 and np < 2 then
+		raw = math.max(raw, np)
 	end
 	local ok2, statPing = pcall(function()
 		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() / 1000
 	end)
-	if ok2 and type(statPing) == "number" and statPing >= 0 and statPing < 2 then
-		best = math.max(best, statPing)
+	if ok2 and type(statPing) == "number" and statPing > 0 and statPing < 2 then
+		raw = math.max(raw, statPing)
 	end
+	if raw <= 0 then return _pingEma end
 	local now = os.clock()
-	if best >= _recentPingPeak or (now - _recentPingAt) > 4.0 then
-		_recentPingPeak = best > 0 and best or 0.06
-		_recentPingAt = now
-	elseif best > 0 then
-		-- Prevent transient 12ms Data Ping dips from under-compensating parry lead mid-fight
-		best = math.max(best, _recentPingPeak * 0.85)
+	if _pingLastSampleAt == 0 or (now - _pingLastSampleAt) > 5.0 then
+		_pingEma = raw
+		_pingJitter = 0
+	else
+		local diff = math.abs(raw - _pingEma)
+		_pingJitter = _pingJitter * 0.80 + math.min(diff, 0.12) * 0.20
+		-- Smooth EMA: reacts to genuine ping shifts without over-biasing parries early on transient spikes
+		local alpha = (raw > _pingEma) and 0.30 or 0.18
+		_pingEma = _pingEma + (raw - _pingEma) * alpha
 	end
-	return best > 0 and best or 0.06
+	_pingLastSampleAt = now
+	return _pingEma
+end
+
+local function getPingJitterSec()
+	return math.clamp(_pingJitter or 0, 0, 0.06)
 end
 
 local function getMobCF(handleOrModel)
@@ -926,6 +949,34 @@ local function isBossModel(mob)
 	return h:GetAttribute("Boss") == true or h:GetAttribute("Miniboss") == true
 end
 
+-- Verified against StarterPlayer.StarterPlayerScripts.CombatClient state.unseen (PlaceVersion 3682):
+-- CombatService Phantom spawns an invisible non-player character copy with Torso/UpperTorso & Head Transparency >= 0.99.
+local function isPhantomModel(model)
+	if typeof(model) ~= "Instance" or not model:IsA("Model") then
+		return false
+	end
+	if Players:GetPlayerFromCharacter(model) ~= nil then
+		return false
+	end
+	local po = LS.shared("PlayerOf")
+	if po and type(po.character) == "function" then
+		local ok, pl = pcall(po.character, model)
+		if ok and pl ~= nil then
+			return false
+		end
+	end
+	local torso = model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+	local head = model:FindFirstChild("Head")
+	if torso and head and torso:IsA("BasePart") and head:IsA("BasePart") then
+		local torsoInvis = (torso.Transparency >= 0.99) or (torso.LocalTransparencyModifier >= 0.99)
+		local headInvis  = (head.Transparency  >= 0.99) or (head.LocalTransparencyModifier  >= 0.99)
+		if torsoInvis and headInvis then
+			return true
+		end
+	end
+	return false
+end
+
 local function getMobDisplayName(mob)
 	if not mob then return "Mob" end
 	local h = resolveMobHandle(mob) or mob
@@ -960,6 +1011,128 @@ local function getAllMobs(maxDist, includeLurking)
 		end
 	end
 	return out
+end
+
+-- Exact MobData aggro profile (verified against ReplicatedStorage.Shared.MobData on PlaceVersion 3682)
+local function getMobAggroInfo(mob)
+	local mId = getMobId(mob)
+	local md = LS.shared("MobData")
+	local mobsTbl = (type(md) == "table" and (md.Mobs or md)) or nil
+	local info = (mobsTbl and mId and type(mobsTbl[mId]) == "table") and mobsTbl[mId] or nil
+	local aggressive = (info and info.aggressive == true) or false
+	local aggroRange = (info and tonumber(info.aggroRange)) or (aggressive and 20 or 0)
+	local maxHp = (info and tonumber(info.maxHealth)) or tonumber(mob and mob:GetAttribute("MaxHealth")) or tonumber(mob and mob:GetAttribute("MaxHP")) or 0
+	local isHeavy = isBossModel(mob) or (info and (info.boss == true or type(info.boss) == "table" or info.miniboss == true)) or (maxHp >= 600)
+	if isHeavy and aggroRange < 26 then
+		aggroRange = 28
+		aggressive = true
+	end
+	return {
+		aggressive = aggressive,
+		aggroRange = aggroRange,
+		leashRange = (info and tonumber(info.leashRange)) or 100,
+		runSpeed   = (info and tonumber(info.runSpeed)) or 14,
+		isHeavy    = isHeavy,
+		maxHp      = maxHp,
+	}
+end
+
+-- Point-to-segment horizontal distance (XZ plane) for checking if an approach line cuts through another mob's aggro circle
+local function pointToSegmentDistXZ(px, pz, ax, az, bx, bz)
+	local abx, abz = bx - ax, bz - az
+	local lenSq = abx * abx + abz * abz
+	if lenSq < 1e-4 then
+		return math.sqrt((px - ax) * (px - ax) + (pz - az) * (pz - az))
+	end
+	local t = math.clamp(((px - ax) * abx + (pz - az) * abz) / lenSq, 0, 1)
+	local cx, cz = ax + abx * t, az + abz * t
+	return math.sqrt((px - cx) * (px - cx) + (pz - cz) * (pz - cz))
+end
+
+-- Score how isolated a candidate mob is for clean 1v1 combat:
+-- Penalizes neighboring aggressive mobs within their real MobData aggroRange + fight margin,
+-- heavily penalizes nearby bosses/minibosses, penalizes approach lines cutting through a pack,
+-- and computes the safest outward repulsion vector (awayDir) to keep target between us and neighbors.
+local function evaluateMobIsolation(mob, allMobs, myPos)
+	local res = {
+		crowdCount      = 0,
+		heavyNear       = 0,
+		pathPackCount   = 0,
+		penalty         = 0,
+		awayDir         = nil,
+		minNeighborDist = math.huge,
+		packCentroid    = nil,
+	}
+	local mcf = getMobCF(mob)
+	if not mcf then return res end
+	local mPos = mcf.Position
+	local list = allMobs or getAllMobs(nil)
+	local myUid = LocalPlayer and LocalPlayer.UserId or 0
+
+	local repX, repZ = 0, 0
+	local sumX, sumZ, sumW = 0, 0, 0
+
+	for _, o in ipairs(list) do
+		if o ~= mob and isMobAlive(o) then
+			local ocf = getMobCF(o)
+			if ocf then
+				local oPos = ocf.Position
+				local dx = mPos.X - oPos.X
+				local dz = mPos.Z - oPos.Z
+				local dMob = math.sqrt(dx * dx + dz * dz)
+				local oInfo = getMobAggroInfo(o)
+				local engagedWithUs = (o:GetAttribute("LastHitBy") == myUid)
+				if oInfo.aggressive or oInfo.isHeavy or engagedWithUs then
+					local effAggro = math.max(oInfo.aggroRange, oInfo.isHeavy and 28 or 16)
+					local pullRad = effAggro + (oInfo.isHeavy and 10.0 or 6.5)
+					if dMob < res.minNeighborDist then
+						res.minNeighborDist = dMob
+					end
+					if dMob <= pullRad then
+						res.crowdCount = res.crowdCount + 1
+						local prox = 1.0 - math.clamp(dMob / math.max(pullRad, 1), 0, 1)
+						if oInfo.isHeavy then
+							res.heavyNear = res.heavyNear + 1
+							res.penalty = res.penalty + 165 + prox * 85
+						else
+							res.penalty = res.penalty + 48 + prox * 42
+						end
+					end
+					-- Repulsion field extends slightly beyond pullRad so safe-side positioning stays comfortably outside aggro circles
+					if dMob <= (effAggro + 14.0) then
+						local w = (oInfo.isHeavy and 2.8 or 1.0) / math.max(dMob, 4.0)
+						if dMob > 0.2 then
+							repX = repX + (dx / dMob) * w
+							repZ = repZ + (dz / dMob) * w
+						end
+						sumX = sumX + oPos.X * w
+						sumZ = sumZ + oPos.Z * w
+						sumW = sumW + w
+					end
+					-- Penalize targets whose straight approach from player crosses another aggressive mob's aggro circle
+					if myPos and dMob > 6 then
+						local dMy = math.sqrt((oPos.X - myPos.X) ^ 2 + (oPos.Z - myPos.Z) ^ 2)
+						if dMy > effAggro + 2 then
+							local segD = pointToSegmentDistXZ(oPos.X, oPos.Z, myPos.X, myPos.Z, mPos.X, mPos.Z)
+							if segD <= (effAggro + 2.5) then
+								res.pathPackCount = res.pathPackCount + 1
+								res.penalty = res.penalty + (oInfo.isHeavy and 90 or 34)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local repLen = math.sqrt(repX * repX + repZ * repZ)
+	if repLen > 1e-4 then
+		res.awayDir = Vector3.new(repX / repLen, 0, repZ / repLen)
+	end
+	if sumW > 0 then
+		res.packCentroid = Vector3.new(sumX / sumW, mPos.Y, sumZ / sumW)
+	end
+	return res
 end
 
 local function getSpawnZoneNames()
@@ -1049,17 +1222,81 @@ ClientCtx.MovementStatus = {
 	quarantineState = "READY",
 }
 
-local function setNoclipOwner(owner, on)
-	_noclipOwners[owner] = on and true or nil
-	if on then
-		local ch = getChar()
-		if ch then
-			for _, p in ipairs(ch:GetDescendants()) do
-				if p:IsA("BasePart") and p.CanCollide then
-					p.CanCollide = false
-				end
+local function getLegalMaxSpeed()
+	local sp = game:GetService("StarterPlayer")
+	local baseWS = tonumber(sp and sp.CharacterWalkSpeed) or 16
+	local ms = LS.shared("MoveSpeed")
+	local ss = LS.shared("StatSkills")
+	local gearSpd = tonumber(LocalPlayer:GetAttribute("GearSpeed")) or 0
+	local memSpd = tonumber(LocalPlayer:GetAttribute("MemTravelSpeed")) or 0
+	local race = LocalPlayer:GetAttribute("Race")
+	local inCombat = (Workspace:GetServerTimeNow() < (tonumber(LocalPlayer:GetAttribute("EnemyCombatUntil")) or 0))
+		or (Workspace:GetServerTimeNow() < (tonumber(LocalPlayer:GetAttribute("PlayerCombatUntil")) or 0))
+		or (LocalPlayer:GetAttribute("AntiCrystalSince") ~= nil)
+	local bonus = gearSpd + (inCombat and 0 or memSpd)
+	local hasWind = false
+	if ss and type(ss.has) == "function" then
+		local okW, resW = pcall(ss.has, LocalPlayer, "Windrunner")
+		hasWind = okW and resW == true
+	end
+	if type(ms) == "table" and type(ms.walk) == "function" and type(ms.top) == "function" then
+		local okWalk, walkSpd = pcall(ms.walk, baseWS, bonus)
+		local okTop, topSpd = pcall(ms.top, baseWS, bonus, race, hasWind)
+		local w = (okWalk and type(walkSpd) == "number" and walkSpd > 0) and walkSpd or baseWS
+		local t = (okTop and type(topSpd) == "number" and topSpd > 0) and topSpd or (w * 1.6)
+		local isSprint = (LocalPlayer:GetAttribute("Sprinting") == true)
+		return w, t, isSprint and t or w
+	end
+	local isSprint = (LocalPlayer:GetAttribute("Sprinting") == true)
+	return baseWS, baseWS * 1.6, isSprint and (baseWS * 1.6) or baseWS
+end
+
+local _origCollide = setmetatable({}, { __mode = "k" })
+
+local function restoreCharCollision(ch)
+	ch = ch or getChar()
+	if not ch then return end
+	local hum = getHum(ch)
+	local isR6 = hum and hum.RigType == Enum.HumanoidRigType.R6
+	for _, p in ipairs(ch:GetDescendants()) do
+		if p:IsA("BasePart") then
+			local orig = _origCollide[p]
+			if orig ~= nil then
+				p.CanCollide = orig
+				_origCollide[p] = nil
+			elseif p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head" then
+				p.CanCollide = true
+			elseif p.Name == "HumanoidRootPart" and isR6 then
+				p.CanCollide = false
 			end
 		end
+	end
+end
+
+local function recordAndDisableCollision(ch)
+	if not ch then return end
+	for _, p in ipairs(ch:GetDescendants()) do
+		if p:IsA("BasePart") and p.CanCollide then
+			if _origCollide[p] == nil then
+				_origCollide[p] = true
+			end
+			p.CanCollide = false
+		end
+	end
+end
+
+local function setNoclipOwner(owner, on)
+	if on and S.travel.safeMove and (S.travel.noclipTravel == false) and (owner == "Glide" or owner == "Combat") then
+		_noclipOwners[owner] = nil
+		return
+	end
+	_noclipOwners[owner] = on and true or nil
+	local ch = getChar()
+	if not ch then return end
+	if on then
+		recordAndDisableCollision(ch)
+	elseif (not S.player.noclip) and next(_noclipOwners) == nil then
+		restoreCharCollision(ch)
 	end
 end
 
@@ -1126,29 +1363,96 @@ local function isFoliageOrDecor(inst)
 	return false
 end
 
-local function hasWallAhead(pos, flatDir, probeDist)
+local function hasWallAhead(pos, flatDir, probeDist, physicalMode)
 	if not pos or not flatDir or flatDir.Magnitude < 0.05 then return false end
 	local rp = buildWorldRaycastParams()
-	local dir = flatDir.Unit * (probeDist or 7.5)
-	local hitMid = Workspace:Raycast(pos + Vector3.new(0, 1.5, 0), dir, rp)
-	if hitMid and hitMid.Instance and hitMid.Instance.CanCollide and not isFoliageOrDecor(hitMid.Instance) and math.abs(hitMid.Normal.Y) < 0.45 then
-		return true, hitMid
-	end
-	local hitHigh = Workspace:Raycast(pos + Vector3.new(0, 3.4, 0), dir, rp)
-	if hitHigh and hitHigh.Instance and hitHigh.Instance.CanCollide and not isFoliageOrDecor(hitHigh.Instance) and math.abs(hitHigh.Normal.Y) < 0.45 then
-		return true, hitHigh
+	local unit = Vector3.new(flatDir.X, 0, flatDir.Z)
+	if unit.Magnitude < 0.05 then return false end
+	unit = unit.Unit
+	local right = Vector3.new(-unit.Z, 0, unit.X)
+	local dist = probeDist or 7.5
+	local dir = unit * dist
+	local checkAllSolid = (physicalMode == nil) and (S.travel.safeMove ~= false) or (physicalMode == true)
+	-- Ankle (-1.5), waist (-0.2), chest (+0.8), head (+1.5), and wide shoulder whiskers (±1.45)
+	-- so corner lookahead and direct-clear never clip doorframes, porch pillars, or tree trunks.
+	local offsets = {
+		Vector3.new(0, -1.5, 0),
+		Vector3.new(0, -0.2, 0),
+		Vector3.new(0, 0.8, 0),
+		Vector3.new(0, 1.5, 0),
+		right * 1.45 + Vector3.new(0, -0.8, 0),
+		-right * 1.45 + Vector3.new(0, -0.8, 0),
+		right * 1.35 + Vector3.new(0, 0.5, 0),
+		-right * 1.35 + Vector3.new(0, 0.5, 0),
+	}
+	for _, off in ipairs(offsets) do
+		local hit = Workspace:Raycast(pos + off, dir, rp)
+		if hit and hit.Instance and hit.Material ~= Enum.Material.Water then
+			local inst = hit.Instance
+			local isSolid = inst:IsA("Terrain") or (inst:IsA("BasePart") and inst.CanCollide)
+			if isSolid and (checkAllSolid or not isFoliageOrDecor(inst)) and math.abs(hit.Normal.Y) < 0.48 then
+				return true, hit
+			end
+		end
 	end
 	return false
 end
 
-local function findGroundY(x, z, startY, allowHighRoof)
+local function isLowJumpableAhead(pos, flatDir, probeDist)
+	if not pos or not flatDir or flatDir.Magnitude < 0.05 then return false end
+	local unit = Vector3.new(flatDir.X, 0, flatDir.Z)
+	if unit.Magnitude < 0.05 then return false end
+	unit = unit.Unit
+	local rp = buildWorldRaycastParams()
+	local dir = unit * (probeDist or 4.5)
+	local lowHit = Workspace:Raycast(pos + Vector3.new(0, -1.5, 0), dir, rp)
+	if not lowHit or not lowHit.Instance or lowHit.Material == Enum.Material.Water then return false end
+	local lowSolid = lowHit.Instance:IsA("Terrain") or (lowHit.Instance:IsA("BasePart") and lowHit.Instance.CanCollide)
+	if not lowSolid or math.abs(lowHit.Normal.Y) >= 0.48 then return false end
+	-- Only jumpable if upper body (chest & head) is completely unobstructed
+	for _, yOff in ipairs({ 0.7, 1.8 }) do
+		local hi = Workspace:Raycast(pos + Vector3.new(0, yOff, 0), dir, rp)
+		if hi and hi.Instance and hi.Material ~= Enum.Material.Water then
+			local hiSolid = hi.Instance:IsA("Terrain") or (hi.Instance:IsA("BasePart") and hi.Instance.CanCollide)
+			if hiSolid and math.abs(hi.Normal.Y) < 0.55 then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function hasWallBetween(posA, posB)
+	if not posA or not posB then return false end
+	local flat = Vector3.new(posB.X - posA.X, 0, posB.Z - posA.Z)
+	local d = flat.Magnitude
+	if d < 0.35 then return false end
+	local rp = buildWorldRaycastParams()
+	local baseY = math.max(posA.Y, posB.Y)
+	for _, yOff in ipairs({ 1.2, 2.6 }) do
+		local a = Vector3.new(posA.X, baseY + yOff, posA.Z)
+		local b = Vector3.new(posB.X, baseY + yOff, posB.Z)
+		local seg = b - a
+		local hit = Workspace:Raycast(a, seg, rp)
+		if hit and hit.Instance and hit.Material ~= Enum.Material.Water then
+			local inst = hit.Instance
+			local isSolid = inst:IsA("Terrain") or (inst:IsA("BasePart") and inst.CanCollide)
+			if isSolid and math.abs(hit.Normal.Y) < 0.55 then
+				return true, hit
+			end
+		end
+	end
+	return false
+end
+
+local function findGroundY(x, z, startY, allowHighRoof, allowWater)
 	local refY = tonumber(startY)
-	-- Normal mode starts just above head (+4.5) so roofs/overhangs/arches overhead never mask the floor below.
+	-- Normal mode starts just above head (+5.8) so roofs/overhangs/arches overhead never mask the floor below.
 	-- Distant chunk-horizon probing sets allowHighRoof=true to find hilltops/valleys 250 studs away.
 	local originY = allowHighRoof and ((refY or 50) + 120) or (refY and (refY + 5.8) or 62)
 	local maxStepUpY = (not allowHighRoof and refY) and (refY + 5.2) or math.huge
 	local rp = buildWorldRaycastParams()
-	rp.IgnoreWater = false
+	rp.IgnoreWater = (allowWater ~= true)
 	local excluded = rp.FilterDescendantsInstances
 	local probeOrigin = Vector3.new(x, originY, z)
 	local remaining = allowHighRoof and 420 or 260
@@ -1157,12 +1461,15 @@ local function findGroundY(x, z, startY, allowHighRoof)
 		local hit = Workspace:Raycast(probeOrigin, Vector3.new(0, -remaining, 0), rp)
 		if not hit then break end
 		local inst = hit.Instance
+		local isWater = (hit.Material == Enum.Material.Water)
 		local isOverheadRoof = hit.Position.Y > maxStepUpY
-		local isValidFloor = (not isOverheadRoof) and ((inst:IsA("Terrain")) or (not isFoliageOrDecor(inst) and hit.Normal.Y >= 0.35))
+		local isValidFloor = (not isOverheadRoof)
+			and (allowWater == true or not isWater)
+			and ((inst:IsA("Terrain") and hit.Normal.Y >= 0.35) or (inst:IsA("BasePart") and inst.CanCollide and not isFoliageOrDecor(inst) and hit.Normal.Y >= 0.35))
 		if isValidFloor then
 			return hit.Position.Y
 		end
-		-- Skip leaves, tree trunks, non-collidable decor, overhead roofs, or steep vertical walls
+		-- Skip leaves, tree trunks, non-collidable decor, water, overhead roofs, or steep vertical walls
 		local drop = (probeOrigin.Y - hit.Position.Y) + 0.25
 		remaining = remaining - drop
 		if remaining <= 1 then break end
@@ -1183,6 +1490,7 @@ task.spawn(function()
 	regConn(sm.OnClientEvent:Connect(function(charArg, cfArg, prevArg, deadlineArg)
 		if not isAliveEpoch() then return end
 		if charArg ~= getChar() or typeof(cfArg) ~= "CFrame" then return end
+		if type(deadlineArg) == "number" and deadlineArg < Workspace:GetServerTimeNow() then return end
 		local hrp = getHRP()
 		local disp = hrp and (hrp.Position - cfArg.Position).Magnitude or 0
 		if disp > 2 then
@@ -1193,25 +1501,31 @@ task.spawn(function()
 			ms.lastCorrectionDist = disp
 			ms.lastClassification = "server-correction"
 			if S.guard.serverMoveBackoff then
-				local curCap = ms.speedCap or tonumber(S.travel.glideSpeed) or 42
-				local nextCap = math.max(22, math.floor(curCap * 0.80))
+				local curCap = ms.speedCap or tonumber(S.travel.glideSpeed) or 25
+				local nextCap = math.max(20, math.floor(curCap * 0.80))
 				ms.speedCap = nextCap
 				ms.effectiveSpeed = nextCap
+			end
+			if type(ClientCtx.setTravelSpeedBypass) == "function" then
+				ClientCtx.setTravelSpeedBypass(nil)
 			end
 			table.insert(_recentCorrections, now)
 			while #_recentCorrections > 0 and (now - _recentCorrections[1]) > 8 do
 				table.remove(_recentCorrections, 1)
 			end
 			_moveToken = _moveToken + 1
+			local hum = getHum()
+			if hum then
+				pcall(hum.MoveTo, hum, cfArg.Position)
+			end
 			if #_recentCorrections >= 3 then
 				_movePausedUntil = now + 2.5
 				ms.quarantineState = "COOLDOWN"
-				-- Immediately drop noclip & physics hold so Roblox settles the character onto real solid terrain
 				setPhysicsHold("Glide", false)
 				setNoclipOwner("Glide", false)
 				setNoclipOwner("Combat", false)
 			else
-				_movePausedUntil = now + 0.35
+				_movePausedUntil = now + 0.65
 			end
 		end
 	end))
@@ -1250,17 +1564,60 @@ local function setFlatFacing(ch, targetPos)
 	return true
 end
 
+local _lastSprintToggleAt = 0
 local function setTravelSprint(on)
-	local rem = LS.getRemotes()
-	local cr = rem and rem.CombatRequest
-	if not cr then return end
 	local ch = getChar()
 	if not ch then return end
-	local isSprinting = ch:GetAttribute("Sprinting") == true
-	if on and not isSprinting then
-		pcall(cr.FireServer, cr, "Sprint", true)
-	elseif (not on) and isSprinting then
-		pcall(cr.FireServer, cr, "Sprint", false)
+	local want = (on == true)
+	local isSprinting = (LocalPlayer:GetAttribute("Sprinting") == true)
+	if isSprinting == want then return end
+	local now = os.clock()
+	if (now - _lastSprintToggleAt) < 0.18 then return end
+	_lastSprintToggleAt = now
+
+	-- Trigger CombatClient.state.toggleSprint directly via SprintButton.Activated connection
+	-- so CombatClient's local flag_10 flips (required by CombatClient.updateRun to play SheathedSprint/SwordSprint).
+	local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+	local hud = pgui and pgui:FindFirstChild("HUD")
+	local tb = hud and hud:FindFirstChild("TouchButtons")
+	local btn = tb and tb:FindFirstChild("SprintButton")
+	if btn then
+		if type(getconnections) == "function" then
+			local ok, list = pcall(getconnections, btn.Activated)
+			if ok and type(list) == "table" and #list > 0 then
+				for _, conn in ipairs(list) do
+					if type(conn.Function) == "function" then
+						pcall(conn.Function)
+					else
+						pcall(function() conn:Fire() end)
+					end
+					if (LocalPlayer:GetAttribute("Sprinting") == true) == want then
+						return
+					end
+				end
+				for _, conn in ipairs(list) do
+					pcall(function() conn:Fire() end)
+					if (LocalPlayer:GetAttribute("Sprinting") == true) == want then
+						return
+					end
+				end
+			end
+		end
+		if type(firesignal) == "function" then
+			pcall(firesignal, btn.Activated)
+			if (LocalPlayer:GetAttribute("Sprinting") == true) == want then
+				return
+			end
+		end
+	end
+
+	-- Last-resort fallback only if SprintButton connection is unavailable
+	if not btn then
+		local rem = LS.getRemotes()
+		local cr = rem and rem.CombatRequest
+		if cr then
+			pcall(cr.FireServer, cr, "Sprint", want)
+		end
 	end
 end
 
@@ -1268,120 +1625,443 @@ local function cancelMove()
 	_moveToken = _moveToken + 1
 	_moveActive = false
 	ClientCtx.MovementStatus.active = false
+	if type(ClientCtx.setTravelSpeedBypass) == "function" then
+		ClientCtx.setTravelSpeedBypass(nil)
+	end
 	setPhysicsHold("Glide", false)
 	setNoclipOwner("Glide", false)
 	setTravelSprint(false)
+	local hum = getHum()
+	local hrp = getHRP()
+	if hum and hrp then
+		pcall(hum.MoveTo, hum, hrp.Position)
+	end
 end
 
 local function isMoveActive()
 	return _moveActive
 end
 
--- Compute smart NavMesh waypoints via PathfindingService:
--- * Direct path up to 480 studs (automatically routes around Town Walls, through Gates, around Windmills & Hollow Mountains!)
--- * 8-direction radial goal/start snap so indoor NPCs (Blacksmith, Tailor, FoodShop) ALWAYS resolve PathStatus.Success
--- * Wide-angle streamed horizon chunking (> 480 studs) for StreamingEnabled cross-map trips (e.g. Medai Ridge <-> Town)
+-- 360-degree open-space scanner used both to unstick a wedged NavMesh start point (porch/corner/fence)
+-- and to back out cleanly into open ground during stuck recovery.
+local function findOpenEscapePoint(curPos, preferDir, stepDist, standH)
+	if not curPos then return nil end
+	local rp = buildWorldRaycastParams()
+	local probeD = math.max((stepDist or 7.0) + 5.0, 12.0)
+	local wantStep = stepDist or 7.0
+	local prefUnit = (preferDir and Vector3.new(preferDir.X, 0, preferDir.Z).Magnitude > 0.05)
+		and Vector3.new(preferDir.X, 0, preferDir.Z).Unit or nil
+	local bestPt, bestScore = nil, -1e9
+	for i = 0, 11 do
+		local ang = (i * math.pi * 2) / 12
+		local cDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+		local freeD = probeD
+		for _, yOff in ipairs({ -1.2, 0.2, 1.3 }) do
+			local hit = Workspace:Raycast(curPos + Vector3.new(0, yOff, 0), cDir * probeD, rp)
+			if hit and hit.Instance and hit.Material ~= Enum.Material.Water then
+				local inst = hit.Instance
+				local solid = inst:IsA("Terrain") or (inst:IsA("BasePart") and inst.CanCollide)
+				if solid and math.abs(hit.Normal.Y) < 0.48 then
+					local hd = (hit.Position - (curPos + Vector3.new(0, yOff, 0))).Magnitude
+					if hd < freeD then freeD = hd end
+				end
+			end
+		end
+		if freeD >= 4.0 then
+			local actualStep = math.min(wantStep, math.max(3.2, freeD - 2.0))
+			local px = curPos.X + cDir.X * actualStep
+			local pz = curPos.Z + cDir.Z * actualStep
+			local pgy = findGroundY(px, pz, curPos.Y, false, false)
+			if pgy ~= nil then
+				local stepY = math.abs((pgy + (standH or 2.75)) - curPos.Y)
+				if stepY <= 3.8 then
+					local midGy = findGroundY(curPos.X + cDir.X * (actualStep * 0.5), curPos.Z + cDir.Z * (actualStep * 0.5), curPos.Y, false, false)
+					if midGy ~= nil and math.abs((midGy + (standH or 2.75)) - curPos.Y) <= 3.8 then
+						local align = prefUnit and (cDir:Dot(prefUnit) * 3.5) or 0
+						local sc = freeD + align - (stepY * 0.6)
+						if sc > bestScore then
+							bestScore = sc
+							bestPt = Vector3.new(px, pgy + (standH or 2.75), pz)
+						end
+					end
+				end
+			end
+		end
+	end
+	return bestPt
+end
+
+-- Pure waypoint simplifier: collapses redundant collinear straight-line waypoints while strictly
+-- preserving every Jump waypoint, sharp turn (>~10 deg), and maximum segment length (26 studs).
+local function simplifyNavWaypoints(rawWps, rawJumps, rawOrigIdxs, fromPos)
+	if not rawWps or #rawWps == 0 then return nil, nil, nil end
+	local filt, fJumps, fOrig = {}, {}, {}
+	for i = 1, #rawWps do
+		local wp = rawWps[i]
+		local isJump = rawJumps and rawJumps[i] == true
+		local dFrom = Vector3.new(wp.X - fromPos.X, 0, wp.Z - fromPos.Z).Magnitude
+		if dFrom >= 1.8 or isJump or i == #rawWps then
+			local k = #filt + 1
+			filt[k] = wp
+			if isJump then fJumps[k] = true end
+			fOrig[k] = rawOrigIdxs and rawOrigIdxs[i] or i
+		end
+	end
+	if #filt <= 2 then return filt, fJumps, fOrig end
+
+	local out = { filt[1] }
+	local outJ = {}
+	if fJumps[1] then outJ[1] = true end
+	local outO = { fOrig[1] }
+
+	for i = 2, #filt - 1 do
+		local prev = out[#out]
+		local cur = filt[i]
+		local nxt = filt[i + 1]
+		local keep = (fJumps[i] == true) or (fJumps[i + 1] == true)
+		if not keep then
+			local v1 = Vector3.new(cur.X - prev.X, 0, cur.Z - prev.Z)
+			local v2 = Vector3.new(nxt.X - cur.X, 0, nxt.Z - cur.Z)
+			local segTotal = Vector3.new(nxt.X - prev.X, 0, nxt.Z - prev.Z)
+			local dy = math.abs(cur.Y - ((prev.Y + nxt.Y) * 0.5))
+			if v1.Magnitude < 0.2 or v2.Magnitude < 0.2 or segTotal.Magnitude > 26 or dy > 1.0 then
+				keep = true
+			else
+				local dot = v1.Unit:Dot(v2.Unit)
+				if dot < 0.985 then
+					keep = true
+				else
+					local segUnit = segTotal.Unit
+					local proj = v1:Dot(segUnit)
+					local perp = (v1 - segUnit * proj).Magnitude
+					if perp > 0.45 then
+						keep = true
+					end
+				end
+			end
+		end
+		if keep then
+			local k = #out + 1
+			out[k] = cur
+			if fJumps[i] then outJ[k] = true end
+			outO[k] = fOrig[i]
+		end
+	end
+
+	local lastK = #out + 1
+	out[lastK] = filt[#filt]
+	if fJumps[#filt] then outJ[lastK] = true end
+	outO[lastK] = fOrig[#filt]
+	return out, outJ, outO
+end
+
+-- Cached official VillagerData street graph router (TownOfBeginnings 189 nodes, Urbus 89 nodes)
+-- Used as a macro street anchor when direct NavMesh struggles across dense town interiors.
+local _townGraphCache = {}
+local function getTownStreetAnchor(fromPos, goalPos)
+	local fl = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or 1
+	local graphKey = (fl == 1 and "TownOfBeginnings") or (fl == 2 and "Urbus") or nil
+	if not graphKey then return nil end
+	local vp = LS.shared("VillagerPath")
+	local vd = LS.shared("VillagerData")
+	if type(vp) ~= "table" or type(vd) ~= "table" or type(vd[graphKey]) ~= "table" then return nil end
+	local entry = _townGraphCache[graphKey]
+	if entry == nil then
+		local okG, g = pcall(vp.graph, vd[graphKey])
+		if okG and type(g) == "table" and type(g.nodes) == "table" then
+			entry = { graph = g, origin = vd[graphKey].origin or Vector3.zero }
+		else
+			entry = false
+		end
+		_townGraphCache[graphKey] = entry
+	end
+	if not entry then return nil end
+	local g, orig = entry.graph, entry.origin
+	local okS, sKey = pcall(vp.nearest, g, vp.localOf(orig, fromPos))
+	local okE, eKey = pcall(vp.nearest, g, vp.localOf(orig, goalPos))
+	if not (okS and okE and sKey and eKey and sKey ~= eKey) then return nil end
+	local sWorld = vp.world(orig, g.nodes[sKey])
+	local eWorld = vp.world(orig, g.nodes[eKey])
+	if Vector3.new(sWorld.X - fromPos.X, 0, sWorld.Z - fromPos.Z).Magnitude > 65 then return nil end
+	if Vector3.new(eWorld.X - goalPos.X, 0, eWorld.Z - goalPos.Z).Magnitude > 95 then return nil end
+	local okR, routeKeys = pcall(vp.route, g, sKey, eKey)
+	if not okR or type(routeKeys) ~= "table" or #routeKeys < 2 then return nil end
+	local accum = 0
+	local chosen = nil
+	local prevW = sWorld
+	for i = 2, #routeKeys do
+		local w = vp.world(orig, g.nodes[routeKeys[i]])
+		accum = accum + Vector3.new(w.X - prevW.X, 0, w.Z - prevW.Z).Magnitude
+		prevW = w
+		if accum >= 95 or i == #routeKeys then
+			chosen = w
+			if accum >= 110 then break end
+		end
+	end
+	if not chosen then return nil end
+	local cgy = findGroundY(chosen.X, chosen.Z, chosen.Y + 6, false, false)
+	return cgy and Vector3.new(chosen.X, cgy + 0.5, chosen.Z) or chosen
+end
+
+-- Verified Floor 1 Town of Beginnings boundary & gates (measured on PlaceVersion 3682 from
+-- Workspace.Floor1Parts.Town.Wall, SafeZones.F1TownOfBeginnings @ (0,60,70), and VillagerData.TownOfBeginnings).
+local F1_TOWN_CENTER_X, F1_TOWN_CENTER_Z, F1_TOWN_RADIUS_SQ = 0, 70, 248 * 248
+local F1_TOWN_GATES = {
+	{ mid = Vector3.new(0, 1.0, -190),    outP = Vector3.new(0, 1.0, -226),    inP = Vector3.new(0, 1.0, -168) },
+	{ mid = Vector3.new(250.4, 1.0, 0),   outP = Vector3.new(278, 1.0, 0),     inP = Vector3.new(224, 1.0, 0) },
+	{ mid = Vector3.new(-250.4, 1.0, 0),  outP = Vector3.new(-278, 1.0, 0),    inP = Vector3.new(-224, 1.0, 0) },
+}
+
+local function isInsideF1Town(p)
+	local dx = p.X - F1_TOWN_CENTER_X
+	local dz = p.Z - F1_TOWN_CENTER_Z
+	return (dx * dx + dz * dz) < F1_TOWN_RADIUS_SQ
+end
+
+-- Compute smart streaming-aware NavMesh waypoints via PathfindingService:
+-- * Dedicated per-tier budgets (direct streamed path, real F1 Town gates, LOS-safe indoor snap,
+--   official VillagerData street anchor, and streaming-radius chunked horizon probe) so no stage starves another.
+-- * Accepts Enum.PathStatus.ClosestNoPath when it makes genuine progress, penalizes Water, disables unnecessary Climb,
+--   snaps wedged start points into open space, and simplifies redundant collinear points without losing corners/jumps.
+-- * Returns out, isFinal, snapPt, jumps, pathObj, origIdxs
 local function computeNavSegment(fromPos, goalPos, agentRad)
 	if not fromPos or not goalPos then return nil, false end
 	local flat = Vector3.new(goalPos.X - fromPos.X, 0, goalPos.Z - fromPos.Z)
 	local dist = flat.Magnitude
 	if dist < 4 then return nil, true end
 
-	local startGy = findGroundY(fromPos.X, fromPos.Z, fromPos.Y)
+	local startGy = findGroundY(fromPos.X, fromPos.Z, fromPos.Y, false, false)
 	local startPt = startGy and Vector3.new(fromPos.X, startGy + 0.5, fromPos.Z) or fromPos
+	local dyGoal = math.abs(goalPos.Y - fromPos.Y)
+	local allowClimb = (dyGoal > 12)
+	local deadline = os.clock() + ((dist > 160) and 1.25 or 0.65)
+	local function timeOk()
+		return os.clock() < deadline
+	end
 
-	local function tryPathFrom(src, dst, rad)
+	local function tryPathFrom(src, dst, rad, prependPt, acceptPartial)
+		if not timeOk() then return nil, nil, nil, nil, false end
 		local path = PathfindingService:CreatePath({
-			AgentRadius = rad or agentRad or 2.6,
+			AgentRadius = rad or agentRad or 2.2,
 			AgentHeight = 5.0,
 			AgentCanJump = true,
-			AgentCanClimb = false,
-			WaypointSpacing = 8,
+			AgentCanClimb = allowClimb,
+			WaypointSpacing = 7,
+			Costs = {
+				Water = 80,
+			},
 		})
 		local ok = pcall(function() path:ComputeAsync(src, dst) end)
-		if ok and path.Status == Enum.PathStatus.Success then
-			local raw = path:GetWaypoints()
-			if #raw >= 2 then
-				local out = {}
-				for i = 2, #raw do
-					local wp = raw[i].Position
-					if (Vector3.new(wp.X - fromPos.X, 0, wp.Z - fromPos.Z)).Magnitude >= 2.2 or i == #raw then
-						out[#out + 1] = wp
-					end
-				end
-				if #out > 0 then return out end
+		if not ok then return nil, nil, nil, nil, false end
+		local isExact = (path.Status == Enum.PathStatus.Success)
+		local isPartial = (acceptPartial ~= false) and (path.Status == Enum.PathStatus.ClosestNoPath)
+		if not isExact and not isPartial then return nil, nil, nil, nil, false end
+
+		local raw = path:GetWaypoints()
+		if #raw < 2 then return nil, nil, nil, nil, false end
+
+		if isPartial then
+			local lastP = raw[#raw].Position
+			local sD = Vector3.new(dst.X - src.X, 0, dst.Z - src.Z).Magnitude
+			local eD = Vector3.new(dst.X - lastP.X, 0, dst.Z - lastP.Z).Magnitude
+			local gained = sD - eD
+			local nearClear = (eD <= 8.5) and (not hasWallBetween(lastP, dst))
+			if (not nearClear) and (gained < 20 or eD > sD * 0.75) then
+				return nil, nil, nil, nil, false
 			end
 		end
-		return nil
+
+		local rawWps, rawJumps, rawOrig = {}, {}, {}
+		if prependPt then
+			rawWps[1] = prependPt
+			rawOrig[1] = 1
+		end
+		for i = 2, #raw do
+			local k = #rawWps + 1
+			rawWps[k] = raw[i].Position
+			if raw[i].Action == Enum.PathWaypointAction.Jump then
+				rawJumps[k] = true
+			end
+			rawOrig[k] = i
+		end
+		local out, jumps, origIdxs = simplifyNavWaypoints(rawWps, rawJumps, rawOrig, fromPos)
+		if out and #out > 0 then
+			local reachedEnd = isExact
+			if isPartial then
+				local lp = out[#out]
+				if Vector3.new(dst.X - lp.X, 0, dst.Z - lp.Z).Magnitude <= 8.5 and not hasWallBetween(lp, dst) then
+					reachedEnd = true
+				end
+			end
+			return out, jumps, path, origIdxs, reachedEnd
+		end
+		return nil, nil, nil, nil, false
 	end
 
-	local function tryPath(dst)
-		local wps = tryPathFrom(startPt, dst, agentRad or 2.6)
-		if wps then return wps end
-		-- Narrow doorway / tight shop entrance retry with slimmer agent radius
-		wps = tryPathFrom(startPt, dst, 1.6)
-		if wps then return wps end
-		return nil
+	-- Lazy open-space start unstick point (computed only if primary startPt fails)
+	local altStartChecked, altStartPt = false, nil
+	local function getAltStartPt()
+		if not altStartChecked then
+			altStartChecked = true
+			local esc = findOpenEscapePoint(fromPos, flat, 4.5, 2.75)
+			if esc then
+				local egy = findGroundY(esc.X, esc.Z, esc.Y, false, false)
+				altStartPt = egy and Vector3.new(esc.X, egy + 0.5, esc.Z) or esc
+			end
+		end
+		return altStartPt
 	end
 
-	-- 1) Direct path up to 480 studs (finds Town Gates even on opposite side of Town Wall!)
-	if dist <= 480 then
-		local endGy = findGroundY(goalPos.X, goalPos.Z, goalPos.Y, true)
-		local endPt = endGy and Vector3.new(goalPos.X, endGy + 0.5, goalPos.Z) or goalPos
-		local wps = tryPath(endPt)
-		if wps then return wps, true end
+	local streamLimit = Workspace.StreamingEnabled
+		and math.clamp((Workspace.StreamingTargetRadius or 512) - 40, 280, 520)
+		or 1000
+	local endGy = findGroundY(goalPos.X, goalPos.Z, goalPos.Y + 6, true, false)
+	local endPt = endGy and Vector3.new(goalPos.X, endGy + 0.5, goalPos.Z) or goalPos
+	local goalStreamed = (dist <= streamLimit) and (endGy ~= nil or dist <= 220)
 
-		-- Indoor NPC / behind-counter / inside-wall target: test 8 radial offsets around goalPos (sorted toward start)
+	local isFloor1 = (type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() == 1)
+	local crossesF1Town = isFloor1 and (isInsideF1Town(fromPos) ~= isInsideF1Town(goalPos))
+
+	-- TIER 1: Direct streamed NavMesh path (skipped immediately if goal is beyond StreamingTargetRadius!)
+	if goalStreamed then
+		local primaryRad = agentRad or 2.2
+		local wps, jumps, pObj, oIdx, isExact = tryPathFrom(startPt, endPt, primaryRad, nil, true)
+		if wps then return wps, isExact, nil, jumps, pObj, oIdx end
+
+		if timeOk() then
+			wps, jumps, pObj, oIdx, isExact = tryPathFrom(startPt, endPt, math.min(primaryRad, 1.35), nil, true)
+			if wps then return wps, isExact, nil, jumps, pObj, oIdx end
+		end
+
+		if endPt ~= goalPos and timeOk() then
+			wps, jumps, pObj, oIdx, isExact = tryPathFrom(startPt, goalPos, 1.6, nil, true)
+			if wps then return wps, isExact, nil, jumps, pObj, oIdx end
+		end
+
+		-- If player is wedged in a porch/corner voxel, step out to open space first and retry direct path
+		if timeOk() then
+			local alt = getAltStartPt()
+			if alt then
+				wps, jumps, pObj, oIdx, isExact = tryPathFrom(alt, endPt, 1.6, alt, true)
+				if wps then return wps, isExact, nil, jumps, pObj, oIdx end
+			end
+		end
+	end
+
+	-- TIER 2: Real Floor 1 Town Gate router (always gets dedicated budget when crossing Town Wall!)
+	if crossesF1Town and timeOk() then
+		local sIn = isInsideF1Town(fromPos)
+		local bestGate, bestScore = nil, math.huge
+		for _, g in ipairs(F1_TOWN_GATES) do
+			local sc = Vector3.new(fromPos.X - g.mid.X, 0, fromPos.Z - g.mid.Z).Magnitude
+				+ Vector3.new(goalPos.X - g.mid.X, 0, goalPos.Z - g.mid.Z).Magnitude
+			if sc < bestScore then bestScore = sc; bestGate = g end
+		end
+		if bestGate then
+			local gateTarget = sIn and bestGate.outP or bestGate.inP
+			if Vector3.new(gateTarget.X - fromPos.X, 0, gateTarget.Z - fromPos.Z).Magnitude > 10 then
+				local ggy = findGroundY(gateTarget.X, gateTarget.Z, gateTarget.Y + 8, true, false)
+				local gPt = ggy and Vector3.new(gateTarget.X, ggy + 0.5, gateTarget.Z) or gateTarget
+				local gwps, gjumps, gpath, goIdx = tryPathFrom(startPt, gPt, 2.2, nil, true)
+				if not gwps and timeOk() then
+					gwps, gjumps, gpath, goIdx = tryPathFrom(startPt, gPt, 1.4, nil, true)
+				end
+				if not gwps and timeOk() then
+					local alt = getAltStartPt()
+					if alt then
+						gwps, gjumps, gpath, goIdx = tryPathFrom(alt, gPt, 1.6, alt, true)
+					end
+				end
+				if gwps and #gwps > 0 then
+					return gwps, false, nil, gjumps, gpath, goIdx
+				end
+			end
+		end
+	end
+
+	-- TIER 3: LOS-safe goal radial snap (ONLY for streamed nearby blocked/counter NPCs; NEVER snaps across a wall!)
+	if goalStreamed and dist <= 320 and timeOk() then
+		local wSlim, jSlim, pSlim, oSlim, exSlim = tryPathFrom(startPt, endPt, 1.05, nil, false)
+		if wSlim then return wSlim, exSlim, nil, jSlim, pSlim, oSlim end
+
 		local toStartAng = math.atan2(fromPos.Z - goalPos.Z, fromPos.X - goalPos.X)
-		local radOffs = { 0, 0.78, -0.78, 1.57, -1.57, 2.35, -2.35, 3.14 }
-		for _, r in ipairs({ 5.5, 10.5 }) do
-			for _, off in ipairs(radOffs) do
+		local snapTried = 0
+		for _, r in ipairs({ 4.0, 7.0 }) do
+			for _, off in ipairs({ 0, 1.57, -1.57, 3.14, 0.78, -0.78, 2.35, -2.35 }) do
+				if snapTried >= 6 or not timeOk() then break end
 				local ang = toStartAng + off
 				local px = goalPos.X + math.cos(ang) * r
 				local pz = goalPos.Z + math.sin(ang) * r
-				local pgy = findGroundY(px, pz, goalPos.Y, true)
+				local pgy = findGroundY(px, pz, goalPos.Y + 4, false, false)
 				if pgy ~= nil then
 					local snapPt = Vector3.new(px, pgy + 0.5, pz)
-					local w2 = tryPath(snapPt)
-					if w2 then return w2, true, snapPt end
+					if not hasWallBetween(endPt, snapPt) then
+						snapTried = snapTried + 1
+						local w2, j2, p2, o2, ex2 = tryPathFrom(startPt, snapPt, 1.5, nil, false)
+						if w2 then return w2, ex2, snapPt, j2, p2, o2 end
+					end
 				end
 			end
-		end
-		-- If startPt itself was slightly off-mesh (e.g. squeezed against a wall), try nudging start 5 studs into open space
-		for _, off in ipairs(radOffs) do
-			local sx = fromPos.X + math.cos(off) * 5.0
-			local sz = fromPos.Z + math.sin(off) * 5.0
-			local sgy = findGroundY(sx, sz, fromPos.Y)
-			if sgy ~= nil then
-				local w3 = tryPathFrom(Vector3.new(sx, sgy + 0.5, sz), endPt, 1.8)
-				if w3 then return w3, true end
-			end
-		end
-		if dist <= 320 then
-			return nil, true
+			if snapTried >= 6 or not timeOk() then break end
 		end
 	end
 
-	-- 2) Long cross-map (> 480 studs or unstreamed destination): chunk toward streamed horizon (~300m) with wide gate-finding sweep
-	local baseAng = math.atan2(flat.Z, flat.X)
-	for _, chunkD in ipairs({ 310, 240, 175 }) do
-		for _, off in ipairs({ 0, 0.35, -0.35, 0.75, -0.75, 1.20, -1.20, 1.70, -1.70 }) do
-			local ang = baseAng + off
-			local cx = fromPos.X + math.cos(ang) * chunkD
-			local cz = fromPos.Z + math.sin(ang) * chunkD
-			local cgy = findGroundY(cx, cz, fromPos.Y, true)
-			if cgy ~= nil then
-				local wps = tryPathFrom(startPt, Vector3.new(cx, cgy + 0.5, cz), agentRad or 2.6)
-				if wps then
-					return wps, false
+	-- TIER 4: Official VillagerData street graph macro-anchor inside towns (TownOfBeginnings / Urbus)
+	if dist > 40 and timeOk() then
+		local streetAnchor = getTownStreetAnchor(fromPos, goalPos)
+		if streetAnchor and Vector3.new(streetAnchor.X - fromPos.X, 0, streetAnchor.Z - fromPos.Z).Magnitude > 14 then
+			local sw, sj, sp, so = tryPathFrom(startPt, streetAnchor, 2.0, nil, true)
+			if not sw and timeOk() then
+				local alt = getAltStartPt()
+				if alt then
+					sw, sj, sp, so = tryPathFrom(alt, streetAnchor, 1.6, alt, true)
 				end
+			end
+			if sw and #sw > 0 then
+				return sw, false, nil, sj, sp, so
 			end
 		end
 	end
-	return nil, false
+
+	-- TIER 5: Streaming-aware chunked horizon probe (guaranteed budget for cross-map > StreamingTargetRadius!)
+	if dist > 45 and timeOk() then
+		local baseAng = math.atan2(flat.Z, flat.X)
+		local srcForChunk = startPt
+		local prependChunk = nil
+		local chunkTried = 0
+		local c1 = math.min(math.floor(dist * 0.72), 300)
+		local chunkRadii = (c1 > 220) and { c1, 200, 120 } or { math.max(c1, 140), 95 }
+		for _, chunkD in ipairs(chunkRadii) do
+			for _, off in ipairs({ 0, 0.35, -0.35, 0.78, -0.78, 1.25, -1.25 }) do
+				if chunkTried >= 7 or not timeOk() then break end
+				local ang = baseAng + off
+				local cx = fromPos.X + math.cos(ang) * chunkD
+				local cz = fromPos.Z + math.sin(ang) * chunkD
+				local cgy = findGroundY(cx, cz, fromPos.Y + 45, true, false)
+				if cgy ~= nil then
+					chunkTried = chunkTried + 1
+					local wps, jumps, pObj, oIdx = tryPathFrom(srcForChunk, Vector3.new(cx, cgy + 0.5, cz), 2.1, prependChunk, true)
+					if wps then
+						return wps, false, nil, jumps, pObj, oIdx
+					end
+					if chunkTried == 1 and not prependChunk then
+						local alt = getAltStartPt()
+						if alt then
+							srcForChunk = alt
+							prependChunk = alt
+						end
+					end
+				end
+			end
+			if chunkTried >= 7 or not timeOk() then break end
+		end
+	end
+
+	return nil, false, nil, nil, nil, nil
 end
 
--- NavGlide v2 — Smart NavMesh + Smooth Terrain-Hugging Glide Engine
+-- NavGlide v3 — Physics-First Safe Movement (Humanoid:MoveTo + NavMesh + Legal Sprint)
+-- Default safeMove=true avoids CFrame-teleportation, noclip, and speed flags on MoveWatch.
 local function moveToCFrame(targetCF, speedOpt, abortFn)
 	if not isAliveEpoch() or typeof(targetCF) ~= "CFrame" then return false end
 	if os.clock() < _movePausedUntil then
@@ -1398,27 +2078,500 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	_moveActive = true
 	local ms = ClientCtx.MovementStatus
 	ms.active = true
-	ms.quarantineState = "GLIDE"
 	ms.lastMode = "INIT"
 	ms.navReplans = 0
 
-	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 42
+	local startPos = hrp.Position
+	local standH = getStandHeight(ch)
+	local startClock = os.clock()
+	local finalPos = targetCF.Position
+	local tgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y + 4, false)
+	if tgy == nil then
+		tgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y + 12, false)
+	end
+	if tgy ~= nil then
+		finalPos = Vector3.new(finalPos.X, tgy + standH, finalPos.Z)
+	end
+	local finalCF = CFrame.new(finalPos) * targetCF.Rotation
+	local startFlatDist = Vector3.new(finalPos.X - startPos.X, 0, finalPos.Z - startPos.Z).Magnitude
+	local completed = false
+
+	-- ========================================================================
+	-- SAFE PHYSICS + WALKSPEED BYPASS MODE (DEFAULT):
+	-- Real Humanoid:MoveTo + NavMesh + CombatClient.updateWalkSpeed bypass
+	-- Zero noclip, zero CFrame teleporting, zero velocity spoofing!
+	-- ========================================================================
+	if S.travel.safeMove ~= false then
+		ms.quarantineState = "WALK"
+		setPhysicsHold("Glide", false)
+		local useNoclip = (S.travel.noclipTravel ~= false) or (S.player.noclip == true)
+		if useNoclip then
+			setNoclipOwner("Glide", true)
+		else
+			setNoclipOwner("Glide", false)
+			restoreCharCollision(ch)
+		end
+
+		local targetMoveSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 25
+		if type(ms.speedCap) == "number" and ms.speedCap > 0 then
+			targetMoveSpeed = math.min(targetMoveSpeed, ms.speedCap)
+		end
+		targetMoveSpeed = math.clamp(targetMoveSpeed, 16, 65)
+		ms.effectiveSpeed = targetMoveSpeed
+		if type(ClientCtx.setTravelSpeedBypass) == "function" then
+			ClientCtx.setTravelSpeedBypass(targetMoveSpeed)
+		end
+
+		if startFlatDist <= 2.8 and math.abs(finalPos.Y - startPos.Y) <= 8.5 then
+			pcall(hum.MoveTo, hum, hrp.Position)
+			setTravelSprint(false)
+			completed = true
+			ms.lastMode = "DIRECT"
+		else
+			local navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = nil, nil, nil, 1, false
+			local nextChunkWps, nextChunkJumps, nextChunkOrig, nextChunkFinal, nextChunkPath, preplanBusy = nil, nil, nil, false, nil, false
+			local lastNavRetryAt = 0
+			local blockedConn = nil
+			local replanRequested = false
+			local lastBlockedReplanAt = 0
+
+			local function bindPathBlocked(pObj)
+				if blockedConn then
+					pcall(function() blockedConn:Disconnect() end)
+					blockedConn = nil
+				end
+				if pObj and pObj.Blocked then
+					blockedConn = pObj.Blocked:Connect(function(blockedIdx)
+						local curOrig = (navOrigIdxs and navOrigIdxs[navIdx]) or navIdx
+						if blockedIdx >= curOrig and (os.clock() - lastBlockedReplanAt) >= 0.55 then
+							replanRequested = true
+						end
+					end)
+				end
+			end
+
+			local function directClear(fromP, toP, d)
+				local maxDirect = useNoclip and 45 or 22
+				if d > maxDirect then return false end
+				local flatD = Vector3.new(toP.X - fromP.X, 0, toP.Z - fromP.Z)
+				if flatD.Magnitude < 0.1 then return true end
+				if (not useNoclip) and hasWallAhead(fromP, flatD.Unit, d, true) then return false end
+				local prevY = fromP.Y
+				local steps = useNoclip and { 0.25, 0.50, 0.75, 1.0 } or { 0.35, 0.70, 1.0 }
+				for _, frac in ipairs(steps) do
+					local sx = fromP.X + flatD.X * frac
+					local sz = fromP.Z + flatD.Z * frac
+					local sgy = findGroundY(sx, sz, prevY, false, false)
+					if sgy == nil or math.abs((sgy + standH) - prevY) > (useNoclip and 3.8 or 3.4) then
+						return false
+					end
+					prevY = sgy + standH
+				end
+				return true
+			end
+
+			if directClear(startPos, finalPos, startFlatDist) then
+				ms.lastMode = "DIRECT"
+			else
+				local wps, isFin, snapPt, jumps, pObj, oIdx = computeNavSegment(startPos, finalPos, 2.2)
+				if wps and #wps > 0 then
+					navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = wps, jumps, oIdx, 1, isFin
+					bindPathBlocked(pObj)
+					if snapPt then
+						finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z)
+					end
+					ms.lastMode = "NAVMESH"
+					ms.navReplans = 1
+				else
+					ms.lastMode = "FALLBACK"
+					lastNavRetryAt = os.clock()
+				end
+			end
+
+			local function kickAsyncPreplanSafe(anchorPos, radOverride)
+				if preplanBusy or nextChunkWps ~= nil then return end
+				preplanBusy = true
+				local myTok = tok
+				task.spawn(function()
+					local wps, isFin, snapPt, jumps, pObj, oIdx = computeNavSegment(anchorPos, finalPos, radOverride or 2.2)
+					if isAliveEpoch() and myTok == _moveToken and wps and #wps > 0 then
+						nextChunkWps = wps
+						nextChunkJumps = jumps
+						nextChunkOrig = oIdx
+						nextChunkFinal = isFin
+						nextChunkPath = pObj
+						if snapPt then
+							finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z)
+						end
+					end
+					preplanBusy = false
+				end)
+			end
+
+			local lastProgressAt = os.clock()
+			local lastProgressPos = startPos
+			local windowAnchorAt = os.clock()
+			local windowAnchorPos = startPos
+			local windowAnchorDist = startFlatDist
+			local stuckSec = 0
+			local lastJumpedWp = -1
+			local lastJumpAt = 0
+			local detourGoalUntil = 0
+			local detourGoalPos = nil
+			local lastMoveTarget = nil
+			local lastMoveIssuedAt = 0
+
+			while isAliveEpoch() and tok == _moveToken do
+				if os.clock() < _movePausedUntil then break end
+				if type(abortFn) == "function" and abortFn() then break end
+				ch = getChar()
+				hrp = getHRP(ch)
+				hum = getHum(ch)
+				if not ch or not hrp or not hum or hum.Health <= 0 then break end
+
+				local now = os.clock()
+				local curPos = hrp.Position
+				local liveMoveSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 25
+				if type(ms.speedCap) == "number" and ms.speedCap > 0 then
+					liveMoveSpeed = math.min(liveMoveSpeed, ms.speedCap)
+				end
+				liveMoveSpeed = math.clamp(liveMoveSpeed, 16, 65)
+				ms.effectiveSpeed = liveMoveSpeed
+				if type(ClientCtx.setTravelSpeedBypass) == "function" then
+					ClientCtx.setTravelSpeedBypass(liveMoveSpeed)
+				end
+
+				local horizRemFinal = Vector3.new(finalPos.X - curPos.X, 0, finalPos.Z - curPos.Z).Magnitude
+				local vertRemFinal = math.abs(finalPos.Y - curPos.Y)
+				if horizRemFinal <= 3.1 and vertRemFinal <= 9.0 then
+					pcall(hum.MoveTo, hum, curPos)
+					completed = true
+					break
+				end
+
+				-- Engage official Sprint whenever moving above walk speed so CombatClient.updateRun plays SheathedSprint/SwordSprint
+				if horizRemFinal > 4.0 and ch:GetAttribute("Blocking") ~= true and ch:GetAttribute("Ragdolled") ~= true then
+					setTravelSprint(true)
+				elseif horizRemFinal <= 3.5 then
+					setTravelSprint(false)
+				end
+
+				-- Dynamic Path.Blocked replan
+				if replanRequested then
+					replanRequested = false
+					lastBlockedReplanAt = now
+					local wps, isFin, snapPt, jumps, pObj, oIdx = computeNavSegment(curPos, finalPos, 1.6)
+					if wps and #wps > 0 then
+						navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = wps, jumps, oIdx, 1, isFin
+						bindPathBlocked(pObj)
+						lastJumpedWp = -1
+						if snapPt then finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z) end
+						ms.lastMode = "NAVMESH"
+						ms.navReplans = (ms.navReplans or 0) + 1
+					end
+				end
+
+				-- Corner-aware NavMesh waypoint advancement (NEVER cuts 90-deg corners into houses/porches/doors!)
+				local wpTarget = finalPos
+				local wpShouldJump = false
+				local straightReachR = math.clamp((liveMoveSpeed / 16) * 1.4, 2.2, 3.6)
+				if navWps then
+					while navIdx <= #navWps do
+						local wp = navWps[navIdx]
+						local flatCurToWp = Vector3.new(wp.X - curPos.X, 0, wp.Z - curPos.Z)
+						local dWp = flatCurToWp.Magnitude
+						local dyWp = math.abs(wp.Y - (curPos.Y - standH))
+						local isLast = (navIdx == #navWps and navIsFinal)
+						local isJumpWp = (navJumps and navJumps[navIdx] == true)
+						local turnDot = 1.0
+						if not isLast and navIdx < #navWps then
+							local prevP = (navIdx > 1) and navWps[navIdx - 1] or startPos
+							local vIn = Vector3.new(wp.X - prevP.X, 0, wp.Z - prevP.Z)
+							local vOut = Vector3.new(navWps[navIdx + 1].X - wp.X, 0, navWps[navIdx + 1].Z - wp.Z)
+							if vIn.Magnitude > 0.25 and vOut.Magnitude > 0.25 then
+								turnDot = vIn.Unit:Dot(vOut.Unit)
+							end
+						end
+						local isCorner = (turnDot < 0.85)
+						local r = (isLast or isCorner or isJumpWp) and 2.15 or straightReachR
+						local passed = false
+						if (not isLast) and (not isCorner) and (not isJumpWp) and navIdx < #navWps and dWp <= (r * 1.65) and dyWp <= 5.5 then
+							local nwp = navWps[navIdx + 1]
+							local seg = Vector3.new(nwp.X - wp.X, 0, nwp.Z - wp.Z)
+							if seg.Magnitude > 0.3 then
+								local pastVec = Vector3.new(curPos.X - wp.X, 0, curPos.Z - wp.Z)
+								if pastVec:Dot(seg.Unit) > 0.35 then
+									passed = true
+								end
+							end
+						end
+						if (dWp <= r and dyWp <= 5.8) or passed then
+							navIdx = navIdx + 1
+							lastJumpedWp = -1
+						else
+							break
+						end
+					end
+
+					-- Kick seamless async preplan early before finishing a non-final chunk
+					if (not navIsFinal) and #navWps >= 1 then
+						local lastChunkWp = navWps[#navWps]
+						local remChunkD = Vector3.new(lastChunkWp.X - curPos.X, 0, lastChunkWp.Z - curPos.Z).Magnitude
+						if (#navWps - navIdx) <= 8 or remChunkD <= 55 then
+							kickAsyncPreplanSafe(lastChunkWp, 2.2)
+						end
+					end
+
+					if navIdx <= #navWps then
+						wpTarget = navWps[navIdx]
+						wpShouldJump = navJumps and navJumps[navIdx] == true
+						-- Gentle-curve lookahead ONLY (never cuts sharp corners, jumps, or tree trunks!)
+						if (not wpShouldJump) and navIdx < #navWps and not (navJumps and navJumps[navIdx + 1]) then
+							local prevP = (navIdx > 1) and navWps[navIdx - 1] or curPos
+							local nextWp = navWps[navIdx + 1]
+							local vIn = Vector3.new(wpTarget.X - prevP.X, 0, wpTarget.Z - prevP.Z)
+							local vOut = Vector3.new(nextWp.X - wpTarget.X, 0, nextWp.Z - wpTarget.Z)
+							local gentleTurn = (vIn.Magnitude > 0.25 and vOut.Magnitude > 0.25) and (vIn.Unit:Dot(vOut.Unit) >= 0.72) or false
+							if gentleTurn then
+								local dCur = Vector3.new(wpTarget.X - curPos.X, 0, wpTarget.Z - curPos.Z).Magnitude
+								local dNextVec = Vector3.new(nextWp.X - curPos.X, 0, nextWp.Z - curPos.Z)
+								if dCur <= (straightReachR * 1.2) and dNextVec.Magnitude > 0.5 and dNextVec.Magnitude <= 16 then
+									if useNoclip or not hasWallAhead(curPos, dNextVec.Unit, dNextVec.Magnitude, true) then
+										local mgy = findGroundY((curPos.X + nextWp.X) * 0.5, (curPos.Z + nextWp.Z) * 0.5, curPos.Y, false, false)
+										if mgy ~= nil and math.abs((mgy + standH) - curPos.Y) <= 3.2 then
+											wpTarget = nextWp
+										end
+									end
+								end
+							end
+						end
+					elseif nextChunkWps and #nextChunkWps > 0 then
+						navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = nextChunkWps, nextChunkJumps, nextChunkOrig, 1, nextChunkFinal
+						bindPathBlocked(nextChunkPath)
+						nextChunkWps, nextChunkJumps, nextChunkOrig, nextChunkPath = nil, nil, nil, nil
+						lastJumpedWp = -1
+						ms.navReplans = (ms.navReplans or 0) + 1
+						wpTarget = navWps[1]
+						wpShouldJump = navJumps and navJumps[1] == true
+					elseif horizRemFinal > 6 then
+						local wps, isFin, snapPt, jumps, pObj, oIdx = computeNavSegment(curPos, finalPos, 2.2)
+						if wps and #wps > 0 then
+							navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = wps, jumps, oIdx, 1, isFin
+							bindPathBlocked(pObj)
+							lastJumpedWp = -1
+							if snapPt then finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z) end
+							ms.lastMode = "NAVMESH"
+							ms.navReplans = (ms.navReplans or 0) + 1
+							wpTarget = navWps[1]
+							wpShouldJump = navJumps and navJumps[1] == true
+						else
+							navWps, navJumps, navOrigIdxs = nil, nil, nil
+							bindPathBlocked(nil)
+							lastNavRetryAt = now
+							ms.lastMode = "FALLBACK"
+						end
+					else
+						navWps, navJumps, navOrigIdxs = nil, nil, nil
+						bindPathBlocked(nil)
+					end
+				elseif nextChunkWps and #nextChunkWps > 0 then
+					navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = nextChunkWps, nextChunkJumps, nextChunkOrig, 1, nextChunkFinal
+					bindPathBlocked(nextChunkPath)
+					nextChunkWps, nextChunkJumps, nextChunkOrig, nextChunkPath = nil, nil, nil, nil
+					lastJumpedWp = -1
+					ms.lastMode = "NAVMESH"
+					ms.navReplans = (ms.navReplans or 0) + 1
+					wpTarget = navWps[1]
+					wpShouldJump = navJumps and navJumps[1] == true
+				elseif ms.lastMode == "FALLBACK" and horizRemFinal > 12 and (now - lastNavRetryAt) >= 1.35 then
+					lastNavRetryAt = now
+					kickAsyncPreplanSafe(curPos, 2.0)
+				end
+
+				-- Active escape detour (clears immediately once reached, then replans from open ground)
+				if now < detourGoalUntil and detourGoalPos then
+					local dDetour = Vector3.new(detourGoalPos.X - curPos.X, 0, detourGoalPos.Z - curPos.Z).Magnitude
+					if dDetour <= 2.2 then
+						detourGoalUntil = 0
+						detourGoalPos = nil
+					else
+						wpTarget = detourGoalPos
+					end
+				elseif not navWps then
+					local flatDir = Vector3.new(wpTarget.X - curPos.X, 0, wpTarget.Z - curPos.Z)
+					if flatDir.Magnitude > 0.2 then
+						local needFallbackDetour = false
+						if useNoclip then
+							local probeStep = math.min(flatDir.Magnitude, 6.5)
+							local ax, az = curPos.X + flatDir.Unit.X * probeStep, curPos.Z + flatDir.Unit.Z * probeStep
+							local agy = findGroundY(ax, az, curPos.Y, false, false)
+							needFallbackDetour = (agy == nil) or ((agy + standH - curPos.Y) > 4.2)
+						else
+							needFallbackDetour = hasWallAhead(curPos, flatDir.Unit, math.min(flatDir.Magnitude, 7.5), true)
+						end
+						if needFallbackDetour then
+							local esc = findOpenEscapePoint(curPos, flatDir.Unit, 9.0, standH)
+							if esc then
+								detourGoalPos = esc
+								detourGoalUntil = now + 1.05
+								wpTarget = esc
+								if (now - lastNavRetryAt) >= 0.8 then
+									lastNavRetryAt = now
+									kickAsyncPreplanSafe(esc, 1.8)
+								end
+							end
+						end
+					end
+				end
+
+				-- Dual-window stuck + oscillation detector & intelligent 360-degree escape recovery
+				local didStall = false
+				if (now - lastProgressAt) >= 0.50 then
+					local movedH = Vector3.new(curPos.X - lastProgressPos.X, 0, curPos.Z - lastProgressPos.Z).Magnitude
+					lastProgressAt = now
+					lastProgressPos = curPos
+					if movedH < 1.1 then
+						stuckSec = stuckSec + 0.50
+						didStall = true
+					else
+						stuckSec = math.max(0, stuckSec - 0.25)
+					end
+				end
+				-- Catch oscillation loops (bouncing left/right against a wall where 0.5s movedH >= 1.1)
+				if (now - windowAnchorAt) >= 2.4 then
+					local netDisp = Vector3.new(curPos.X - windowAnchorPos.X, 0, curPos.Z - windowAnchorPos.Z).Magnitude
+					local goalGain = windowAnchorDist - horizRemFinal
+					windowAnchorAt = now
+					windowAnchorPos = curPos
+					windowAnchorDist = horizRemFinal
+					if netDisp < 4.0 and goalGain < 2.5 and horizRemFinal > 5.0 then
+						stuckSec = math.max(stuckSec + 1.2, 1.2)
+						didStall = true
+					end
+				end
+
+				if didStall then
+					local flatToWp = Vector3.new(wpTarget.X - curPos.X, 0, wpTarget.Z - curPos.Z)
+					if stuckSec >= 0.50 and stuckSec < 1.0 then
+						if isLowJumpableAhead(curPos, flatToWp, 5.0) then
+							hum.Jump = true
+							lastJumpAt = now
+						else
+							-- Full-height wall / porch / tree trunk: skip useless hopping, back out to open ground now
+							stuckSec = 1.0
+						end
+					end
+					if stuckSec >= 1.0 and stuckSec < 2.2 then
+						local awayPref = (flatToWp.Magnitude > 0.2) and (-flatToWp.Unit) or nil
+						local esc = findOpenEscapePoint(curPos, awayPref, 8.0, standH)
+						if esc then
+							detourGoalPos = esc
+							detourGoalUntil = now + 1.15
+							wpTarget = esc
+							kickAsyncPreplanSafe(esc, 1.5)
+						else
+							hum.Jump = true
+							lastJumpAt = now
+						end
+					elseif stuckSec >= 2.2 and stuckSec < 3.6 then
+						local wps, isFin, snapPt, jumps, pObj, oIdx = computeNavSegment(curPos, finalPos, 1.35)
+						if wps and #wps > 0 then
+							navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = wps, jumps, oIdx, 1, isFin
+							bindPathBlocked(pObj)
+							lastJumpedWp = -1
+							detourGoalUntil = 0
+							detourGoalPos = nil
+							if snapPt then finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z) end
+							ms.lastMode = "NAVMESH"
+							ms.navReplans = (ms.navReplans or 0) + 1
+						else
+							local awayPref = Vector3.new(curPos.X - finalPos.X, 0, curPos.Z - finalPos.Z)
+							local esc = findOpenEscapePoint(curPos, awayPref, 11.0, standH)
+							if esc then
+								detourGoalPos = esc
+								detourGoalUntil = now + 1.35
+								wpTarget = esc
+							end
+						end
+					elseif stuckSec >= 4.0 and stuckSec < 5.5 then
+						local awayPref = Vector3.new(curPos.X - finalPos.X, 0, curPos.Z - finalPos.Z)
+						local esc = findOpenEscapePoint(curPos, awayPref, 13.0, standH)
+						if esc then
+							detourGoalPos = esc
+							detourGoalUntil = now + 1.35
+							wpTarget = esc
+							kickAsyncPreplanSafe(esc, 1.3)
+						end
+					elseif stuckSec >= 6.5 then
+						pcall(hum.MoveTo, hum, curPos)
+						break
+					end
+				end
+
+				-- Timed Jump execution: only jump when approaching the Jump waypoint (<= 5.5 studs), never 20 studs early!
+				if wpShouldJump then
+					local dToJumpWp = Vector3.new(wpTarget.X - curPos.X, 0, wpTarget.Z - curPos.Z).Magnitude
+					if dToJumpWp <= 5.5 and (navIdx ~= lastJumpedWp or (now - lastJumpAt) >= 0.70) then
+						lastJumpedWp = navIdx
+						lastJumpAt = now
+						hum.Jump = true
+					end
+				end
+
+				-- Issue Humanoid:MoveTo smoothly (re-issue when target changes or every 0.12s so WalkToPoint never expires)
+				if (not lastMoveTarget) or (wpTarget - lastMoveTarget).Magnitude > 0.35 or (now - lastMoveIssuedAt) >= 0.12 then
+					lastMoveTarget = wpTarget
+					lastMoveIssuedAt = now
+					pcall(hum.MoveTo, hum, wpTarget)
+				end
+
+				RunService.Heartbeat:Wait()
+			end
+			bindPathBlocked(nil)
+		end
+
+		ms.lastElapsedSec = math.floor((os.clock() - startClock) * 100) / 100
+		local endHrp = getHRP()
+		local endHum = getHum()
+		ms.lastEndDist = endHrp and math.floor((Vector3.new(finalPos.X - endHrp.Position.X, 0, finalPos.Z - endHrp.Position.Z).Magnitude) * 10) / 10 or -1
+		if tok == _moveToken then
+			_moveActive = false
+			ms.active = false
+			setNoclipOwner("Glide", false)
+			if type(ClientCtx.setTravelSpeedBypass) == "function" then
+				ClientCtx.setTravelSpeedBypass(nil)
+			end
+			setTravelSprint(false)
+			if endHum and endHrp then
+				pcall(endHum.MoveTo, endHum, endHrp.Position)
+			end
+		end
+		return completed and tok == _moveToken and isAliveEpoch()
+	end
+
+	ms.quarantineState = "GLIDE"
+
+	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24
 	local cap = ms.speedCap
 	if type(cap) == "number" and cap > 0 then
 		baseSpeed = math.min(baseSpeed, cap)
 	end
-	baseSpeed = math.clamp(baseSpeed, 18, 90)
+	if S.guard.antiDetect then
+		local _, legalTop = getLegalMaxSpeed()
+		local safeCap = math.max(15, legalTop * 0.94)
+		baseSpeed = math.min(baseSpeed, safeCap)
+	end
+	baseSpeed = math.clamp(baseSpeed, 14, 90)
 	ms.effectiveSpeed = baseSpeed
 
+	if baseSpeed > 17 then
+		setTravelSprint(true)
+	end
 	setPhysicsHold("Glide", true)
 	setNoclipOwner("Glide", true)
 
-	local completed = false
-	local startPos = hrp.Position
 	local lastSafePos = startPos
 	local voidFrames = 0
-	local standH = getStandHeight(ch)
-	local startClock = os.clock()
 	local lastT = startClock
 	local lastRecoverAt = startClock
 	local lastProgressAt = startClock
@@ -1427,14 +2580,6 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	local detourSign = 0
 	local detourUntil = 0
 	local traveled = 0
-
-	local finalPos = targetCF.Position
-	local tgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
-	if tgy ~= nil then
-		finalPos = Vector3.new(finalPos.X, tgy + standH, finalPos.Z)
-	end
-	local finalCF = CFrame.new(finalPos) * targetCF.Rotation
-	local startFlatDist = Vector3.new(finalPos.X - startPos.X, 0, finalPos.Z - startPos.Z).Magnitude
 
 	if startFlatDist <= 2.5 then
 		local arrGy = findGroundY(finalPos.X, finalPos.Z, startPos.Y)
@@ -1528,6 +2673,10 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			local curSpeed = baseSpeed
 			if type(ms.speedCap) == "number" then
 				curSpeed = math.min(curSpeed, ms.speedCap)
+			end
+			if S.guard.antiDetect then
+				local _, legalTop = getLegalMaxSpeed()
+				curSpeed = math.min(curSpeed, math.max(15, legalTop * 0.94))
 			end
 			ms.effectiveSpeed = curSpeed
 
@@ -1679,7 +2828,11 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			local rampIn = math.clamp(traveled / 8, 0.45, 1)
 			local rampOut = math.clamp(horizRemFinal / 10, 0.35, 1)
 			local effSpeed = curSpeed * math.min(rampIn, rampOut)
-			local step = math.min(wpDist, effSpeed * dt, tonumber(S.travel.safeStepMax) or 3.2)
+			local stepCap = tonumber(S.travel.safeStepMax) or 1.4
+			if S.guard.antiDetect then
+				stepCap = math.min(stepCap, 1.4)
+			end
+			local step = math.min(wpDist, effSpeed * dt, stepCap)
 			local goalDir = flatToWp.Unit
 			local flatDir = goalDir
 			local nextX = curPos.X + goalDir.X * step
@@ -1813,17 +2966,25 @@ ClientCtx.resolveMobModel   = resolveMobModel
 ClientCtx.getMobHP          = getMobHP
 ClientCtx.isMobAlive        = isMobAlive
 ClientCtx.isBossModel       = isBossModel
+ClientCtx.isPhantomModel    = isPhantomModel
 ClientCtx.getMobDisplayName = getMobDisplayName
 ClientCtx.getMobId          = getMobId
 ClientCtx.getAllMobs         = getAllMobs
+ClientCtx.getMobAggroInfo   = getMobAggroInfo
+ClientCtx.evaluateMobIsolation = evaluateMobIsolation
 ClientCtx.getSpawnZoneNames = getSpawnZoneNames
 ClientCtx.getSpawnZoneCFrame= getSpawnZoneCFrame
 ClientCtx.getSpawnZoneForMob= getSpawnZoneForMob
 ClientCtx.setNoclipOwner    = setNoclipOwner
 ClientCtx.isNoclipActive    = isNoclipActive
+ClientCtx.recordAndDisableCollision = recordAndDisableCollision
+ClientCtx.restoreCharCollision = restoreCharCollision
+ClientCtx.getLegalMaxSpeed  = getLegalMaxSpeed
 ClientCtx.setPhysicsHold    = setPhysicsHold
 ClientCtx.hasWallAhead      = hasWallAhead
+ClientCtx.hasWallBetween    = hasWallBetween
 ClientCtx.findGroundY       = findGroundY
+ClientCtx.findOpenEscapePoint = findOpenEscapePoint
 ClientCtx.getStandHeight    = getStandHeight
 ClientCtx.setRootCFrame     = setRootCFrame
 ClientCtx.setFlatFacing     = setFlatFacing
@@ -1833,19 +2994,137 @@ ClientCtx.isMoveActive      = isMoveActive
 ClientCtx.moveToCFrame      = moveToCFrame
 ClientCtx.moveToXZ          = moveToXZ
 
+function ClientCtx.getCurrentFloor()
+	local fd = LS.shared("FloorData")
+	if type(fd) == "table" then
+		if type(fd.here) == "function" then
+			local ok, fl = pcall(fd.here)
+			if ok and type(fl) == "number" and fl >= 1 then
+				return fl
+			end
+		end
+		if type(fd.Floors) == "table" then
+			local pid = game.PlaceId
+			for _, f in ipairs(fd.Floors) do
+				if type(f) == "table" and f.place == pid and type(f.floor) == "number" then
+					return f.floor
+				end
+			end
+		end
+	end
+	return tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+end
+
 local _bossTravelSeq = 0
 local _origCancelMove = cancelMove
-cancelMove = function()
+-- Only external ClientCtx.cancelMove (Stop button / new travel) bumps _bossTravelSeq,
+-- so internal moveToCFrame() calls during Step 1 never self-cancel Step 2!
+ClientCtx.cancelMove = function()
 	_bossTravelSeq = _bossTravelSeq + 1
 	return _origCancelMove()
 end
-ClientCtx.cancelMove = cancelMove
 
--- Safe grounded travel to Floor 1 Labyrinth BaseCamp (Aldric, outside Labyrinth entrance)
-function ClientCtx.travelToF1Labyrinth()
-	cancelMove()
+function ClientCtx.getFloorMobIds()
+	local fl = ClientCtx.getCurrentFloor()
+	local md = LS.shared("MobData") or {}
+	local bd = LS.shared("BestiaryData")
+	local seen = {}
+	local list = {}
+
+	local function addMob(id)
+		if type(id) ~= "string" or id == "" or seen[id] then return end
+		local info = md[id]
+		if type(info) == "table" and info.attacks then
+			seen[id] = true
+			table.insert(list, { id = id, level = tonumber(info.level) or 0 })
+		end
+	end
+
+	-- 1) Official BestiaryData.Floors[fl].groups + variants
+	if type(bd) == "table" and type(bd.Floors) == "table" then
+		local fEntry = bd.Floors[fl]
+		if type(fEntry) ~= "table" then
+			for _, fe in ipairs(bd.Floors) do
+				if type(fe) == "table" and (fe.id == ("Floor" .. tostring(fl)) or fe.name == ("Floor " .. tostring(fl))) then
+					fEntry = fe
+					break
+				end
+			end
+		end
+		if type(fEntry) == "table" and type(fEntry.groups) == "table" then
+			for _, g in ipairs(fEntry.groups) do
+				if type(g) == "table" and type(g.mobs) == "table" then
+					for _, mId in ipairs(g.mobs) do
+						addMob(mId)
+						-- Include known variants of this mob (e.g. TruffleMole / GiantTruffleMole for BurrowMole)
+						if type(bd.Variants) == "table" and type(bd.Variants[mId]) == "table" then
+							for _, vId in ipairs(bd.Variants[mId]) do addMob(vId) end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- 2) Live mobs currently spawned on this floor (catches all variants & minibosses)
+	local mobsFolder = ReplicatedStorage:FindFirstChild("Mobs")
+	if mobsFolder then
+		for _, h in ipairs(mobsFolder:GetChildren()) do
+			addMob(h:GetAttribute("MobId"))
+		end
+	end
+
+	-- 3) SpawnZones on this floor
+	local sz = Workspace:FindFirstChild("SpawnZones")
+	if sz then
+		for _, p in ipairs(sz:GetChildren()) do
+			addMob(p:GetAttribute("Mob"))
+		end
+	end
+
+	-- 4) Triggered minibosses (e.g. GiantTruffleMole whose .after.mobs are on this floor)
+	for id, info in pairs(md) do
+		if type(info) == "table" and type(info.after) == "table" and type(info.after.mobs) == "table" then
+			for _, reqMob in ipairs(info.after.mobs) do
+				if seen[reqMob] then
+					addMob(id)
+					break
+				end
+			end
+		end
+	end
+
+	table.sort(list, function(a, b)
+		if a.level ~= b.level then return a.level < b.level end
+		return a.id < b.id
+	end)
+	local out = {}
+	for _, e in ipairs(list) do out[#out + 1] = e.id end
+	if #out == 0 then
+		out = { "FrenzyBoar", "Wolf", "TruffleMole", "RuinKoboldTrooper", "CragLizard" }
+	end
+	return out
+end
+
+-- Safe multi-floor grounded travel to current Floor's Labyrinth entrance (F1 BaseCamp Aldric / F2 Labyrinth)
+function ClientCtx.travelToLabyrinth()
+	local hrpCheck = getHRP()
+	if hrpCheck and hrpCheck.Position.X > 4000 then
+		notify("Travel", "Inside Boss Room — defeat boss or Rejoin/Server Hop to exit!", 4.0)
+		return
+	end
+	ClientCtx.cancelMove()
 	local mySeq = _bossTravelSeq
+	local fl = ClientCtx.getCurrentFloor()
 	task.spawn(function()
+		if fl == 2 then
+			notify("Travel", "Gliding grounded to F2 Labyrinth gate...", 3.0)
+			moveToCFrame(CFrame.new(135, 5, 2150))
+			if isAliveEpoch() and _bossTravelSeq == mySeq then
+				notify("Travel", "Arrived at F2 Labyrinth gate.", 3.0)
+			end
+			return
+		end
 		notify("Travel", "Gliding grounded to F1 Labyrinth (BaseCamp)...", 3.0)
 		if type(ClientCtx.talkToNPC) == "function" then
 			ClientCtx.talkToNPC("Aldric")
@@ -1859,30 +3138,44 @@ function ClientCtx.travelToF1Labyrinth()
 		notify("Travel", "Arrived at F1 Labyrinth BaseCamp (Aldric).", 3.0)
 	end)
 end
+ClientCtx.travelToF1Labyrinth = ClientCtx.travelToLabyrinth
 
--- Safe 2-step travel to Floor 1 BossDoor (Illfang):
--- Step 1: 100% grounded glide to Aldric at BaseCamp (reaches Labyrinth elevation Y~47 without triggering anti-fly).
--- Step 2: Noclip along Labyrinth floor (Y=48.5, <=46 st/s) directly to BossDoor (0, 48.5, -2152).
-function ClientCtx.travelToF1BossDoor()
-	cancelMove()
+-- Safe 2-step multi-floor travel to BossDoor (F1 Illfang & F2 Asterius/Taurus):
+-- Step 1: 100% grounded glide to Labyrinth entrance (prevents anti-fly kick).
+-- Step 2: Grounded-floor Noclip (<=46 st/s) straight through Labyrinth walls to BossDoor.
+function ClientCtx.travelToBossDoor()
+	local hrpCheck = getHRP()
+	if hrpCheck and hrpCheck.Position.X > 4000 then
+		notify("Travel", "Already inside Boss Room — defeat boss or Rejoin/Server Hop to exit!", 4.0)
+		return
+	end
+	ClientCtx.cancelMove()
 	local mySeq = _bossTravelSeq
+	local fl = ClientCtx.getCurrentFloor()
 	task.spawn(function()
 		local ch = getChar()
 		local hrp = getHRP(ch)
 		local hum = getHum(ch)
 		if not (hrp and hum and hum.Health > 0) then return end
 
-		-- Step 1: Reach BaseCamp / Labyrinth elevation grounded first (never lift HRP.Y into open air!)
-		if hrp.Position.Y < 42 or hrp.Position.Z > -1450 then
-			notify("Travel", "Step 1/2: Grounded glide -> BaseCamp (Aldric)...", 3.0)
-			if type(ClientCtx.talkToNPC) == "function" then
-				ClientCtx.talkToNPC("Aldric")
-			end
-			if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
-			task.wait(0.35)
-			local rem = LS.getRemotes()
-			if rem and rem.QuestRequest then
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+		local targetPos = (fl == 2) and Vector3.new(123, 16.5, 3032) or Vector3.new(0, 48.5, -2152)
+		local useGroundY = (fl == 2)
+
+		if fl == 2 then
+			-- Floor 2 is flat/grounded from Urbus (Y~1) all the way to BossDoor (Y~16),
+			-- so grounded-floor Noclip (findGroundY + <=46 st/s) works directly from anywhere without snagging on Labyrinth outer walls!
+		else
+			if hrp.Position.Y < 42 or hrp.Position.Z > -1450 then
+				notify("Travel", "Step 1/2: Grounded glide -> BaseCamp (Aldric)...", 3.0)
+				if type(ClientCtx.talkToNPC) == "function" then
+					ClientCtx.talkToNPC("Aldric")
+				end
+				if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+				task.wait(0.35)
+				local rem = LS.getRemotes()
+				if rem and rem.QuestRequest then
+					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+				end
 			end
 		end
 
@@ -1891,48 +3184,54 @@ function ClientCtx.travelToF1BossDoor()
 		hum = getHum(ch)
 		if not (isAliveEpoch() and _bossTravelSeq == mySeq and hrp and hum and hum.Health > 0) then return end
 
-		-- Step 2: Labyrinth floor Noclip along Y = 48.5 straight to BossDoor (0, 48.5, -2152)
-		notify("Travel", "Step 2/2: Labyrinth floor -> BossDoor...", 3.0)
-		local targetPos = Vector3.new(0, 48.5, -2152)
-		local speed = math.clamp(tonumber(S.travel.glideSpeed) or 44, 24, 46)
-		setNoclipOwner("Glide", true)
-		_moveActive = true
-		ClientCtx.MovementStatus.active = true
-		local lastT = os.clock()
+		notify("Travel", string.format("Step 2/2: F%d Labyrinth floor -> BossDoor...", fl), 3.0)
 		local arrived = false
+		if S.travel.safeMove ~= false then
+			arrived = moveToCFrame(CFrame.new(targetPos), nil, function()
+				return (not isAliveEpoch()) or (_bossTravelSeq ~= mySeq)
+			end)
+		else
+			local _, legalTop = getLegalMaxSpeed()
+			local speed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, S.guard.antiDetect and math.max(16, legalTop * 0.94) or 46)
+			setNoclipOwner("Glide", true)
+			_moveActive = true
+			ClientCtx.MovementStatus.active = true
+			local lastT = os.clock()
 
-		while isAliveEpoch() and _bossTravelSeq == mySeq and hrp.Parent and hum.Parent and hum.Health > 0 do
-			local dt = math.clamp(os.clock() - lastT, 0.005, 0.08)
-			lastT = os.clock()
-			local cur = hrp.Position
-			local delta = targetPos - cur
-			local dist = delta.Magnitude
-			if dist <= 3.0 then
-				hrp.CFrame = CFrame.new(targetPos, targetPos + Vector3.new(0, 0, -1))
+			while isAliveEpoch() and _bossTravelSeq == mySeq and hrp.Parent and hum.Parent and hum.Health > 0 do
+				local dt = math.clamp(os.clock() - lastT, 0.005, 0.08)
+				lastT = os.clock()
+				local cur = hrp.Position
+				local deltaXZ = Vector3.new(targetPos.X - cur.X, 0, targetPos.Z - cur.Z)
+				local distXZ = deltaXZ.Magnitude
+				if distXZ <= 3.0 then
+					arrived = true
+					break
+				end
+				local stepDist = math.min(speed * dt, distXZ, 1.4)
+				local nx = cur.X + deltaXZ.Unit.X * stepDist
+				local nz = cur.Z + deltaXZ.Unit.Z * stepDist
+				local ny = cur.Y + math.clamp(targetPos.Y - cur.Y, -1.5, 1.5)
+				if useGroundY then
+					local gy = findGroundY(nx, nz, cur.Y)
+					if gy then ny = gy + 3.0 end
+				end
+				local nextPos = Vector3.new(nx, ny, nz)
+				hrp.CFrame = CFrame.new(nextPos, nextPos + deltaXZ.Unit)
 				hrp.AssemblyLinearVelocity = Vector3.zero
-				arrived = true
-				break
+				RunService.Heartbeat:Wait()
 			end
-			local stepDist = math.min(speed * dt, dist)
-			local nextPos = cur + delta.Unit * stepDist
-			local look = Vector3.new(delta.X, 0, delta.Z)
-			if look.Magnitude > 0.05 then
-				hrp.CFrame = CFrame.new(nextPos, nextPos + look.Unit)
-			else
-				hrp.CFrame = CFrame.new(nextPos)
-			end
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			RunService.Heartbeat:Wait()
-		end
 
-		setNoclipOwner("Glide", false)
-		_moveActive = false
-		ClientCtx.MovementStatus.active = false
+			setNoclipOwner("Glide", false)
+			_moveActive = false
+			ClientCtx.MovementStatus.active = false
+		end
 		if arrived and _bossTravelSeq == mySeq then
-			notify("Travel", "Arrived at F1 BossDoor!", 3.5)
+			notify("Travel", string.format("Arrived at F%d BossDoor!", fl), 3.5)
 		end
 	end)
 end
+ClientCtx.travelToF1BossDoor = ClientCtx.travelToBossDoor
 
 -- ============================================================================
 -- FLUFFY (LINK START) — 02 COMBAT ACTION LOOP, AUTO FARM & DROP COLLECTION
@@ -1957,11 +3256,15 @@ do (function()
 	local getMobId          = ClientCtx.getMobId
 	local getMobDisplayName = ClientCtx.getMobDisplayName
 	local getAllMobs         = ClientCtx.getAllMobs
+	local getMobAggroInfo   = ClientCtx.getMobAggroInfo
+	local evaluateMobIsolation = ClientCtx.evaluateMobIsolation
 	local getSpawnZoneCFrame= ClientCtx.getSpawnZoneCFrame
 	local getSpawnZoneForMob= ClientCtx.getSpawnZoneForMob
 	local setNoclipOwner    = ClientCtx.setNoclipOwner
 	local hasWallAhead      = ClientCtx.hasWallAhead
+	local hasWallBetween    = ClientCtx.hasWallBetween
 	local findGroundY       = ClientCtx.findGroundY
+	local findOpenEscapePoint = ClientCtx.findOpenEscapePoint
 	local getStandHeight    = ClientCtx.getStandHeight
 	local setRootCFrame     = ClientCtx.setRootCFrame
 	local setFlatFacing     = ClientCtx.setFlatFacing
@@ -2058,6 +3361,8 @@ do (function()
 		local myPos = hrp.Position
 		local maxR = ignoreRange and nil or (tonumber(S.farm.maxRange) or 180)
 		local mobs = getAllMobs(maxR)
+		local allFloorMobs = (S.farm.prefer1v1 ~= false) and getAllMobs(nil) or nil
+		local myUid = LocalPlayer and LocalPlayer.UserId or 0
 
 		local zoneCF = (S.farm.mode == "Spawn Zone") and getSpawnZoneCFrame(S.farm.selectedZone) or nil
 		local best, bestScore = nil, math.huge
@@ -2080,6 +3385,19 @@ do (function()
 					end
 					if okMode then
 						local score = dPlayer
+						if S.farm.prefer1v1 ~= false and evaluateMobIsolation and not isBossModel(h) then
+							local hp = ClientCtx.getMobHP(h)
+							local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
+							local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
+							local engaged = (h:GetAttribute("LastHitBy") == myUid) or (hpPct < 0.98)
+							if engaged and dPlayer <= 34 then
+								-- Finish already-aggroed/damaged attackers first to shrink 1vMany -> 1v1 fast
+								score = dPlayer - 60 - (1 - hpPct) * 55
+							else
+								local iso = evaluateMobIsolation(h, allFloorMobs, myPos)
+								score = dPlayer + iso.penalty
+							end
+						end
 						if S.farm.mode == "Boss Priority" and isBossModel(h) then
 							score = score * 0.25
 						end
@@ -2119,6 +3437,26 @@ do (function()
 		elseif S.farm.mode == "Selected Mob" then
 			local sel = S.farm.selectedMobs
 			if type(sel) == "table" and next(sel) ~= nil then
+				-- 1) Prefer any live or lurking mob matching the selection on this floor (handles mobs without SpawnZones like CragLizard!)
+				local bestCF, bestName, bestD = nil, nil, math.huge
+				local myPos = hrp and hrp.Position or Vector3.zero
+				for _, h in ipairs(getAllMobs(nil, true)) do
+					local mId = getMobId(h) or ""
+					local mName = getMobDisplayName(h)
+					if sel[mId] == true or sel[mName] == true then
+						local cf = getMobCF(h)
+						if cf then
+							local d = (cf.Position - myPos).Magnitude
+							if d < bestD then
+								bestD = d
+								bestCF = cf
+								bestName = mName
+							end
+						end
+					end
+				end
+				if bestCF then return bestCF, bestName end
+				-- 2) Fallback to SpawnZones part matching the mob
 				local zcf, zName = getSpawnZoneForMob(sel)
 				if zcf then return zcf, zName end
 			end
@@ -2166,8 +3504,8 @@ do (function()
 		-- Cap effective Behind offset on huge bosses (e.g. Razorback Boar Z=16.1 -> reach=8.05) so we hug hindquarters cleanly inside weapon hitRange
 		local attachReach = (rawReach > 5.0) and (rawReach * 0.72) or rawReach
 		local dist = attachReach + (tonumber(S.farm.attackDist) or 3.5)
-		local mode = S.farm.positionMode or "Behind"
-		if mode == "Above" then mode = "Behind" end -- Grounded-only for anti-cheat safety
+		local mode = S.farm.positionMode or "Front"
+		if mode == "Above" then mode = "Front" end -- Grounded-only for anti-cheat safety
 
 		-- Horizontal velocity feedforward (clamped to 2.5 studs)
 		local mVel = getMobHorizVel(mob)
@@ -2184,10 +3522,36 @@ do (function()
 		if mode == "Orbit" then
 			Combat.orbitAngle = (Combat.orbitAngle + (tonumber(S.farm.orbitSpeed) or 2.6) * dt) % (math.pi * 2)
 			pos = basePos + Vector3.new(math.cos(Combat.orbitAngle) * dist, 0, math.sin(Combat.orbitAngle) * dist)
-		elseif mode == "Front" then
-			pos = (yawCF * CFrame.new(0, 0, -dist)).Position
-		else -- "Behind"
-			pos = (yawCF * CFrame.new(0, 0, dist)).Position
+		else
+			-- 1v1 safe-side standoff: if other aggressive/heavy mobs are near target, stand on the outward side
+			-- so target stays between us and the neighboring pack (maximizing clearance from neighbors' aggro circles)
+			local safePos = nil
+			if S.farm.prefer1v1 ~= false and evaluateMobIsolation and not isBossModel(mob) then
+				local nearAll = getAllMobs(95)
+				local iso = evaluateMobIsolation(mob, nearAll, nil)
+				if iso.awayDir then
+					local baseAng = math.atan2(iso.awayDir.Z, iso.awayDir.X)
+					for _, off in ipairs({ 0, 0.55, -0.55, 1.15, -1.15 }) do
+						local ang = baseAng + off
+						local cand = Vector3.new(basePos.X + math.cos(ang) * dist, basePos.Y, basePos.Z + math.sin(ang) * dist)
+						local cgy = findGroundY(cand.X, cand.Z, basePos.Y + 4, false)
+						if cgy ~= nil and math.abs(cgy - basePos.Y) <= 8 then
+							local grounded = Vector3.new(cand.X, cgy + 1.5, cand.Z)
+							if (not hasWallBetween) or not hasWallBetween(basePos, grounded) then
+								safePos = Vector3.new(cand.X, basePos.Y, cand.Z)
+								break
+							end
+						end
+					end
+				end
+			end
+			if safePos then
+				pos = safePos
+			elseif mode == "Front" then
+				pos = (yawCF * CFrame.new(0, 0, -dist)).Position
+			else -- "Behind"
+				pos = (yawCF * CFrame.new(0, 0, dist)).Position
+			end
 		end
 
 		local lookAt = Vector3.new(basePos.X, pos.Y, basePos.Z)
@@ -2225,8 +3589,9 @@ do (function()
 		if char:GetAttribute("Ragdolled") == true or char:GetAttribute("Blocking") == true then return end
 		local pe = ClientCtx.PE
 		if pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
+			local pComp = (type(pe.getPingCompSec) == "function") and pe.getPingCompSec() or 0
 			local nextEta = pe.nextIncomingThreatEta()
-			if nextEta <= 0.62 then
+			if nextEta <= (0.48 + math.min(pComp, 0.25)) then
 				return
 			end
 		end
@@ -2416,10 +3781,76 @@ do (function()
 	-- Direct HRP CFrame (no R6 Head sink), verified ground Y only (nil-safe, <= 1.2 stud/frame Y clamp -> impossible to rocket!).
 	-- Keeps Combat noclip owner active while attached so Behind/Orbit never snags on ruin pillars, rocks, or fences.
 	local lastCombatAttachAt = 0
+	local lastCombatMoveAt = 0
+	local combatLastPos = nil
+	local combatProgressAt = 0
+	local pullTargetRef = nil
+	local pullCountForTarget = 0
+	local lastPullOutAt = 0
+	local pullOutGoal = nil
+	local pullOutUntil = 0
+	local lastRepositionAt = 0
+
+	local function pickSafePullPoint(curPos, awayVec, stepDist, nearMobs, ignoreTarget, standH)
+		if not curPos or not awayVec then return nil end
+		local flat = Vector3.new(awayVec.X, 0, awayVec.Z)
+		if flat.Magnitude < 0.05 then return nil end
+		local baseAng = math.atan2(flat.Z, flat.X)
+		local bestPt, bestScore = nil, -math.huge
+		for _, off in ipairs({ 0, 0.45, -0.45, 0.90, -0.90, 1.35, -1.35 }) do
+			local ang = baseAng + off
+			local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+			if not hasWallAhead(curPos, dir, stepDist + 1.5, true) then
+				local px = curPos.X + dir.X * stepDist
+				local pz = curPos.Z + dir.Z * stepDist
+				local pgy = findGroundY(px, pz, curPos.Y, false)
+				local mgy = findGroundY(curPos.X + dir.X * (stepDist * 0.5), curPos.Z + dir.Z * (stepDist * 0.5), curPos.Y, false)
+				if pgy ~= nil and mgy ~= nil and math.abs((pgy + standH) - curPos.Y) <= 4.0 and math.abs((mgy + standH) - curPos.Y) <= 4.0 then
+					local minOtherD = math.huge
+					local aggroViolations = 0
+					for _, o in ipairs(nearMobs) do
+						if o ~= ignoreTarget and isMobAlive(o) then
+							local ocf = getMobCF(o)
+							if ocf then
+								local oInfo = getMobAggroInfo and getMobAggroInfo(o) or nil
+								if (not oInfo) or oInfo.aggressive or oInfo.isHeavy then
+									local od = Vector3.new(px - ocf.Position.X, 0, pz - ocf.Position.Z).Magnitude
+									if od < minOtherD then minOtherD = od end
+									local effR = oInfo and math.max(oInfo.aggroRange, oInfo.isHeavy and 28 or 16) or 18
+									if od <= (effR + 2.0) then
+										aggroViolations = aggroViolations + (oInfo and oInfo.isHeavy and 3 or 1)
+									end
+								end
+							end
+						end
+					end
+					local score = math.min(minOtherD, 50) - (aggroViolations * 35) - (math.abs(off) * 4)
+					if score > bestScore then
+						bestScore = score
+						bestPt = Vector3.new(px, pgy + standH, pz)
+					end
+				end
+			end
+		end
+		return bestPt
+	end
+
 	local function engageTargetStep(target, dt, isActiveFn, allowLurking)
+		if not isMobAlive(target, allowLurking) then return end
 		local now = os.clock()
 		lastCombatAttachAt = now
-		setNoclipOwner("Combat", true)
+		if pullTargetRef ~= target then
+			pullTargetRef = target
+			pullCountForTarget = 0
+			pullOutGoal = nil
+			pullOutUntil = 0
+		end
+		local useSafeMove = (S.travel.safeMove ~= false)
+		if useSafeMove and S.travel.noclipTravel == false then
+			setNoclipOwner("Combat", false)
+		else
+			setNoclipOwner("Combat", true)
+		end
 		local pe = ClientCtx.PE
 		if pe and type(pe.defendingUntil) == "number" and now < pe.defendingUntil then
 			Combat.status = "Defending"
@@ -2429,15 +3860,141 @@ do (function()
 
 		local ch = getChar()
 		local hrp = getHRP(ch)
+		local hum = getHum(ch)
+
+		-- Active 1v1 edge-pull (lure engaged mob out of neighbors' aggro border) & anti-surround cone spacing
+		if useSafeMove and ch and hrp and hum and S.farm.prefer1v1 ~= false and not isBossModel(target) then
+			if pullOutGoal and now < pullOutUntil then
+				local dPull = Vector3.new(pullOutGoal.X - hrp.Position.X, 0, pullOutGoal.Z - hrp.Position.Z).Magnitude
+				if dPull <= 2.4 then
+					pullOutGoal = nil
+					pullOutUntil = 0
+				else
+					Combat.status = "Luring 1v1 -> " .. getMobDisplayName(target)
+					if type(ClientCtx.setTravelSpeedBypass) == "function" then
+						ClientCtx.setTravelSpeedBypass(math.clamp(tonumber(S.travel.glideSpeed) or 25, 16, 48))
+					end
+					if type(ClientCtx.setTravelSprint) == "function" then
+						ClientCtx.setTravelSprint(true)
+					end
+					if (now - lastCombatMoveAt) >= 0.08 then
+						lastCombatMoveAt = now
+						pcall(hum.MoveTo, hum, pullOutGoal)
+					end
+					local mcfPull = getMobCF(target)
+					if mcfPull and Vector3.new(mcfPull.Position.X - hrp.Position.X, 0, mcfPull.Position.Z - hrp.Position.Z).Magnitude <= (getMobReach(target) + 7.5) then
+						fireCombatRotation(target)
+					end
+					return
+				end
+			else
+				pullOutGoal = nil
+				local mcfChk = getMobCF(target)
+				if mcfChk then
+					local dToTgt = Vector3.new(mcfChk.Position.X - hrp.Position.X, 0, mcfChk.Position.Z - hrp.Position.Z)
+					if dToTgt.Magnitude <= (getMobReach(target) + 12) then
+						local myUid = LocalPlayer and LocalPlayer.UserId or 0
+						local tHp = ClientCtx.getMobHP(target)
+						local tMaxHp = tonumber(target:GetAttribute("MaxHealth")) or tonumber(target:GetAttribute("MaxHP")) or 0
+						local tgtEngaged = (target:GetAttribute("LastHitBy") == myUid) or (tMaxHp > 0 and tHp > 0 and tHp < tMaxHp)
+						local nearMobs = getAllMobs(52)
+						local borderCount, flanked = 0, false
+						local borderAwayX, borderAwayZ = 0, 0
+						local closeAwayX, closeAwayZ = 0, 0
+						local tgtDir = dToTgt.Magnitude > 0.2 and dToTgt.Unit or nil
+						for _, o in ipairs(nearMobs) do
+							if o ~= target and isMobAlive(o) then
+								local ocf = getMobCF(o)
+								if ocf then
+									local oInfo = getMobAggroInfo and getMobAggroInfo(o) or nil
+									if (not oInfo) or oInfo.aggressive or oInfo.isHeavy or o:GetAttribute("LastHitBy") == myUid then
+										local vx = hrp.Position.X - ocf.Position.X
+										local vz = hrp.Position.Z - ocf.Position.Z
+										local od = math.sqrt(vx * vx + vz * vz)
+										local effAggro = oInfo and math.max(oInfo.aggroRange, oInfo.isHeavy and 28 or 16) or 18
+										if od <= 14.5 then
+											local w = 1 / math.max(od, 3)
+											closeAwayX = closeAwayX + (vx / math.max(od, 0.2)) * w
+											closeAwayZ = closeAwayZ + (vz / math.max(od, 0.2)) * w
+											if tgtDir and od > 0.5 then
+												local toOther = Vector3.new(-vx / od, 0, -vz / od)
+												if tgtDir:Dot(toOther) < 0.20 then
+													flanked = true
+												end
+											end
+										elseif od <= (effAggro + 6.5) then
+											borderCount = borderCount + 1
+											local w = (oInfo and oInfo.isHeavy and 2.5 or 1.0) / math.max(od, 4)
+											borderAwayX = borderAwayX + (vx / math.max(od, 0.2)) * w
+											borderAwayZ = borderAwayZ + (vz / math.max(od, 0.2)) * w
+										end
+									end
+								end
+							end
+						end
+						local standH = getStandHeight(ch)
+						if flanked and (now - lastRepositionAt) >= 2.1 then
+							local allAway = Vector3.new(closeAwayX - (tgtDir and tgtDir.X * 0.4 or 0), 0, closeAwayZ - (tgtDir and tgtDir.Z * 0.4 or 0))
+							local stepPt = pickSafePullPoint(hrp.Position, allAway, 9.5, nearMobs, nil, standH)
+							if stepPt then
+								lastRepositionAt = now
+								pullOutGoal = stepPt
+								pullOutUntil = now + 0.55
+								pcall(hum.MoveTo, hum, stepPt)
+								return
+							end
+						elseif tgtEngaged and borderCount > 0 and pullCountForTarget < 2 and (now - lastPullOutAt) >= 3.2 then
+							local bAway = Vector3.new(borderAwayX, 0, borderAwayZ)
+							local lurePt = pickSafePullPoint(hrp.Position, bAway, 15.0, nearMobs, target, standH)
+							if lurePt then
+								lastPullOutAt = now
+								pullCountForTarget = pullCountForTarget + 1
+								pullOutGoal = lurePt
+								pullOutUntil = now + 1.05
+								Combat.status = "Luring 1v1 -> " .. getMobDisplayName(target)
+								pcall(hum.MoveTo, hum, lurePt)
+								return
+							end
+						end
+					end
+				end
+			end
+		end
+
 		local desiredCF = computeFarmTargetCF(target, dt)
 		if hrp and ch and desiredCF then
 			local flatToGoal = Vector3.new(desiredCF.Position.X - hrp.Position.X, 0, desiredCF.Position.Z - hrp.Position.Z)
 			local horizDist = flatToGoal.Magnitude
 			local mobR = getMobReach(target)
-			-- Long-range glide threshold scales with mob size so flipping Front->Behind on huge bosses never triggers moveToCFrame ping-pong!
-			local glideThresh = math.max(24, mobR * 2.2 + (tonumber(S.farm.attackDist) or 3.5) + 8)
-			if horizDist > glideThresh then
-				Combat.status = "Gliding -> " .. getMobDisplayName(target)
+			local mcfNow = getMobCF(target)
+			local posMode = S.farm.positionMode or "Front"
+			local flatToMob = mcfNow and Vector3.new(mcfNow.Position.X - hrp.Position.X, 0, mcfNow.Position.Z - hrp.Position.Z).Magnitude or horizDist
+			local minSafeDist = math.max(mobR + 1.0, 2.2)
+			local maxMeleeDist = mobR + math.max(tonumber(S.farm.attackDist) or 3.5, 3.0) + 1.2
+			local inFrontStand = (posMode == "Front" or posMode == "Above") and (flatToMob <= maxMeleeDist) and (flatToMob >= minSafeDist)
+			local tooCloseToMob = (flatToMob < minSafeDist)
+			local holdingMelee = useSafeMove and (inFrontStand or tooCloseToMob)
+
+			local noclipChase = (S.travel.noclipTravel ~= false) or (S.player.noclip == true)
+			local blockedDirect = (not holdingMelee) and (not noclipChase) and (horizDist > 4.5) and hasWallAhead(hrp.Position, flatToGoal, math.min(horizDist, 16))
+			local combatStuck = false
+			if useSafeMove and (not holdingMelee) and horizDist > 3.5 then
+				if (not combatLastPos) or (hrp.Position - combatLastPos).Magnitude > 1.2 then
+					combatLastPos = hrp.Position
+					combatProgressAt = now
+				elseif (now - combatProgressAt) >= 0.70 then
+					combatStuck = true
+					combatProgressAt = now
+				end
+			else
+				combatLastPos = hrp.Position
+				combatProgressAt = now
+			end
+			local glideThresh = useSafeMove
+				and ((blockedDirect or combatStuck) and 4 or math.max(18, mobR * 2.0 + 8))
+				or (blockedDirect and math.max(24, mobR * 2.2 + (tonumber(S.farm.attackDist) or 3.5) + 8) or math.max(52, mobR * 2.5 + 16))
+			if (not holdingMelee) and horizDist > glideThresh then
+				Combat.status = (useSafeMove and "Moving -> " or "Gliding -> ") .. getMobDisplayName(target)
 				moveToCFrame(desiredCF, nil, function()
 					if (type(isActiveFn) == "function" and not isActiveFn()) or isGuardPaused() or (not isMobAlive(target, allowLurking)) then
 						return true
@@ -2445,9 +4002,10 @@ do (function()
 					local liveCF = getMobCF(target)
 					local curH = getHRP()
 					if liveCF and curH then
-						-- Cancel long-range glide only when close to the ACTUAL desired Behind/Orbit point, not just mob center!
-						local dGoal = Vector3.new(desiredCF.Position.X - curH.Position.X, 0, desiredCF.Position.Z - curH.Position.Z).Magnitude
-						if dGoal <= 4.5 then
+						-- Cancel long-range move early ONLY when close AND line-of-sight is actually clear (no fence/wall ping-pong!)
+						local toGoal = Vector3.new(desiredCF.Position.X - curH.Position.X, 0, desiredCF.Position.Z - curH.Position.Z)
+						local dGoal = toGoal.Magnitude
+						if dGoal <= 9.0 and (dGoal < 2.5 or not hasWallAhead(curH.Position, toGoal, dGoal)) then
 							return true
 						end
 						if (liveCF.Position - desiredCF.Position).Magnitude > (mobR + 24) then
@@ -2456,18 +4014,85 @@ do (function()
 					end
 					return false
 				end)
+			elseif useSafeMove and hum then
+				local mcf = mcfNow or getMobCF(target)
+				local shouldChase = (horizDist > 2.0) and (not inFrontStand) and (not tooCloseToMob)
+				if shouldChase then
+					Combat.status = "Chasing -> " .. getMobDisplayName(target)
+					local chaseSpd = math.clamp(tonumber(S.travel.glideSpeed) or 25, 16, 65)
+					if ClientCtx.MovementStatus and type(ClientCtx.MovementStatus.speedCap) == "number" then
+						chaseSpd = math.min(chaseSpd, ClientCtx.MovementStatus.speedCap)
+					end
+					if type(ClientCtx.setTravelSpeedBypass) == "function" then
+						ClientCtx.setTravelSpeedBypass(chaseSpd)
+					end
+					if type(ClientCtx.setTravelSprint) == "function" then
+						ClientCtx.setTravelSprint(horizDist > 3.5 or chaseSpd > 17.5)
+					end
+					local moveGoal = desiredCF.Position
+					local gy = findGroundY(moveGoal.X, moveGoal.Z, hrp.Position.Y)
+					local wallBlk = hasWallAhead(hrp.Position, flatToGoal.Unit, math.min(horizDist, 7.5))
+					if gy == nil or wallBlk then
+						if mcf then
+							local dist = math.max(mobR + (tonumber(S.farm.attackDist) or 3.5), 2.5)
+							local fwd = mcf.LookVector
+							local baseAng = math.atan2(fwd.Z, fwd.X)
+							for _, off in ipairs({ 1.57, -1.57, 0.78, -0.78, 0 }) do
+								local ang = baseAng + off
+								local ax = mcf.Position.X + math.cos(ang) * dist
+								local az = mcf.Position.Z + math.sin(ang) * dist
+								local agy = findGroundY(ax, az, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
+								if agy ~= nil then
+									local dVec = Vector3.new(ax - hrp.Position.X, 0, az - hrp.Position.Z)
+									if dVec.Magnitude < 0.2 or not hasWallAhead(hrp.Position, dVec.Unit, math.min(dVec.Magnitude, 6.5)) then
+										moveGoal = Vector3.new(ax, agy + getStandHeight(ch), az)
+										break
+									end
+								end
+							end
+						end
+					end
+					if (now - lastCombatMoveAt) >= 0.05 then
+						lastCombatMoveAt = now
+						pcall(hum.MoveTo, hum, moveGoal)
+					end
+				else
+					Combat.status = "Fighting -> " .. getMobDisplayName(target)
+					if type(ClientCtx.setTravelSpeedBypass) == "function" then
+						ClientCtx.setTravelSpeedBypass(nil)
+					end
+					if type(ClientCtx.setTravelSprint) == "function" then
+						ClientCtx.setTravelSprint(false)
+					end
+					pcall(hum.MoveTo, hum, hrp.Position)
+					if mcf then
+						setFlatFacing(ch, mcf.Position)
+					end
+				end
 			elseif horizDist > 0.55 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 46, 28, 48)
-				local step = math.min(horizDist, followSpd * dt, tonumber(S.travel.safeStepMax) or 3.2)
+				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 48)
+				if S.guard.antiDetect and type(ClientCtx.getLegalMaxSpeed) == "function" then
+					local _, legalTop = ClientCtx.getLegalMaxSpeed()
+					followSpd = math.min(followSpd, math.max(15, legalTop * 0.94))
+				end
+				local stepCap = tonumber(S.travel.safeStepMax) or 1.4
+				if S.guard.antiDetect then
+					stepCap = math.min(stepCap, 1.4)
+				end
+				local step = math.min(horizDist, followSpd * dt, stepCap)
 				local flatDir = flatToGoal.Unit
 				local nextX = hrp.Position.X + flatDir.X * step
 				local nextZ = hrp.Position.Z + flatDir.Z * step
 				local standH = getStandHeight(ch)
-				local gy = findGroundY(nextX, nextZ, hrp.Position.Y)
 				local mcf = getMobCF(target)
+				local gy = findGroundY(nextX, nextZ, hrp.Position.Y)
+				-- On steep hills (e.g. Crag Lizard slopes in The Withered Grove), retry using mob's Y as reference!
+				if gy == nil and mcf then
+					gy = findGroundY(nextX, nextZ, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
+				end
 				-- Never let attachBehind clip through a hollow mountain wall or step over void (gy == nil)!
-				if gy == nil or (gy + standH - hrp.Position.Y) > 7 then
+				if gy == nil or (gy + standH - hrp.Position.Y) > 12 then
 					local foundSafe = false
 					if mcf then
 						local dist = math.max(getMobReach(target) + (tonumber(S.farm.attackDist) or 3.5), 2.5)
@@ -2478,14 +4103,14 @@ do (function()
 							local ang = baseAng + off
 							local ax = mcf.Position.X + math.cos(ang) * dist
 							local az = mcf.Position.Z + math.sin(ang) * dist
-							local agy = findGroundY(ax, az, mcf.Position.Y)
-							if agy ~= nil and math.abs((agy + standH) - hrp.Position.Y) <= 8 then
+							local agy = findGroundY(ax, az, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
+							if agy ~= nil and math.abs((agy + standH) - hrp.Position.Y) <= 14 then
 								local aDelta = Vector3.new(ax - hrp.Position.X, 0, az - hrp.Position.Z)
 								if aDelta.Magnitude > 0.1 then
 									local aStep = math.min(aDelta.Magnitude, step)
 									local sx = hrp.Position.X + aDelta.Unit.X * aStep
 									local sz = hrp.Position.Z + aDelta.Unit.Z * aStep
-									local sgy = findGroundY(sx, sz, hrp.Position.Y)
+									local sgy = findGroundY(sx, sz, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
 									if sgy ~= nil then
 										nextX, nextZ, gy = sx, sz, sgy
 										foundSafe = true
@@ -2502,7 +4127,7 @@ do (function()
 					end
 				end
 				if gy ~= nil then
-					local dy = math.clamp((gy + standH) - hrp.Position.Y, -1.6, 1.2)
+					local dy = math.clamp((gy + standH) - hrp.Position.Y, -2.0, 1.8)
 					local nextY = hrp.Position.Y + dy
 					local nextPos = Vector3.new(nextX, nextY, nextZ)
 					local look = mcf and Vector3.new(mcf.Position.X, nextPos.Y, mcf.Position.Z) or (nextPos + hrp.CFrame.LookVector)
@@ -2559,8 +4184,30 @@ do (function()
 				target = addMob
 				Combat.currentTarget = addMob
 			end
+		elseif target and isMobAlive(target) and S.farm.prefer1v1 ~= false and not isBossModel(target) then
+			-- If multiple mobs are crowding us, focus-fire the weakest close attacker first to shrink 1vMany -> 1v1
+			local curHrp = getHRP()
+			if curHrp then
+				local curHp = ClientCtx.getMobHP(target)
+				local bestWeak, bestWeakHp = nil, curHp * 0.65
+				for _, h in ipairs(getAllMobs(18)) do
+					if h ~= target and not isBossModel(h) then
+						local ohp = ClientCtx.getMobHP(h)
+						local oMax = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
+						if ohp > 0 and oMax > 0 and ohp < oMax and ohp <= 95 and ohp < bestWeakHp then
+							bestWeak = h
+							bestWeakHp = ohp
+						end
+					end
+				end
+				if bestWeak then
+					target = bestWeak
+					Combat.currentTarget = bestWeak
+				end
+			end
 		end
 		if not target or not isMobAlive(target) then
+			target = nil
 			-- 1) Prefer nearby boss adds if inside a Boss Room (X > 4000)
 			local curHrp = getHRP()
 			if curHrp and curHrp.Position.X > 4000 then
@@ -3029,16 +4676,22 @@ do (function()
 					local wu = tonumber(sk.windup) or 0.5
 					local mot = tonumber(sk.motion) or 0.3
 					local hitList = {}
-					local maxRng, maxWid = 8, 8
+					local leapCfg = type(sk.leap) == "table" and sk.leap or nil
+					local defaultRng = leapCfg and (tonumber(leapCfg.radius) or 10) or 8
+					local maxRng, maxWid = defaultRng, defaultRng
 					if type(sk.hits) == "table" then
 						for _, h in ipairs(sk.hits) do
 							if type(h) == "table" and type(h.at) == "number" then
-								maxRng = math.max(maxRng, tonumber(h.range) or 8)
-								maxWid = math.max(maxWid, tonumber(h.width) or 8)
+								local hr = tonumber(h.range)
+								local hw = tonumber(h.width)
+								if not hr or hr <= 0 then hr = defaultRng end
+								if not hw or hw <= 0 then hw = defaultRng end
+								maxRng = math.max(maxRng, hr)
+								maxWid = math.max(maxWid, hw)
 								hitList[#hitList + 1] = {
 									at    = h.at,
-									range = tonumber(h.range) or 8,
-									width = tonumber(h.width) or 8,
+									range = hr,
+									width = hw,
 									area  = tonumber(h.area),
 									cutAt = tonumber(h.cutAt),
 								}
@@ -3047,6 +4700,10 @@ do (function()
 					end
 					if #hitList == 0 then
 						hitList[1] = { at = math.max(mot * 0.5, 0.1), range = maxRng, width = maxWid }
+					end
+					local dashReach = 0
+					if type(sk.dash) == "table" then
+						dashReach = (tonumber(sk.dash.speed) or 0) * (tonumber(sk.dash.duration) or 0)
 					end
 					PE.skillById[sid] = {
 						id          = sid,
@@ -3059,6 +4716,10 @@ do (function()
 						range       = maxRng,
 						width       = maxWid,
 						leap        = sk.leap ~= nil,
+						leapCfg     = leapCfg,
+						spin        = sk.spin ~= nil,
+						dashReach   = dashReach,
+						raw         = sk,
 						unblockable = sk.unblockable == true or sk.tell == "unblockable",
 						tell        = sk.tell,
 					}
@@ -3141,11 +4802,15 @@ do (function()
 									duration    = tonumber(a.duration) or 0,
 									interval    = tonumber(a.interval) or 0.3,
 									speed       = tonumber(a.speed) or 0,
+									walk        = tonumber(a.walk) or 0,
+									defScale    = tonumber(m.scale) or 1,
 									hits        = hitCount,
 									hitsTable   = type(a.hits) == "table" and a.hits or nil,
 									blows       = type(a.blows) == "table" and a.blows or nil,
 									tell        = tell,
 									unblockable = isUnblockable,
+									jumpOnly    = a.jumpOnly == true,
+									storm       = type(a.storm) == "table" and a.storm or nil,
 									relentless  = a.relentless == true,
 									noAutoParry = a.noAutoParry == true,
 									feint       = a.feint ~= nil,
@@ -3450,6 +5115,7 @@ do (function()
 	local blockingActive = false
 	local blockReleaseAt = 0
 	local lastParryAt = -10
+	local lastParryHitAt = 0
 	local lastParryAttacker = nil
 	local lastDefendedAnimId = nil
 	local blockSeqToken = 0
@@ -3557,6 +5223,9 @@ do (function()
 
 		local m = resolveMobModel(actor) or (actor:IsA("Model") and actor or nil)
 		if m then
+			if type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(m) then
+				return true
+			end
 			local hum = m:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health <= 0 then return true end
 			if CollectionService:HasTag(m, "TownNPC") then return true end
@@ -3577,6 +5246,9 @@ do (function()
 
 	local function actorAllowed(actor)
 		if not actor or not actor.Parent then return false end
+		if typeof(actor) == "Instance" and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(actor) then
+			return false
+		end
 		if isFriendlyOrDead(actor) then return false end
 		local isMob = actor:IsA("CFrameValue") or resolveMobHandle(actor) ~= nil
 		if isMob then
@@ -3585,6 +5257,11 @@ do (function()
 		local po = LS.shared("PlayerOf")
 		local p = po and type(po.character) == "function" and po.character(actor) or Players:GetPlayerFromCharacter(actor)
 		if p then
+			-- Inside a PvE Boss Room (X > 4000), never waste parry cooldowns on raid teammates swinging nearby!
+			local myHrp = getHRP()
+			if myHrp and myHrp.Position.X > 4000 then
+				return false
+			end
 			return S.parry.parryPlayers == true
 		end
 		return S.parry.parryFighters == true
@@ -3618,8 +5295,10 @@ do (function()
 		local p = getPingSec()
 		PE.lastPingMs = math.round(p * 1000)
 		if not S.parry.pingComp then return 0 end
-		return math.clamp(p * (tonumber(S.parry.pingWeight) or 0.90), 0, 0.32)
+		local weight = tonumber(S.parry.pingWeight) or 0.88
+		return math.clamp(p * weight, 0, 0.70)
 	end
+	PE.getPingCompSec = effectivePingComp
 
 	-- Apply MobData at={left, ahead} offset in attacker's local space (-X = Left, -Z = Ahead)
 	local function applyGeoOffsetCF(originCF, geo)
@@ -3630,6 +5309,49 @@ do (function()
 			return originCF * CFrame.new(-left, 0, -ahead)
 		end
 		return originCF
+	end
+
+	local function getMobBodyExtents(handle)
+		if typeof(handle) ~= "Instance" then return 0, 0 end
+		local bsz = handle:GetAttribute("BodySize")
+		local bbo = handle:GetAttribute("BodyOffset")
+		if typeof(bsz) == "Vector3" then
+			local boZ = (typeof(bbo) == "Vector3") and bbo.Z or 0
+			local front = math.max(0, -boZ + bsz.Z * 0.5)
+			local back  = math.max(0,  boZ + bsz.Z * 0.5)
+			return front, back
+		end
+		local sz = handle:GetAttribute("Size")
+		local bo = handle:GetAttribute("BoxOffset")
+		if typeof(sz) == "Vector3" then
+			local boZ = (typeof(bo) == "Vector3") and bo.Z or 0
+			local front = math.max(0, -boZ + sz.Z * 0.5) * 0.85
+			local back  = math.max(0,  boZ + sz.Z * 0.5) * 0.85
+			return front, back
+		end
+		return 0, 0
+	end
+
+	local function getLaneBoxBounds(geo, extraPad)
+		local rawRng = tonumber(geo.range) or 10
+		local rawWid = tonumber(geo.width) or 8
+		local off = tonumber(geo.offset) or 0
+		local cc = getCombatConsts()
+		local userExtra = tonumber(S.parry.extraRange) or 3.5
+		-- Matches server HitboxLagPadding (2.0) + player body half-width (~1.5), respecting user extraRange slider
+		local effPad = (tonumber(extraPad) or 0) + math.max(userExtra, cc.lagPadding)
+		local effRng = rawRng + effPad
+		local effWid = math.max(rawWid + effPad, geo.tightMelee and 7.0 or 8.0)
+		local zMin, zMax
+		if geo.behind == true then
+			zMin = -2.5
+			zMax = effRng + off
+		else
+			zMin = -effRng - off
+			zMax = (geo.tightMelee and 3.5 or 4.0) - off
+		end
+		local boxH = tonumber(geo.height) or cc.hitboxHeight
+		return effRng, effWid, zMin, zMax, boxH
 	end
 
 	local function isPointInThreatGeo(playerPos, originCF, geo, extraPad)
@@ -3659,22 +5381,12 @@ do (function()
 			return horizDist >= innerR and horizDist <= outerR
 		elseif shape == "lane" or shape == "box" then
 			local rawRng = tonumber(geo.range) or 10
-			local effPad = geo.tightMelee and math.min(pad, 1.35) or math.min(pad, 2.2)
-			local effRng = rawRng + effPad
-			-- Close omnidirectional catch ONLY inside true strike reach (<= 5.5m) so attachBehind at 6.3m doesn't trigger ghost parries & burn 1.2s CD!
-			if horizDist <= math.min(rawRng * 0.92, 5.5) then
+			local _, effWid, zMin, zMax = getLaneBoxBounds(geo, extraPad)
+			-- Close omnidirectional catch inside true strike reach so point-blank Wolf Bites, Boar Gores & fast slashes never return [OUT]!
+			if horizDist <= math.min(rawRng + 0.8, 6.5) then
 				return true
 			end
-			local wid = (tonumber(geo.width) or 8) + effPad
-			if geo.behind == true then
-				-- Rear-facing attacks (e.g. Illfang TailSweep behind=true): hitbox extends in +Z behind attacker!
-				local zMin = -2.5
-				local zMax = effRng + off
-				return math.abs(localPt.X) <= wid * 0.5 and localPt.Z >= zMin and localPt.Z <= zMax
-			end
-			local zMin = -effRng - off
-			local zMax = (geo.tightMelee and 2.2 or 3.0) - off
-			return math.abs(localPt.X) <= wid * 0.5 and localPt.Z >= zMin and localPt.Z <= zMax
+			return math.abs(localPt.X) <= effWid * 0.5 and localPt.Z >= zMin and localPt.Z <= zMax
 		else -- "cone"
 			if horizDist > rng then return false end
 			if horizDist <= 3.5 then return true end
@@ -3695,32 +5407,58 @@ do (function()
 		if not S.parry.hitboxCheck then return true end
 		local hrp = getHRP()
 		if not hrp then return false end
-		local myPos = hrp.Position
+		local curPos = hrp.Position
 		local leadT = math.clamp(eta or 0, 0, 0.55)
-		if S.parry.predictVel then
-			myPos = myPos + hrp.AssemblyLinearVelocity * (leadT * 0.65)
-		end
 
-		local originCF = item.fixedOriginCF
-		if not originCF then
+		local rawCF = item.fixedOriginCF
+		local predCF = rawCF
+		if not rawCF then
 			local acf = getActorCF(item.attacker)
 			if not acf then return false end
+			rawCF = acf
+			predCF = acf
 			if S.parry.predictVel then
 				local vel = getActorVel(item.attacker)
-				acf = acf + vel * (leadT * 0.65)
+				local shift = vel * (leadT * 0.70)
+				local walkSpd = item.geo and tonumber(item.geo.walkSpeed) or 0
+				if walkSpd > 0 and leadT > 0.02 then
+					local flatFwd = Vector3.new(acf.LookVector.X, 0, acf.LookVector.Z)
+					if flatFwd.Magnitude > 0.05 then
+						flatFwd = flatFwd.Unit
+						local toMe = Vector3.new(curPos.X - acf.Position.X, 0, curPos.Z - acf.Position.Z)
+						local horizToMe = toMe.Magnitude
+						local maxLunge = math.max(0, horizToMe - 2.0)
+						local walkAdv = math.min(walkSpd * leadT * 0.75, maxLunge)
+						local velFwd = shift:Dot(flatFwd)
+						if walkAdv > velFwd then
+							shift = shift + flatFwd * (walkAdv - velFwd)
+						end
+					end
+				end
+				predCF = acf + shift
 			end
-			originCF = acf
 		end
 
 		if item.geo and item.geo.shape == "ring" and item.ringSpeed and item.ringStartAt then
+			local myPos = S.parry.predictVel and (curPos + hrp.AssemblyLinearVelocity * (leadT * 0.65)) or curPos
 			local elapsed = math.max((os.clock() + leadT) - item.ringStartAt, 0)
 			local rNow = elapsed * item.ringSpeed
 			local band = (item.ringBand or 5) * 0.5 + (tonumber(S.parry.extraRange) or 3.5)
-			local d = (Vector3.new(myPos.X, 0, myPos.Z) - Vector3.new(originCF.Position.X, 0, originCF.Position.Z)).Magnitude
+			local d = (Vector3.new(myPos.X, 0, myPos.Z) - Vector3.new(predCF.Position.X, 0, predCF.Position.Z)).Magnitude
 			return math.abs(d - rNow) <= band
 		end
 
-		return isPointInThreatGeo(myPos, originCF, item.geo, 0)
+		-- Check BOTH current positions AND velocity-predicted positions so lunging/moving mobs never falsely report [OUT]
+		if isPointInThreatGeo(curPos, rawCF, item.geo, 0) then
+			return true
+		end
+		if S.parry.predictVel and leadT > 0.01 then
+			local predPos = curPos + hrp.AssemblyLinearVelocity * (leadT * 0.65)
+			if isPointInThreatGeo(predPos, predCF, item.geo, 0) then
+				return true
+			end
+		end
+		return false
 	end
 
 	-- ========================================================================
@@ -3833,6 +5571,23 @@ do (function()
 		if not cr or not cr:IsA("RemoteEvent") then return false end
 
 		local cc = getCombatConsts()
+		-- Jump-only expanding shockwave rings (e.g. Asterius Kingquake / KingsWrath): CANNOT be parried or dodged -> MUST JUMP!
+		if item.jumpOnly == true then
+			if hum:GetState() ~= Enum.HumanoidStateType.Freefall and hum:GetState() ~= Enum.HumanoidStateType.Jumping then
+				hum.Jump = true
+				pcall(hum.ChangeState, hum, Enum.HumanoidStateType.Jumping)
+			end
+			PE.defendingUntil = math.max(PE.defendingUntil or 0, now + 0.35)
+			PE.pushLog("DEF_DDG", getMobDisplayName(item.attacker), item.source, {
+				animId = item.animId,
+				hb = item.geoSource,
+				dist = item.dist,
+				note = "AutoJump",
+			})
+			notifyAP("Jump", getMobDisplayName(item.attacker), item.source, math.max(0, (item.hitAt or now) - now), "JumpOnly")
+			return true
+		end
+
 		local isDeathblow = (item.deathblow == true)
 		local isUnblockable = (not isDeathblow) and (item.forceDodge == true or item.unblockable == true) and S.parry.dodgeUnblockables
 		local action = "Block"
@@ -3960,7 +5715,13 @@ do (function()
 				if item.hitAt <= blockReleaseAt then
 					return true
 				end
-				return false
+				-- ONLY release & re-parry strictly AFTER the previous parry's impact has already passed (+40ms safety margin).
+				-- Never release BEFORE lastParryHitAt or we drop our own block right into Hit #1 and burn 1.2s parryCooldown!
+				if lastParryHitAt > 0 and now >= (lastParryHitAt + 0.04) then
+					releaseBlock()
+				else
+					return false
+				end
 			elseif blockingActive and item.noAutoParry then
 				-- Fresh parry required (e.g. VenomTempest)
 				releaseBlock()
@@ -3980,6 +5741,7 @@ do (function()
 			local holdSec = math.clamp((tonumber(S.parry.holdMs) or 210) / 1000, 0.14, cc.parryWindow + cc.tapBlock)
 			blockingActive = true
 			lastParryAt = now
+			lastParryHitAt = item.hitAt or now
 			lastParryAttacker = item.attacker
 			lastDefendedAnimId = (item.animId and item.animId ~= "-") and item.animId or nil
 			if item.attacker and typeof(item.attacker) == "Instance" then
@@ -4024,10 +5786,20 @@ do (function()
 		local dist = (hrp and originPos) and (hrp.Position - originPos).Magnitude or 0
 		if dist > (tonumber(S.parry.range) or 95) + 45 then return nil end
 
-		-- Deduplicate same attacker + source within 0.08s
-		for _, q in ipairs(queue) do
-			if q.attacker == spec.attacker and q.source == spec.source and math.abs(q.hitAt - hitAt) < 0.08 then
-				return q
+		-- Deduplicate same attacker + source within 0.08s; also absorb duplicate SERVER_AOE when authoritative MOBDATA/LEAP/RICOCHET arrives
+		for i = #queue, 1, -1 do
+			local q = queue[i]
+			if q.attacker == spec.attacker then
+				if q.source == spec.source and math.abs(q.hitAt - hitAt) < 0.08 then
+					return q
+				end
+				if q.geoSource == "SERVER_AOE" and spec.geoSource ~= "SERVER_AOE" and math.abs(q.hitAt - hitAt) <= 0.65 then
+					-- Authoritative Telegraph (MOBDATA / MOBDATA_LEAP / MOBDATA_RICOCHET) replaces earlier SERVER_AOE so we never fire DEF_BLK before DEF_DDG!
+					if q.fixedOriginCF and not spec.fixedOriginCF then
+						spec.fixedOriginCF = q.fixedOriginCF
+					end
+					table.remove(queue, i)
+				end
 			end
 		end
 
@@ -4047,6 +5819,7 @@ do (function()
 			createdAt     = now,
 			forceDodge    = spec.forceDodge == true,
 			unblockable   = spec.unblockable == true,
+			jumpOnly      = spec.jumpOnly == true,
 			deathblow     = spec.deathblow == true,
 			relentless    = spec.relentless == true,
 			noAutoParry   = spec.noAutoParry == true,
@@ -4236,14 +6009,40 @@ do (function()
 				PE.pushLog("PARRY", att, info.skill or "Melee", { deltaMs = deltaMs })
 
 				if (not hasChain) and S.parry.enabled and S.parry.autoCounter and not isFriendlyOrDead(att) and cr then
-					local counterDelay = math.clamp(((PE.lastPingMs or 50) / 1000) + 0.055, 0.095, 0.18)
+					local pSec = (PE.lastPingMs or 50) / 1000
+					local counterDelay = math.clamp(pSec * 0.65 + 0.06, 0.095, 0.45)
 					task.delay(counterDelay, function()
 						if (not isAliveEpoch()) or (not S.parry.enabled) or (not S.parry.autoCounter) then return end
 						if isFriendlyOrDead(att) then return end
-						-- Skip counter if another mob/boss attack is about to land within 0.75s (prevents Combo1 endlag during multi-mob boss fights)
+						local ccCfg = LS.shared("CombatConfig")
+						local wType = LocalPlayer:GetAttribute("WeaponType") or "OneHandedSword"
+						local wId = LocalPlayer:GetAttribute("WeaponId")
+						local haste = (ccCfg and type(ccCfg.hasteOf) == "function") and select(2, pcall(ccCfg.hasteOf, LocalPlayer)) or 1
+						local shield = (ccCfg and type(ccCfg.shieldOf) == "function") and select(2, pcall(ccCfg.shieldOf, LocalPlayer)) or nil
+						local comboTbl = (ccCfg and type(ccCfg.comboFor) == "function") and select(2, pcall(ccCfg.comboFor, wType, wId, haste, shield)) or nil
+						local mv1 = type(comboTbl) == "table" and comboTbl[1] or nil
+						local moveTotal = ((mv1 and tonumber(mv1.windup)) or 0.37)
+							+ ((mv1 and tonumber(mv1.motion)) or 0.14)
+							+ ((mv1 and tonumber(mv1.postDelay)) or 0.06)
+							+ ((mv1 and tonumber(mv1.endlag)) or 0)
+						-- Skip counter if another mob/boss attack lands during our swing, OR if Feint is on cooldown while 2+ enemies surround us!
 						local chkNow = os.clock()
+						local guardWin = math.max(0.75, moveTotal + 0.28 + effectivePingComp())
 						for _, q in ipairs(queue) do
-							if not q.handled and q.hitAt > chkNow and (q.hitAt - chkNow) <= 0.75 then
+							if not q.handled and q.hitAt > chkNow and (q.hitAt - chkNow) <= guardWin then
+								return
+							end
+						end
+						local ch = getChar()
+						local hrp = getHRP(ch)
+						local acf = getActorCF(att)
+						if not (ch and hrp and acf) then return end
+						if chkNow < (nextFeintAt.m1 or 0) then
+							local nearbyHostiles = 0
+							for _, m in ipairs(ClientCtx.getAllMobs(34) or {}) do
+								if not isFriendlyOrDead(m) then nearbyHostiles = nearbyHostiles + 1 end
+							end
+							if nearbyHostiles >= 2 then
 								return
 							end
 						end
@@ -4257,10 +6056,6 @@ do (function()
 								return
 							end
 						end
-						local ch = getChar()
-						local hrp = getHRP(ch)
-						local acf = getActorCF(att)
-						if not (ch and hrp and acf) then return end
 						if ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true or ch:GetAttribute("Sheathed") == true then
 							return
 						end
@@ -4284,22 +6079,11 @@ do (function()
 								end
 							end
 						end
-						local ccCfg = LS.shared("CombatConfig")
-						local wType = LocalPlayer:GetAttribute("WeaponType") or "OneHandedSword"
-						local wId = LocalPlayer:GetAttribute("WeaponId")
-						local haste = (ccCfg and type(ccCfg.hasteOf) == "function") and select(2, pcall(ccCfg.hasteOf, LocalPlayer)) or 1
-						local shield = (ccCfg and type(ccCfg.shieldOf) == "function") and select(2, pcall(ccCfg.shieldOf, LocalPlayer)) or nil
-						local comboTbl = (ccCfg and type(ccCfg.comboFor) == "function") and select(2, pcall(ccCfg.comboFor, wType, wId, haste, shield)) or nil
-						local mv1 = type(comboTbl) == "table" and comboTbl[1] or nil
 						local hitRange = (mv1 and type(mv1.hits) == "table" and mv1.hits[1] and tonumber(mv1.hits[1].range)) or 8.0
 						local dir = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
 						if dir.Magnitude <= 0.1 or dir.Magnitude > (mobReach + hitRange - 0.25) then
 							return
 						end
-						local moveTotal = ((mv1 and tonumber(mv1.windup)) or 0.37)
-							+ ((mv1 and tonumber(mv1.motion)) or 0.14)
-							+ ((mv1 and tonumber(mv1.postDelay)) or 0.06)
-							+ ((mv1 and tonumber(mv1.endlag)) or 0)
 						local margin = (cbt and type(cbt.getNetMargin) == "function") and cbt.getNetMargin() or 0.10
 						local seq = (cbt and type(cbt.nextAttackSeq) == "function") and cbt.nextAttackSeq() or (9001 + (nextSeq % 900))
 						if cbt and type(cbt.notifyExternalSwing) == "function" then
@@ -4380,8 +6164,13 @@ do (function()
 				or (tellStr == "unblockable")
 				or (attackId == "unblockable")
 			local scale = tonumber(handle:GetAttribute("Scale")) or 1
-			local atLeft  = (atk and atk.atLeft or 0) * scale
-			local atAhead = (atk and atk.atAhead or 0) * scale
+			-- MobData already authors range/width at the mob's default scale (e.g. RazorbackBoar scale=2, Illfang scale=3);
+			-- only scale proportionally if runtime Scale differs from defScale, and add physical snout/body protrusion (frontExt)!
+			local defScale = (atk and tonumber(atk.defScale) and atk.defScale > 0) and atk.defScale or 1
+			local relScale = scale / defScale
+			local frontExt, backExt = getMobBodyExtents(handle)
+			local atLeft  = (atk and atk.atLeft or 0) * relScale
+			local atAhead = (atk and atk.atAhead or 0) * relScale
 			local isRelentless = atk and atk.relentless or false
 			local noAutoP = atk and atk.noAutoParry or false
 
@@ -4393,7 +6182,7 @@ do (function()
 						attacker    = handle,
 						source      = moveLabel .. ":Crash",
 						geoSource   = "BOSS_TEMPEST",
-						geo         = { shape = "circle", range = (tonumber(tp.crash.radius) or 16) * scale, offset = 0 },
+						geo         = { shape = "circle", range = (tonumber(tp.crash.radius) or 16) * relScale, offset = 0 },
 						hitAt       = now + tp.crash.at,
 						relentless  = true,
 						noAutoParry = noAutoP,
@@ -4404,8 +6193,8 @@ do (function()
 					for bIdx, bl in ipairs(step.blows or {}) do
 						local tOff = tonumber(bl.t) or 0.2
 						local stepGeo = bl.land
-							and { shape = "circle", range = (step.leap and tonumber(step.leap.radius) or 16) * scale, offset = 0 }
-							or  { shape = "lane", range = (atk.range or 24) * scale, width = (atk.width or 28) * scale, offset = 0 }
+							and { shape = "circle", range = (step.leap and tonumber(step.leap.radius) or 16) * relScale, offset = 0 }
+							or  { shape = "lane", range = (atk.range or 24) * relScale + frontExt, width = (atk.width or 28) * relScale, offset = 0 }
 						enqueueThreat({
 							attacker    = handle,
 							source      = moveLabel .. "#" .. sIdx,
@@ -4421,31 +6210,32 @@ do (function()
 				return
 			end
 
-			-- 2. Continuous Charge / LogRoll (register for real-time swept-capsule TTC!)
+			-- 2. Continuous Charge / LogRoll (register for real-time swept-capsule TTC from snout frontExt!)
 			if atk and (atk.kind == "charge" or atk.kind == "logroll") then
 				local dur = (atk.duration and atk.duration > 0) and atk.duration or (atk.roll and atk.roll.time) or 0.8
 				local spd = (atk.speed and atk.speed > 0) and atk.speed or 42
-				local wid = (atk.width or 7) * scale
+				local wid = (atk.width or 7) * relScale
 				activeCharges[handle] = {
 					handle      = handle,
 					source      = moveLabel,
 					width       = wid,
 					speed       = spd,
+					frontExt    = frontExt,
 					startsAt    = now + totalWindup,
 					endsAt      = now + totalWindup + dur + 0.15,
 					unblockable = isUnblockable,
 					hitFired    = false,
 				}
-				-- Only enqueue immediate point-blank impact if attacker is already within 5.5 studs;
-				-- mid/long-range charges are handled accurately per-frame by activeCharges swept-capsule TTC!
+				-- Immediate point-blank impact check accounts for mob snout/body protrusion (frontExt)!
 				local acfNow = getActorCF(handle)
 				local myHrp = getHRP()
-				if acfNow and myHrp and (acfNow.Position - myHrp.Position).Magnitude <= 5.5 then
+				local pbReach = 5.5 + frontExt
+				if acfNow and myHrp and (acfNow.Position - myHrp.Position).Magnitude <= pbReach then
 					enqueueThreat({
 						attacker    = handle,
 						source      = moveLabel,
 						geoSource   = "MOBDATA_CHARGE",
-						geo         = { shape = "lane", range = 5.5, width = wid, offset = 0 },
+						geo         = { shape = "lane", range = pbReach, width = wid, offset = 0 },
 						hitAt       = now + totalWindup,
 						forceDodge  = isUnblockable,
 						unblockable = isUnblockable,
@@ -4457,7 +6247,7 @@ do (function()
 						attacker    = handle,
 						source      = moveLabel .. ":Swing",
 						geoSource   = "MOBDATA_CHARGE_SWING",
-						geo         = { shape = "lane", range = (tonumber(atk.swing.range) or 34) * scale, width = (tonumber(atk.swing.width) or 60) * scale, offset = 0, ignoreY = true },
+						geo         = { shape = "lane", range = (tonumber(atk.swing.range) or 34) * relScale + frontExt, width = (tonumber(atk.swing.width) or 60) * relScale, offset = 0, ignoreY = true },
 						hitAt       = now + totalWindup + dur,
 						forceDodge  = isUnblockable,
 						unblockable = isUnblockable,
@@ -4474,7 +6264,7 @@ do (function()
 				activeWhirls[handle] = {
 					handle     = handle,
 					source     = moveLabel,
-					radius     = rad * scale,
+					radius     = rad * relScale,
 					again      = again,
 					nextTickAt = now + totalWindup,
 					endsAt     = now + totalWindup + dur,
@@ -4483,7 +6273,7 @@ do (function()
 					attacker   = handle,
 					source     = moveLabel,
 					geoSource  = "BOSS_WHIRL",
-					geo        = { shape = "circle", range = rad * scale, offset = 0 },
+					geo        = { shape = "circle", range = rad * relScale, offset = 0 },
 					hitAt      = now + totalWindup,
 					relentless = true,
 					isMulti    = true,
@@ -4498,7 +6288,7 @@ do (function()
 					attacker    = handle,
 					source      = moveLabel,
 					geoSource   = "MOBDATA_LEAP",
-					geo         = { shape = "circle", range = (atk.radius or atk.range or 14) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0, ignoreY = true },
+					geo         = { shape = "circle", range = (atk.radius or atk.range or 14) * relScale, atLeft = atLeft, atAhead = atAhead, offset = 0, ignoreY = true },
 					hitAt       = now + totalWindup + dur,
 					forceDodge  = isUnblockable,
 					unblockable = isUnblockable,
@@ -4551,19 +6341,67 @@ do (function()
 				return
 			end
 
-			-- 6. HammerThrow / Throw / Growth / Snore / Ensnare / AoE / Melee (with exact atLeft/atAhead!)
+			-- 5B. Jump-only expanding shockwave rings (e.g. Asterius Kingquake x3 & KingsWrath x8)
+			if atk and (atk.kind == "quake" or atk.jumpOnly) and type(atk.rings) == "table" then
+				local rSpeed = tonumber(atk.rings.speed) or 38
+				local rBand  = tonumber(atk.rings.band) or 3.5
+				local rReach = tonumber(atk.rings.reach) or 200
+				local rCount = math.clamp(tonumber(atk.hits) or 1, 1, 10)
+				local rIntv  = (atk.interval and atk.interval > 0) and atk.interval or 0.90
+				local acfQ   = getActorCF(handle)
+				local myHrpQ = getHRP()
+				if acfQ and myHrpQ then
+					local origin = acfQ.Position
+					local dNow = (Vector3.new(myHrpQ.Position.X, 0, myHrpQ.Position.Z) - Vector3.new(origin.X, 0, origin.Z)).Magnitude
+					if dNow <= rReach then
+						for rIdx = 1, rCount do
+							local startAt = now + totalWindup + (rIdx - 1) * rIntv
+							enqueueThreat({
+								attacker      = handle,
+								source        = moveLabel .. "#" .. rIdx,
+								geoSource     = "QUAKE_RING",
+								fixedOriginCF = CFrame.new(origin),
+								geo           = { shape = "ring", range = rReach, ignoreY = true },
+								ringSpeed     = rSpeed,
+								ringBand      = rBand,
+								ringStartAt   = startAt,
+								hitAt         = startAt + math.max(dNow / rSpeed, 0.03),
+								jumpOnly      = true,
+								forceDodge    = true,
+								unblockable   = true,
+								isMulti       = rIdx > 1,
+							})
+						end
+					end
+				end
+				return
+			end
+
+			-- 6. HammerThrow / Throw / Growth / Snore / Ensnare / AoE / Melee (with exact frontExt snout protrusion & atLeft/atAhead!)
 			local geo
 			if atk then
 				if atk.kind == "aoe" or atk.kind == "snore" or atk.kind == "ensnare" then
 					local r = (atk.snore and atk.snore.radius) or atk.radius or atk.range or 14
-					geo = { shape = "circle", range = r * scale, atLeft = atLeft, atAhead = atAhead, offset = 0, ignoreY = true }
+					geo = { shape = "circle", range = r * relScale, atLeft = atLeft, atAhead = atAhead, offset = 0, ignoreY = true }
 				elseif atk.kind == "hammerThrow" or atk.kind == "throw" or atk.kind == "growth" then
-					geo = { shape = "lane", range = (atk.range or 30) * scale, width = (atk.width or 9) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0 }
+					geo = { shape = "lane", range = (atk.range or 30) * relScale + frontExt, width = (atk.width or 9) * relScale, atLeft = atLeft, atAhead = atAhead, offset = 0 }
 				else
-					geo = { shape = "lane", range = (atk.range or 10) * scale, width = (atk.width or 9) * scale, atLeft = atLeft, atAhead = atAhead, offset = 0, tightMelee = true, behind = atk.behind == true, height = (atk.top and atk.top > 0) and (atk.top * scale) or nil }
+					local bodyExt = (atk.behind == true) and backExt or frontExt
+					geo = {
+						shape      = "lane",
+						range      = (atk.range or 10) * relScale + bodyExt,
+						width      = (atk.width or 9) * relScale,
+						atLeft     = atLeft,
+						atAhead    = atAhead,
+						offset     = 0,
+						tightMelee = true,
+						behind     = atk.behind == true,
+						walkSpeed  = tonumber(atk.walk) or 0,
+						height     = (atk.top and atk.top > 0) and (atk.top * relScale) or nil,
+					}
 				end
 			else
-				geo = { shape = "cone", range = 12 * scale, angle = 155, offset = 0 }
+				geo = { shape = "cone", range = 12 * scale + frontExt, angle = 155, offset = 0 }
 			end
 
 			local clipMap = type(mobId) == "string" and PE.mobClipDb[mobId] or nil
@@ -4630,8 +6468,9 @@ do (function()
 				existing.startsAt = now
 				existing.endsAt = now + dur + 0.1
 			else
+				local fExt = getMobBodyExtents(handle)
 				activeCharges[handle] = {
-					handle = handle, source = "Charge", width = 8, speed = 42,
+					handle = handle, source = "Charge", width = 8, speed = 42, frontExt = fExt,
 					startsAt = now, endsAt = now + dur + 0.1, unblockable = false, hitFired = false,
 				}
 			end
@@ -4667,15 +6506,38 @@ do (function()
 		end
 
 		if evName == "AoE" and S.parry.parryAoE then
-			local pos, radius, duration, tell, srcMob = args[1], args[2], args[3], args[4], args[5]
+			local pos, radius, duration, tell, srcMob, _, _, aoeAtkId = args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]
 			if typeof(pos) == "Vector3" and type(radius) == "number" and type(duration) == "number" then
 				local resolvedSrc = resolveMobHandle(srcMob) or srcMob or "AoE"
-				local isUnblock = (tell == "unblockable")
+				local isRedColor = (typeof(tell) == "Color3" and tell.R >= 0.85 and tell.G <= 0.35 and tell.B <= 0.35)
+				local isUnblock = (tell == "unblockable") or isRedColor
 				local isDeathblow = (tell == "deathblow")
+				-- Cross-check MobData on resolvedSrc by attackId or unique radius (catches Asterius StormCall 10.5, Nato NumbingImpact 16, Baran NumbingDetonation 22!)
+				if (not isUnblock) and typeof(resolvedSrc) == "Instance" then
+					local mId = resolvedSrc:GetAttribute("MobId")
+					local atkMap = type(mId) == "string" and PE.mobAttackDb[mId] or nil
+					if type(atkMap) == "table" then
+						local directAtk = (type(aoeAtkId) == "string") and atkMap[aoeAtkId] or nil
+						if directAtk and (directAtk.unblockable or directAtk.tell == "unblockable") then
+							isUnblock = true
+						else
+							local sc = tonumber(resolvedSrc:GetAttribute("Scale")) or 1
+							for _, a in pairs(atkMap) do
+								if a.unblockable or a.tell == "unblockable" then
+									local ar = (type(a.storm) == "table" and tonumber(a.storm.radius)) or tonumber(a.radius)
+									if ar and (math.abs(radius - ar) <= 1.2 or math.abs(radius - (ar * sc)) <= 1.5) then
+										isUnblock = true
+										break
+									end
+								end
+							end
+						end
+					end
+				end
 				local aoeHitAt = now + math.max(duration, 0.05)
-				-- Deduplicate/refine existing Telegraph or Ricochet threat from the same mob (prevents Stomp/Skyfall double-fire)
+				-- Deduplicate/refine existing Telegraph or Ricochet threat from the same mob (prevents Stomp/MawSlam/Erupt/Skyfall double-fire)
 				for _, q in ipairs(queue) do
-					if not q.handled and q.attacker == resolvedSrc and (q.geoSource == "MOBDATA_RICOCHET" or math.abs(q.hitAt - aoeHitAt) <= 0.55) then
+					if not q.handled and q.attacker == resolvedSrc and (q.geoSource == "MOBDATA_RICOCHET" or math.abs(q.hitAt - aoeHitAt) <= 0.65) then
 						q.fixedOriginCF = CFrame.new(pos)
 						q.geo = { shape = "circle", range = radius, offset = 0, ignoreY = true }
 						q.hitAt = aoeHitAt
@@ -4684,6 +6546,9 @@ do (function()
 							q.relentless = true
 							q.forceDodge = false
 							q.unblockable = false
+						elseif isUnblock then
+							q.forceDodge = true
+							q.unblockable = true
 						end
 						return
 					end
@@ -4716,11 +6581,12 @@ do (function()
 							source        = "QuakeRing",
 							geoSource     = "QUAKE_RING",
 							fixedOriginCF = CFrame.new(pos),
-							geo           = { shape = "ring", range = maxReach or 200 },
+							geo           = { shape = "ring", range = maxReach or 200, ignoreY = true },
 							ringSpeed     = speed,
 							ringBand      = tonumber(band) or 5,
 							ringStartAt   = now,
 							hitAt         = now + math.max(d / speed, 0.03),
+							jumpOnly      = true,
 							forceDodge    = true,
 							unblockable   = true,
 						})
@@ -4730,57 +6596,174 @@ do (function()
 			return
 		end
 
-		-- D. Player PvP Special Events (HammerThrow, DragonLeap, HammerSplash, SkillMotion, Action)
+		-- D. Player PvP Special Events (HammerThrow, HammerSplash, DragonLeap, Trait Hammer, Afterimage, SkillMotion, Action)
 		if evName == "HammerThrow" or evName == "NPCHammerThrow" then
-			local actor, fromPos, toPos = args[1], args[2], args[3]
+			-- Verified CombatClient L5466: (model, fromPos, toPos, flight, ripAt, catchAt, blast, sentAt)
+			local actor, fromPos, toPos, flight, _, _, blast, sentAt = args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]
 			if actorAllowed(actor) and typeof(fromPos) == "Vector3" and typeof(toPos) == "Vector3" then
 				local delta = toPos - fromPos
 				local dist = delta.Magnitude
-				local spd = (evName == "NPCHammerThrow") and 170 or 120
+				local elapsed = (typeof(sentAt) == "number") and math.max(Workspace:GetServerTimeNow() - sentAt, 0) or 0
+				local flightSec = tonumber(flight)
+				local remFlight = (flightSec and flightSec > 0.05) and math.max(flightSec - elapsed, 0.05) or nil
+				local spd = remFlight and (dist / remFlight) or ((evName == "NPCHammerThrow") and 170 or 120)
 				if dist > 1 then
+					local flyDur = remFlight or (dist / spd)
 					activeProjectiles["ham_" .. tostring(nextSeq + 1)] = {
 						shooter = actor, weaponId = "HammerThrow", origin = fromPos,
 						vel = delta.Unit * spd, gravity = 0, bornAt = now,
-						expiresAt = now + (dist / spd) + 0.6,
+						expiresAt = now + flyDur + 0.45,
 						unblockable = (evName == "NPCHammerThrow"),
 					}
+					local blastRad = tonumber(blast)
+					if blastRad and blastRad > 0 and S.parry.parryAoE then
+						enqueueThreat({
+							attacker      = actor,
+							source        = "HammerThrow:Blast",
+							geoSource     = "PVP_SPLASH",
+							fixedOriginCF = CFrame.new(toPos),
+							geo           = { shape = "circle", range = blastRad, offset = 0 },
+							hitAt         = now + flyDur,
+							forceDodge    = (evName == "NPCHammerThrow"),
+							unblockable   = (evName == "NPCHammerThrow"),
+						})
+					end
 				end
 			end
 			return
 		end
 
 		if evName == "HammerSplash" and S.parry.parryAoE then
-			local pos = args[1]
-			if typeof(pos) == "Vector3" then
+			-- Verified LeapClient.splashEvent(actor, pos, radius)
+			local actor, pos, radius
+			if typeof(args[1]) == "Vector3" then
+				actor, pos, radius = "HammerSplash", args[1], args[2]
+			else
+				actor, pos, radius = args[1], args[2], args[3]
+			end
+			if typeof(pos) == "Vector3" and (type(actor) == "string" or actorAllowed(actor)) then
 				enqueueThreat({
-					attacker      = "HammerSplash",
+					attacker      = actor,
 					source        = "HammerSplash",
 					geoSource     = "PVP_SPLASH",
 					fixedOriginCF = CFrame.new(pos),
-					geo           = { shape = "circle", range = 10, offset = 0 },
-					hitAt         = now + 0.12,
+					geo           = { shape = "circle", range = tonumber(radius) or 6, offset = 0 },
+					hitAt         = now + 0.10,
 				})
 			end
 			return
 		end
 
+		if evName == "DragonLeap" and S.parry.parryAoE then
+			-- Verified LeapClient.event(actor, pos, radius, charge)
+			local actor, pos, radius = args[1], args[2], args[3]
+			if actorAllowed(actor) and typeof(pos) == "Vector3" then
+				local cc = LS.shared("CombatConfig")
+				local defRad = (cc and type(cc.DragonLeap) == "table" and tonumber(cc.DragonLeap.radius)) or 10
+				enqueueThreat({
+					attacker      = actor,
+					source        = "DragonLeap",
+					geoSource     = "PVP_LEAP",
+					fixedOriginCF = CFrame.new(pos),
+					geo           = { shape = "circle", range = tonumber(radius) or defRad, offset = 0 },
+					hitAt         = now + 0.08,
+				})
+			end
+			return
+		end
+
+		if evName == "Hammer" then
+			-- Verified TraitClient L1077: Blacksmith HammerFollowup(actor, target, delay)
+			local actor, target, delaySec = args[1], args[2], args[3]
+			if actorAllowed(actor) and target == getChar() then
+				local ts = LS.shared("TraitSkills")
+				local defDelay = (ts and type(ts.HammerFollowup) == "table" and tonumber(ts.HammerFollowup.delay)) or 0.26
+				enqueueThreat({
+					attacker  = actor,
+					source    = "Trait:HammerFollowup",
+					geoSource = "PVP_TRAIT_HAMMER",
+					geo       = { shape = "circle", range = 14, offset = 0 },
+					hitAt     = now + (tonumber(delaySec) or defDelay),
+				})
+			end
+			return
+		end
+
+		if evName == "Afterimage" then
+			-- Verified StatSkillClient L4225: Agility 75+ Afterimage(actor, cframe)
+			local actor, cf = args[1], args[2]
+			if actorAllowed(actor) and typeof(cf) == "CFrame" then
+				local ss = LS.shared("StatSkills")
+				local strikeAfter = (ss and type(ss.Afterimage) == "table" and tonumber(ss.Afterimage.strikeAfter)) or 1.0
+				enqueueThreat({
+					attacker      = actor,
+					source        = "Stat:Afterimage",
+					geoSource     = "PVP_AFTERIMAGE",
+					fixedOriginCF = cf,
+					geo           = { shape = "lane", range = 10, width = 8, offset = 0 },
+					hitAt         = now + strikeAfter,
+				})
+			end
+			return
+		end
+
+		if evName == "AfterimageGone" then
+			local actor = args[1]
+			if actor then cancelAttackerThreats(actor, "AfterimageGone", "PVP_AFTERIMAGE") end
+			return
+		end
+
+		if evName == "ParryStop" or evName == "Shatter" then
+			local actor = args[1]
+			if actor then cancelAttackerThreats(actor, evName) end
+			return
+		end
+
+		-- Helper to build accurate PvP skill hitbox (Leap 360°, Maelstrom Spin 360°, Dash reach, Area circle, Lane)
+		local function buildSkillGeo(sk, h, charge)
+			if sk.leapCfg then
+				local rMin = tonumber(sk.leapCfg.radius) or 10
+				local rMax = tonumber(sk.leapCfg.radiusMax) or rMin
+				local c = math.clamp(tonumber(charge) or 0, 0, 1)
+				return { shape = "circle", range = rMin + c * (rMax - rMin), offset = 0 }
+			elseif sk.spin then
+				return { shape = "circle", range = math.max(h.range or 8, (h.width or 16) * 0.5), offset = 0 }
+			elseif h.area then
+				return { shape = "circle", range = h.area, atAhead = math.max((h.range or 8) - h.area, 0), offset = 0 }
+			else
+				local rng = h.range or sk.range or 8
+				if (sk.dashReach or 0) > 0 then
+					rng = rng + math.min(sk.dashReach * 0.65, 22)
+				end
+				return { shape = "lane", range = rng, width = h.width or sk.width or 8, offset = 0 }
+			end
+		end
+
 		-- Exact zero-latency Player SkillMotion (replaces windup estimate, feint-proof!)
+		-- Verified CombatClient L4608: (actor, skillId, charge)
 		if evName == "SkillMotion" then
-			local rawActor, skillId = args[1], args[2]
+			local rawActor, skillId, charge = args[1], args[2], args[3]
 			if not actorAllowed(rawActor) or type(skillId) ~= "string" then return end
 			cancelAttackerThreats(rawActor, nil, "SKILL_WINDUP")
 			local sk = PE.skillById[skillId]
 			if sk then
-				for idx, h in ipairs(sk.hits) do
-					local geo = h.area
-						and { shape = "circle", range = h.area, atAhead = math.max((h.range or 8) - h.area, 0), offset = 0 }
-						or  { shape = "lane", range = h.range or sk.range, width = h.width or sk.width, offset = 0 }
+				local hitsToUse = sk.hits
+				if sk.leapCfg and typeof(charge) == "number" and type(sk.raw) == "table" then
+					local cc = LS.shared("CombatConfig")
+					if cc and type(cc.leapFor) == "function" then
+						local okL, scaled = pcall(cc.leapFor, table.clone(sk.raw), charge)
+						if okL and type(scaled) == "table" and type(scaled.hits) == "table" and #scaled.hits > 0 then
+							hitsToUse = scaled.hits
+						end
+					end
+				end
+				for idx, h in ipairs(hitsToUse) do
 					enqueueThreat({
 						attacker    = rawActor,
 						source      = sk.name,
 						geoSource   = "PVP_SKILLMOTION",
-						geo         = geo,
-						hitAt       = now + (h.at or 0.08),
+						geo         = buildSkillGeo(sk, h, charge),
+						hitAt       = now + (tonumber(h.at) or 0.08),
 						forceDodge  = sk.unblockable,
 						unblockable = sk.unblockable,
 						isMulti     = idx > 1,
@@ -4813,7 +6796,7 @@ do (function()
 							attacker    = rawActor,
 							source      = sk.name,
 							geoSource   = "SKILL_WINDUP",
-							geo         = { shape = "lane", range = h.range or sk.range, width = h.width or sk.width, offset = 0 },
+							geo         = buildSkillGeo(sk, h, 0),
 							hitAt       = now + sk.windup + (h.at or 0.1),
 							forceDodge  = sk.unblockable,
 							unblockable = sk.unblockable,
@@ -4968,11 +6951,14 @@ do (function()
 						local g = item.geo or {}
 						if g.shape == "circle" or g.shape == "sphere" or g.shape == "ring" then
 							p.Shape = Enum.PartType.Cylinder
-							local r = tonumber(g.range) or 10
+							local r = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
 							p.Size = Vector3.new(2.2, r * 2, r * 2)
+						elseif g.shape == "lane" or g.shape == "box" then
+							local _, effWid, zMin, zMax, boxH = getLaneBoxBounds(g, 0)
+							p.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(zMax - zMin, 2))
 						else
-							local rng = tonumber(g.range) or 10
-							local wid = tonumber(g.width) or 8
+							local rng = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
+							local wid = (tonumber(g.width) or 8) + (tonumber(S.parry.extraRange) or 3.5)
 							p.Size = Vector3.new(wid, 5, rng)
 						end
 						local lbl = nil
@@ -5004,8 +6990,12 @@ do (function()
 						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
 					elseif g.shape == "circle" or g.shape == "sphere" then
 						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
+					elseif g.shape == "lane" or g.shape == "box" then
+						local _, effWid, zMin, zMax, boxH = getLaneBoxBounds(g, 0)
+						entry.part.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(zMax - zMin, 2))
+						entry.part.CFrame = cf * CFrame.new(0, 0, (zMin + zMax) * 0.5)
 					else
-						local rng = tonumber(g.range) or 10
+						local rng = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
 						entry.part.CFrame = cf * CFrame.new(0, 0, -rng * 0.5 - (g.offset or 0))
 					end
 					if entry.label then
@@ -5055,26 +7045,30 @@ do (function()
 		local leadSec = (tonumber(S.parry.leadMs) or 10) / 1000
 		local minReact = (tonumber(S.parry.minReactMs) or 15) / 1000
 		local cc = getCombatConsts()
-		local parryOpenWindow = math.clamp((cc.parryWindow * 0.42) + leadSec + pingComp, 0.08, cc.parryWindow + 0.04)
-		local dodgeOpenWindow = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp, 0.08, cc.dodgeIFrames)
+		-- Dead-center server-arrival timing (~95ms before impact inside 200ms parryWindow across 20ms..700ms ping)
+		local parryOpenWindow = math.clamp((cc.parryWindow * 0.42) + leadSec + pingComp, 0.08, pingComp + cc.parryWindow * 0.85)
+		local dodgeOpenWindow = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp, 0.08, pingComp + cc.dodgeIFrames)
 
-		-- Swept-capsule TTC for active charging mobs (MountainRam, Boar, Bear, Illfang Rush, SkullReaper Charge)
+		-- Swept-capsule TTC for active charging mobs (MountainRam, Boar, Bear, Illfang Rush, Nato/Baran/Asterius, SkullReaper)
 		for handle, ch in pairs(activeCharges) do
 			if now >= ch.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
 				activeCharges[handle] = nil
-			elseif now >= ch.startsAt - math.max(0.30, parryOpenWindow + 0.08) and not ch.hitFired then
+			elseif now >= ch.startsAt - math.max(0.30, parryOpenWindow + 0.12) and not ch.hitFired then
 				local acf = getActorCF(handle)
 				if acf then
 					local rawVel = getActorVel(handle)
 					local dir = (rawVel.Magnitude >= (ch.speed * 0.55)) and rawVel.Unit or acf.LookVector
 					local chargeVel = dir * math.max(rawVel.Magnitude, ch.speed)
 					local waitBeforeStart = math.max(0, ch.startsAt - now)
-					local ttc = computeProjectileTTC(acf.Position, chargeVel, ch.width * 0.5 + 1.2, hrp.Position, Vector3.zero, 2.8, 0.9)
+					local frontShift = ch.frontExt or 0
+					local frontPos = acf.Position + dir * frontShift
+					-- Balanced swept radius from mob snout frontPos: catches wide boss charges & Boar tusks on time (no ~96ms late pivot lag!)
+					local effRad = math.clamp(ch.width * 0.45, 3.8, 14.0)
+					local chargeLookahead = math.max(0.95, parryOpenWindow + 0.50)
+					local ttc = computeProjectileTTC(frontPos, chargeVel, effRad, hrp.Position, Vector3.zero, 2.2, chargeLookahead)
 					local effTtc = ttc and (ttc + waitBeforeStart) or nil
-					local curDist = (acf.Position - hrp.Position).Magnitude
-					-- Close-range charge (including when attached behind mob so LookVector points away until charge start):
-					-- trigger by parryOpenWindow + 0.05 (RTT-compensated), NOT fixed 0.08s which arrives late at >=70ms ping!
-					if now >= ch.startsAt - (parryOpenWindow + 0.05) and curDist <= (ch.width * 0.5 + 9.5) then
+					local curDist = (frontPos - hrp.Position).Magnitude
+					if now >= ch.startsAt - (parryOpenWindow + 0.05) and curDist <= math.clamp(ch.width * 0.45 + 5.0, 9.0, 18.0) then
 						effTtc = math.min(effTtc or waitBeforeStart, waitBeforeStart)
 					end
 					if effTtc and effTtc <= (parryOpenWindow + 0.07) then
@@ -5158,15 +7152,18 @@ do (function()
 					end
 				end
 			else
+				-- Ping-scaled pre-face window: always starts >= 180ms BEFORE Block(true) even at 300-600ms ping!
+				local preFaceLead = math.max(0.18, pingComp * 0.45)
+				local preFaceWindow = parryOpenWindow + preFaceLead
 				for _, item in ipairs(queue) do
 					local eta = item.hitAt - now
-					if eta > parryOpenWindow and eta <= 0.34 and threatInside(item, eta) then
+					if eta > parryOpenWindow and eta <= preFaceWindow and threatInside(item, eta) then
 						local acfPre = item.fixedOriginCF or getActorCF(item.attacker)
 						if acfPre then
 							local toPre = Vector3.new(acfPre.Position.X - hrp.Position.X, 0, acfPre.Position.Z - hrp.Position.Z)
 							if toPre.Magnitude > 0.2 then
 								hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toPre.Unit)
-								PE.defendingUntil = math.max(PE.defendingUntil or 0, now + 0.36)
+								PE.defendingUntil = math.max(PE.defendingUntil or 0, now + preFaceLead + 0.06)
 							end
 						end
 						break
@@ -5176,8 +7173,14 @@ do (function()
 		end
 
 		for _, item in ipairs(queue) do
+			-- Dynamically refresh arrival time for expanding jumpOnly shockwave rings as player moves!
+			if item.ringSpeed and item.ringStartAt and item.fixedOriginCF then
+				local dRing = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(item.fixedOriginCF.Position.X, 0, item.fixedOriginCF.Position.Z)).Magnitude
+				item.hitAt = item.ringStartAt + (dRing / math.max(item.ringSpeed, 1))
+			end
 			local eta = item.hitAt - now
-			local triggerWin = item.forceDodge and dodgeOpenWindow or parryOpenWindow
+			local triggerWin = item.jumpOnly and math.clamp(0.20 + pingComp * 0.40, 0.18, 0.50)
+				or (item.forceDodge and dodgeOpenWindow or parryOpenWindow)
 			if eta <= triggerWin and eta >= -0.05 then
 				if threatInside(item, math.max(eta, 0)) then
 					if eta >= -0.04 or eta <= minReact then
@@ -5726,6 +7729,9 @@ do (function()
 	end
 
 	local function getCurrentFloor()
+		if type(ClientCtx.getCurrentFloor) == "function" then
+			return ClientCtx.getCurrentFloor()
+		end
 		return tonumber(LocalPlayer:GetAttribute("Floor")) or 1
 	end
 
@@ -6116,6 +8122,9 @@ do (function()
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
 		local mobs = getAllMobs(nil, includeLurking)
+		local evalIso = ClientCtx.evaluateMobIsolation
+		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
+		local myUid = LocalPlayer and LocalPlayer.UserId or 0
 		local best, bestScore = nil, math.huge
 		for _, h in ipairs(mobs) do
 			if getMobId(h) == mobId then
@@ -6123,7 +8132,18 @@ do (function()
 				if cf then
 					local d = (cf.Position - hrp.Position).Magnitude
 					local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
+					local hp = ClientCtx.getMobHP(h)
+					local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
+					local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 					local score = d + (isLurk and 60 or 0)
+					if prefer1v1 and not isBossModel(h) then
+						local engaged = (h:GetAttribute("LastHitBy") == myUid) or (hpPct < 0.98)
+						if engaged and d <= 34 then
+							score = d - 55 - (1 - hpPct) * 50
+						else
+							score = score + evalIso(h, mobs, hrp.Position).penalty
+						end
+					end
 					if score < bestScore then
 						best = h
 						bestScore = score
@@ -6533,7 +8553,7 @@ do (function()
 		for _, dr in ipairs(droppers) do
 			local mInfo = md[dr.mobId]
 			local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-			local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+			local isBoss = mInfo and (mInfo.boss == true or type(mInfo.boss) == "table" or mInfo.miniboss == true)
 			if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]) and mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
 				local hasHere = (getSpawnZoneForMob(dr.mobId) ~= nil) or (findMobById(dr.mobId) ~= nil)
 				if hasHere then
@@ -6559,29 +8579,61 @@ do (function()
 	local function findFreshMobById(mobId, now, includeLurking)
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
+		local allMobs = getAllMobs(nil, includeLurking)
+		local evalIso = ClientCtx.evaluateMobIsolation
+		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
+		local myUid = LocalPlayer and LocalPlayer.UserId or 0
+
 		-- Target stickiness: stay locked on current target until it dies (prevents dropping 16 HP mobs & pulling 3v1!)
+		-- Exception in 1v1 mode: if another same-id attacker within 16 studs is nearly dead (<65% of current HP), finish it first!
 		local cur = LV.stuckMob
 		if cur and isMobAlive(cur, includeLurking) and getMobId(cur) == mobId and not isMobBlacklisted(cur, now) then
 			if not (S.farm.skipShelled and cur:GetAttribute("Shelled") == true) then
 				local curCF = getMobCF(cur)
 				if curCF and (curCF.Position - hrp.Position).Magnitude <= 80 then
+					if prefer1v1 and not isBossModel(cur) then
+						local curHp = ClientCtx.getMobHP(cur)
+						local bestFin, bestFinHp = nil, curHp * 0.65
+						for _, h in ipairs(allMobs) do
+							if h ~= cur and getMobId(h) == mobId and not isMobBlacklisted(h, now) then
+								local hcf = getMobCF(h)
+								if hcf and (hcf.Position - hrp.Position).Magnitude <= 16 then
+									local ohp = ClientCtx.getMobHP(h)
+									local oMax = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
+									if ohp > 0 and oMax > 0 and ohp < (oMax * 0.55) and ohp < bestFinHp then
+										bestFin = h
+										bestFinHp = ohp
+									end
+								end
+							end
+						end
+						if bestFin then return bestFin end
+					end
 					return cur
 				end
 			end
 		end
 		local best, bestScore = nil, math.huge
-		for _, h in ipairs(getAllMobs(nil, includeLurking)) do
+		for _, h in ipairs(allMobs) do
 			if getMobId(h) == mobId and not isMobBlacklisted(h, now) then
 				if not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 					local cf = getMobCF(h)
 					if cf then
 						local d = (cf.Position - hrp.Position).Magnitude
-						-- Strongly prefer finishing already-damaged nearby awake mobs; still wake Lurking/Burrowed quest mobs if needed
+						-- Strongly prefer finishing already-damaged nearby awake mobs; otherwise prefer isolated 1v1 edge mobs
 						local hp = ClientCtx.getMobHP(h)
 						local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
 						local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 						local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
 						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0)
+						if prefer1v1 and not isBossModel(h) then
+							local engaged = (h:GetAttribute("LastHitBy") == myUid) or (hpPct < 0.98)
+							if engaged and d <= 34 then
+								score = d - 55 - (1 - hpPct) * 50
+							else
+								score = score + evalIso(h, allMobs, hrp.Position).penalty
+							end
+						end
 						if score < bestScore then best = h; bestScore = score end
 					end
 				end
@@ -7741,7 +9793,7 @@ do (function()
 				if offer.kind == "kill" and type(offer.mob) == "string" then
 					local mInfo = md[offer.mob]
 					local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-					local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+					local isBoss = mInfo and (mInfo.boss == true or type(mInfo.boss) == "table" or mInfo.miniboss == true)
 					if mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
 						local zcf, zName = getSpawnZoneForMob(offer.mob)
 						local live = findFreshMobById(offer.mob, os.clock())
@@ -7936,9 +9988,15 @@ do (function()
 
 		local ds = LV.dailyState
 		if ds.streakClaimed == false then
-			LV.lastDailyAt = now
-			pcall(dr.FireServer, dr, "Streak")
-			return false
+			if LV.isInGroup == nil then
+				local okGrp, inGrp = pcall(LocalPlayer.IsInGroup, LocalPlayer, game.CreatorId)
+				LV.isInGroup = okGrp and inGrp == true
+			end
+			if LV.isInGroup then
+				LV.lastDailyAt = now
+				pcall(dr.FireServer, dr, "Streak")
+				return false
+			end
 		end
 		if type(ds.offers) == "table" then
 			for idx, offer in ipairs(ds.offers) do
@@ -8011,7 +10069,7 @@ do (function()
 				local mInfo = md[obj.mob]
 				if type(mInfo) == "table" then
 					local mLvl = tonumber(mInfo.level) or 1
-					local isFullBoss = mInfo.boss == true
+					local isFullBoss = (mInfo.boss == true or type(mInfo.boss) == "table")
 					local isMini = mInfo.miniboss == true
 					if isFullBoss then
 						-- Instanced Floor Bosses (e.g. Illfang behind BossDoor) cannot be farmed in overworld unless includeBosses is explicitly enabled
@@ -8173,11 +10231,15 @@ do (function()
 	end
 
 	local function talkWithFailGuard(qId, npcId, now)
+		local qs = LS.ps("QuestState")
+		local beforeState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
 		local ok = ClientCtx.talkToNPC(npcId, function() return not S.level.enabled end)
-		if not ok then
+		local afterState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
+		local progressed = ok and (beforeState == nil or afterState ~= beforeState)
+		if not progressed then
 			LV.questFailCount[qId] = (LV.questFailCount[qId] or 0) + 1
 			if LV.questFailCount[qId] >= 3 then
-				LV.questBlacklist[qId] = now + 90
+				LV.questBlacklist[qId] = os.clock() + 90
 				LV.questFailCount[qId] = 0
 			end
 		else
@@ -8204,7 +10266,7 @@ do (function()
 					if type(mId) == "string" and mId ~= "" then
 						local info = md[mId]
 						local mLvl = (info and tonumber(info.level)) or 1
-						local isBoss = (info and (info.boss == true or info.miniboss == true)) or false
+						local isBoss = (info and (info.boss == true or type(info.boss) == "table" or info.miniboss == true)) or false
 						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
 						local entry = candidates[mId]
 						local dZone = (p.Position - myPos).Magnitude
@@ -8232,7 +10294,10 @@ do (function()
 			end
 		end
 
-		for _, h in ipairs(getAllMobs(nil)) do
+		local liveSnapshot = getAllMobs(nil)
+		local evalIso = ClientCtx.evaluateMobIsolation
+		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
+		for _, h in ipairs(liveSnapshot) do
 			if not isMobBlacklisted(h, now) and not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 				local mId = getMobId(h)
 				if type(mId) == "string" and mId ~= "" then
@@ -8241,8 +10306,9 @@ do (function()
 						local d = (cf.Position - myPos).Magnitude
 						local info = md[mId]
 						local mLvl = (info and tonumber(info.level)) or 1
-						local isBoss = isBossModel(h) or (info and (info.boss == true or info.miniboss == true)) or false
+						local isBoss = isBossModel(h) or (info and (info.boss == true or type(info.boss) == "table" or info.miniboss == true)) or false
 						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
+						local effLiveScore = d + ((prefer1v1 and not isBoss) and evalIso(h, liveSnapshot, myPos).penalty or 0)
 						local entry = candidates[mId]
 						if not entry then
 							entry = {
@@ -8256,11 +10322,13 @@ do (function()
 								zoneDist = d,
 								liveMob = h,
 								liveDist = d,
+								liveIsoScore = effLiveScore,
 							}
 							candidates[mId] = entry
-						elseif d < entry.liveDist then
+						elseif effLiveScore < (entry.liveIsoScore or entry.liveDist) then
 							entry.liveMob = h
 							entry.liveDist = d
+							entry.liveIsoScore = effLiveScore
 						end
 					end
 				end
@@ -8344,7 +10412,18 @@ do (function()
 			if hpPct <= 62 then
 				tryUseHealPotionNow(now)
 			end
-			if hpPct <= 38 then
+			-- Early tactical disengage if actively dogpiled by >=3 close mobs while <=55% HP (prevents burst deaths!)
+			local closeHostiles = 0
+			if S.farm.prefer1v1 ~= false and hpPct <= 55 then
+				local myUid = LocalPlayer and LocalPlayer.UserId or 0
+				for _, m in ipairs(getAllMobs(16)) do
+					local oInfo = ClientCtx.getMobAggroInfo and ClientCtx.getMobAggroInfo(m) or nil
+					if (not oInfo) or oInfo.aggressive or oInfo.isHeavy or m:GetAttribute("LastHitBy") == myUid then
+						closeHostiles = closeHostiles + 1
+					end
+				end
+			end
+			if hpPct <= 38 or (closeHostiles >= 3 and hpPct <= 55) then
 				LV.retreating = true
 			elseif hpPct >= 75 then
 				LV.retreating = false
@@ -9209,7 +11288,7 @@ do (function()
 						local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
 						local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
 						local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-						local floorN = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+						local floorN = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
 						local bagItem = countFishInv(itemId)
 						local bagCarp = countFishInv("BlueCarp")
 						local bagGrilled = countFishInv("GrilledCarp")
@@ -9252,7 +11331,7 @@ do (function()
 							local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
 							local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
 							local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-							local floorN = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+							local floorN = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
 							local pName = S.ui.hideName and "Player" or tostring(LocalPlayer.Name)
 							local bagHearts = math.max(cnt, countFishInv("LifeCrystal"))
 							local bagCarp = countFishInv("BlueCarp")
@@ -9680,7 +11759,7 @@ do (function()
 	-- 2) FreshBait (repeatable, 5x SilverfinMinnow -> +50 XP, +16 Col) once Cooking >= 40 (or Auto Cook OFF)
 	function tryTurnInFreshBait(alreadyAtCampfire)
 		if not S.fish.autoFreshBait then return false end
-		if (tonumber(LocalPlayer:GetAttribute("Floor")) or 1) ~= 1 then return false end
+		if ((type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)) ~= 1 then return false end
 		local now = os.clock()
 		if (not alreadyAtCampfire) and (now - fishLastJoeCheckAt) < 5.0 then return false end
 		fishLastJoeCheckAt = now
@@ -9832,7 +11911,7 @@ do (function()
 		local sd = LS.shared("ShopData") or {}
 		local vs = LS.ps("VillagerState")
 		local qp = game:GetService("ReplicatedStorage"):FindFirstChild("QuestPlaces")
-		local curFloor = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+		local curFloor = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
 		local hrp = getHRP()
 		local myPos = hrp and hrp.Position or Vector3.zero
 		local bestNpc, bestShop, bestPos, bestD = nil, nil, nil, math.huge
@@ -10175,6 +12254,513 @@ do (function()
 		task.wait(5)
 	end)
 
+	-- Append-only Idled listener (never disconnects TamperWatch's own Idled hook)
+	regConn(LocalPlayer.Idled:Connect(function()
+		if not isAliveEpoch() or not S.player.antiAfk then return end
+		lastAfkPulse = os.clock()
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton2(Vector2.new(0, 0))
+		end)
+	end))
+
+	-- ========================================================================
+	-- 1B. MULTI-LAYER AC BYPASS (ClientError, ClientErrors, CombatClient, MoveClient)
+	-- ========================================================================
+	if type(rawget(_G, "__LinkStartBypass")) == "table" and type(_G.__LinkStartBypass.unload) == "function" then
+		pcall(_G.__LinkStartBypass.unload)
+	end
+
+	local acState = {
+		patchedUpvalues = {},
+		hookedClosures = {},
+		wrappedClosures = setmetatable({}, { __mode = "k" }),
+		disabledConns = {},
+		origFireServer = nil,
+		origPromptJoin = nil,
+		fireHookOk = false,
+		travelSpeedOverride = nil,
+		combatWsState = nil,
+		stats = {
+			clientErrorsBlocked = 0,
+			clientErrorsForwarded = 0,
+			upvaluesPatched = 0,
+			combatSpeedHooks = 0,
+			walkSpeedHooks = 0,
+			groupPromptsBlocked = 0,
+			serverMoveBlocked = 0,
+			lastBlockedMsg = "",
+		},
+	}
+	local clientErrorProxyCache = {}
+
+	local function getClientErrorRemote()
+		local rem = ReplicatedStorage:FindFirstChild("Remotes")
+		local ev = rem and rem:FindFirstChild("ClientError")
+		if ev and ev:IsA("RemoteEvent") then
+			return ev
+		end
+		return nil
+	end
+
+	local function isTamperPayload(msg, stack, src)
+		local msgStr = type(msg) == "string" and msg or tostring(msg or "")
+		local stackStr = type(stack) == "string" and stack or ""
+		local srcStr = type(src) == "string" and src or ""
+		if srcStr == "TamperWatch" or srcStr == "CombatClient" then
+			return true
+		end
+		if msgStr:find("^%[tamper%]") or msgStr:find("^MoveSpeed:") or msgStr:find("^%[note%]") then
+			return true
+		end
+		local low = msgStr:lower()
+		if low:find("tamper", 1, true) or low:find("walkspeed", 1, true) or low:find("animationtrack limit", 1, true) then
+			return true
+		end
+		local combined = (msgStr .. "\n" .. stackStr .. "\n" .. srcStr):lower()
+		if combined:find("clientctx", 1, true) or combined:find("fluffy", 1, true) or combined:find("hookfunction", 1, true) or combined:find("hookmetamethod", 1, true) or combined:find("newcclosure", 1, true) or combined:find("getgenv", 1, true) then
+			return true
+		end
+		return false
+	end
+
+	local function makeClientErrorProxy(realRemote)
+		if clientErrorProxyCache[realRemote] then
+			return clientErrorProxyCache[realRemote]
+		end
+		local proxy
+		proxy = {
+			Name = realRemote.Name,
+			ClassName = realRemote.ClassName,
+			Parent = realRemote.Parent,
+			IsA = function(_, cls)
+				return realRemote:IsA(cls)
+			end,
+			FireServer = function(selfArg, ...)
+				local args = { ... }
+				if isAliveEpoch() and S.guard.antiDetect and isTamperPayload(args[1], args[2], args[3]) then
+					acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
+					acState.stats.lastBlockedMsg = tostring(args[1] or "")
+					return nil
+				end
+				acState.stats.clientErrorsForwarded = acState.stats.clientErrorsForwarded + 1
+				if selfArg == nil or selfArg == proxy then
+					return realRemote:FireServer(...)
+				end
+				return realRemote.FireServer(selfArg, ...)
+			end,
+		}
+		setmetatable(proxy, {
+			__index = realRemote,
+			__tostring = function()
+				return tostring(realRemote)
+			end,
+		})
+		clientErrorProxyCache[realRemote] = proxy
+		return proxy
+	end
+
+	local function installFireServerHook()
+		if type(hookfunction) ~= "function" then
+			return false
+		end
+		local clientError = getClientErrorRemote()
+		if not clientError then
+			return false
+		end
+		local targetFn = clientError.FireServer
+		if type(targetFn) ~= "function" or acState.origFireServer ~= nil then
+			return acState.origFireServer ~= nil
+		end
+		local origFn
+		origFn = hookfunction(targetFn, function(selfArg, ...)
+			if isAliveEpoch() and S.guard.antiDetect and typeof(selfArg) == "Instance" then
+				local ce = getClientErrorRemote()
+				if ce and selfArg == ce then
+					local args = { ... }
+					if isTamperPayload(args[1], args[2], args[3]) then
+						acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
+						acState.stats.lastBlockedMsg = tostring(args[1] or "")
+						return nil
+					end
+					local isExternal = type(checkcaller) == "function" and checkcaller()
+					if not isExternal then
+						acState.stats.clientErrorsForwarded = acState.stats.clientErrorsForwarded + 1
+					end
+				end
+			end
+			return origFn(selfArg, ...)
+		end)
+		if type(origFn) == "function" then
+			acState.origFireServer = origFn
+			return true
+		end
+		return false
+	end
+
+	local function installNamecallHook()
+		if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
+			return false
+		end
+		if acState.origNamecall ~= nil then
+			return true
+		end
+		local wrap = type(newcclosure) == "function" and newcclosure or function(f) return f end
+		local origNc
+		local okH, res = pcall(function()
+			origNc = hookmetamethod(game, "__namecall", wrap(function(selfArg, ...)
+				if isAliveEpoch() and S.guard.antiDetect then
+					local method = getnamecallmethod()
+					if method == "FireServer" and typeof(selfArg) == "Instance" then
+						local ce = getClientErrorRemote()
+						if ce and selfArg == ce then
+							local args = { ... }
+							if isTamperPayload(args[1], args[2], args[3]) then
+								acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
+								acState.stats.lastBlockedMsg = tostring(args[1] or "")
+								return nil
+							end
+						end
+					elseif method == "PromptJoinAsync" and typeof(selfArg) == "Instance" and selfArg:IsA("GroupService") then
+						return Enum.GroupMembershipStatus.None
+					end
+				end
+				return origNc(selfArg, ...)
+			end))
+			return origNc
+		end)
+		if okH and type(res) == "function" then
+			acState.origNamecall = res
+			return true
+		end
+		return false
+	end
+
+	local function installGroupPromptHook()
+		if type(hookfunction) ~= "function" or acState.origPromptJoin ~= nil then
+			return acState.origPromptJoin ~= nil
+		end
+		local gs = game:GetService("GroupService")
+		if not gs or type(gs.PromptJoinAsync) ~= "function" then
+			return false
+		end
+		local origFn
+		local repFn
+		repFn = function(selfArg, groupId, ...)
+			if isAliveEpoch() and S.guard.blockGroupPrompt ~= false then
+				local isExternal = type(checkcaller) == "function" and checkcaller()
+				if not isExternal then
+					acState.stats.groupPromptsBlocked = acState.stats.groupPromptsBlocked + 1
+					return Enum.GroupMembershipStatus.None
+				end
+			end
+			return origFn(selfArg, groupId, ...)
+		end
+		acState.wrappedClosures[repFn] = true
+		origFn = hookfunction(gs.PromptJoinAsync, repFn)
+		if type(origFn) == "function" then
+			acState.origPromptJoin = origFn
+			return true
+		end
+		return false
+	end
+
+	local function patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
+		if type(fn) ~= "function" or type(getUps) ~= "function" or type(setUp) ~= "function" then
+			return
+		end
+		local okU, ups = pcall(getUps, fn)
+		if not okU or type(ups) ~= "table" then return end
+		for upIdx, val in pairs(ups) do
+			if typeof(val) == "Instance" and val:IsA("RemoteEvent") and val.Name == "ClientError" then
+				local key = tostring(fn) .. "#" .. tostring(upIdx)
+				if not acState.patchedUpvalues[key] then
+					local proxy = makeClientErrorProxy(val)
+					if pcall(setUp, fn, upIdx, proxy) then
+						acState.patchedUpvalues[key] = { fn = fn, idx = upIdx, orig = val }
+						acState.stats.upvaluesPatched = acState.stats.upvaluesPatched + 1
+					end
+				end
+			elseif type(val) == "function" then
+				local fnInfo = debug and debug.info
+				local okS, s = fnInfo and pcall(fnInfo, val, "s")
+				if okS and type(s) == "string" and s:find("ClientErrors", 1, true) then
+					local okU2, ups2 = pcall(getUps, val)
+					if okU2 and type(ups2) == "table" then
+						for upIdx2, val2 in pairs(ups2) do
+							if typeof(val2) == "Instance" and val2:IsA("RemoteEvent") and val2.Name == "ClientError" then
+								local key2 = tostring(val) .. "#" .. tostring(upIdx2)
+								if not acState.patchedUpvalues[key2] then
+									local proxy = makeClientErrorProxy(val2)
+									if pcall(setUp, val, upIdx2, proxy) then
+										acState.patchedUpvalues[key2] = { fn = val, idx = upIdx2, orig = val2 }
+										acState.stats.upvaluesPatched = acState.stats.upvaluesPatched + 1
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function patchInstantSignals()
+		local getUps = getupvalues or (debug and debug.getupvalues)
+		local setUp = setupvalue or (debug and debug.setupvalue)
+		local fnInfo = debug and debug.info
+		if type(getconnections) ~= "function" or type(fnInfo) ~= "function" then return end
+		local sigs = { game:GetService("ScriptContext").Error, game:GetService("LogService").MessageOut }
+		for _, sig in ipairs(sigs) do
+			local okC, conns = pcall(getconnections, sig)
+			if okC and type(conns) == "table" then
+				for _, conn in ipairs(conns) do
+					local fn = conn.Function
+					if type(fn) == "function" then
+						local okS, src = pcall(fnInfo, fn, "s")
+						if okS and type(src) == "string" and src:find("ClientErrors", 1, true) then
+							patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function scanAndPatchGC()
+		if not isAliveEpoch() or not S.guard.antiDetect then
+			return
+		end
+		patchInstantSignals()
+		if type(getgc) ~= "function" then
+			return
+		end
+		local getUps = getupvalues or (debug and debug.getupvalues)
+		local setUp = setupvalue or (debug and debug.setupvalue)
+		local fnInfo = debug and debug.info
+		local okGc, objs = pcall(getgc, false)
+		if not okGc or type(objs) ~= "table" then
+			return
+		end
+
+		local playerName = LocalPlayer.Name
+		local clientErrorsPath = "Players." .. playerName .. ".PlayerScripts.ClientErrors"
+		local combatClientPath = "Players." .. playerName .. ".PlayerScripts.CombatClient"
+		local sliceStart = os.clock()
+
+		for idx, fn in ipairs(objs) do
+			if idx % 12000 == 0 and (os.clock() - sliceStart) >= 0.008 then
+				task.wait()
+				if not isAliveEpoch() then return end
+				sliceStart = os.clock()
+			end
+			if type(fn) == "function" and not acState.wrappedClosures[fn] and type(fnInfo) == "function" then
+				local okS, src, fnName = pcall(fnInfo, fn, "sn")
+				if okS and type(src) == "string" then
+					if src == clientErrorsPath then
+						patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
+					end
+
+					if src == combatClientPath and fnName == "speedSelfCheck" and type(hookfunction) == "function" then
+						if not acState.hookedClosures[fn] then
+							local origFn
+							local repFn
+							repFn = function(...)
+								if isAliveEpoch() and S.guard.antiDetect then
+									return nil
+								end
+								return origFn(...)
+							end
+							acState.wrappedClosures[repFn] = true
+							origFn = hookfunction(fn, repFn)
+							if type(origFn) == "function" then
+								acState.hookedClosures[fn] = origFn
+								acState.stats.combatSpeedHooks = acState.stats.combatSpeedHooks + 1
+							end
+						end
+					end
+
+					if src == combatClientPath and fnName == "updateWalkSpeed" and type(hookfunction) == "function" then
+						if not acState.hookedClosures[fn] then
+							local wsStateTbl = nil
+							if type(getUps) == "function" then
+								local okU, ups = pcall(getUps, fn)
+								if okU and type(ups) == "table" then
+									for _, uv in pairs(ups) do
+										if type(uv) == "table" and (rawget(uv, "wsWrote") ~= nil or rawget(uv, "wsHumanoid") ~= nil or rawget(uv, "legalTop") ~= nil) then
+											wsStateTbl = uv
+											acState.combatWsState = uv
+											break
+										end
+									end
+								end
+							end
+
+							local origFn
+							local repFn
+							repFn = function(wsHum, nowT, ...)
+								if wsHum and typeof(wsHum) == "Instance" and wsStateTbl then
+									local prevWrote = rawget(wsStateTbl, "wsWrote")
+									if type(prevWrote) == "number" and prevWrote >= 0 and prevWrote < 500 then
+										pcall(function() wsHum.WalkSpeed = prevWrote end)
+									end
+								end
+								local res = origFn(wsHum, nowT, ...)
+								if isAliveEpoch() and S.guard.antiDetect and wsHum and typeof(wsHum) == "Instance" then
+									local ch = getChar()
+									local myHum = ch and getHum(ch)
+									if myHum and wsHum == myHum and wsHum.WalkSpeed > 0 then
+										local wantSpd = acState.travelSpeedOverride
+										if not wantSpd and S.player.speedBoost then
+											wantSpd = math.clamp(tonumber(S.player.walkSpeed) or 42, 16, 65)
+										end
+										if type(wantSpd) == "number" and wantSpd > 0 then
+											-- Respect CombatClient hit/block/gather slowdowns if base WalkSpeed dropped < 15
+											if wsHum.WalkSpeed >= 15 then
+												wsHum.WalkSpeed = wantSpd
+												if wsStateTbl then
+													wsStateTbl.wsWrote = wantSpd
+												end
+											end
+										end
+									end
+								end
+								return res
+							end
+							acState.wrappedClosures[repFn] = true
+							origFn = hookfunction(fn, repFn)
+							if type(origFn) == "function" then
+								acState.hookedClosures[fn] = origFn
+								acState.stats.walkSpeedHooks = acState.stats.walkSpeedHooks + 1
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function applyServerMoveGuard(shouldBlock)
+		S.guard.blockServerMove = shouldBlock == true
+		if type(getconnections) ~= "function" then
+			return false
+		end
+		local rem = ReplicatedStorage:FindFirstChild("Remotes")
+		local serverMove = rem and rem:FindFirstChild("ServerMove")
+		if not serverMove or not serverMove:IsA("RemoteEvent") then
+			return false
+		end
+		local okC, conns = pcall(getconnections, serverMove.OnClientEvent)
+		if not okC or type(conns) ~= "table" then
+			return false
+		end
+
+		local fnInfo = debug and debug.info
+		local targetPath = "Players." .. LocalPlayer.Name .. ".PlayerScripts.MoveClient"
+		for _, conn in ipairs(conns) do
+			local fn = conn.Function
+			if type(fn) == "function" and type(fnInfo) == "function" then
+				local okS, src = pcall(fnInfo, fn, "s")
+				if okS and src == targetPath then
+					if S.guard.blockServerMove then
+						if conn.Enabled then
+							pcall(function() conn:Disable() end)
+							acState.disabledConns[conn] = true
+							acState.stats.serverMoveBlocked = acState.stats.serverMoveBlocked + 1
+						end
+					elseif acState.disabledConns[conn] then
+						pcall(function() conn:Enable() end)
+						acState.disabledConns[conn] = nil
+					end
+				end
+			end
+		end
+		return true
+	end
+
+	acState.fireHookOk = installFireServerHook()
+	acState.namecallHookOk = installNamecallHook()
+	installGroupPromptHook()
+	ClientCtx.regTask(task.spawn(scanAndPatchGC))
+	if S.guard.blockServerMove then
+		applyServerMoveGuard(true)
+	end
+
+	regConn(LocalPlayer.CharacterAdded:Connect(function()
+		task.defer(function()
+			if isAliveEpoch() then
+				ClientCtx.regTask(task.spawn(scanAndPatchGC))
+				if S.guard.blockServerMove then
+					applyServerMoveGuard(true)
+				end
+			end
+		end)
+	end))
+
+	regCleanup(function()
+		for conn in pairs(acState.disabledConns) do
+			pcall(function() conn:Enable() end)
+		end
+		table.clear(acState.disabledConns)
+
+		local setUp = setupvalue or (debug and debug.setupvalue)
+		if type(setUp) == "function" then
+			for _, rec in pairs(acState.patchedUpvalues) do
+				pcall(setUp, rec.fn, rec.idx, rec.orig)
+			end
+		end
+		table.clear(acState.patchedUpvalues)
+
+		if type(hookfunction) == "function" then
+			for fn, origFn in pairs(acState.hookedClosures) do
+				pcall(hookfunction, fn, origFn)
+			end
+			if acState.origFireServer then
+				local ce = getClientErrorRemote()
+				if ce then
+					pcall(hookfunction, ce.FireServer, acState.origFireServer)
+				end
+				acState.origFireServer = nil
+			end
+			if acState.origPromptJoin then
+				local gs = game:GetService("GroupService")
+				if gs and type(gs.PromptJoinAsync) == "function" then
+					pcall(hookfunction, gs.PromptJoinAsync, acState.origPromptJoin)
+				end
+				acState.origPromptJoin = nil
+			end
+		end
+		if acState.origNamecall and type(hookmetamethod) == "function" then
+			pcall(hookmetamethod, game, "__namecall", acState.origNamecall)
+			acState.origNamecall = nil
+		end
+		table.clear(acState.hookedClosures)
+	end)
+
+	ClientCtx.setTravelSpeedBypass = function(spd)
+		if type(spd) == "number" and spd > 0 then
+			acState.travelSpeedOverride = math.clamp(spd, 16, 65)
+		else
+			acState.travelSpeedOverride = nil
+		end
+	end
+	ClientCtx.setBlockServerMove = applyServerMoveGuard
+	ClientCtx.AcBypass = {
+		setBlockServerMove = applyServerMoveGuard,
+		rescan = function()
+			return ClientCtx.regTask(task.spawn(scanAndPatchGC))
+		end,
+		getStats = function()
+			return {
+				antiDetect = S.guard.antiDetect,
+				fireHookOk = acState.fireHookOk,
+				namecallHookOk = acState.namecallHookOk,
+				blockServerMove = S.guard.blockServerMove,
+				stats = acState.stats,
+			}
+		end,
+	}
+
 	-- ========================================================================
 	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Admins, GameMaster, CmdrModerator, Invisible)
 	-- ========================================================================
@@ -10202,6 +12788,20 @@ do (function()
 		if pl:GetAttribute("CmdrModerator") == true then return "CmdrModerator" end
 		if pl:GetAttribute("Staff") == true then return "Staff" end
 		if pl:GetAttribute("ImmortalAllowed") == true then return "ImmortalAllowed" end
+		-- GroupId 708463589 (Link Start?) rank/role check
+		local okRank, rank = pcall(function() return pl:GetRankInGroup(708463589) end)
+		if okRank and type(rank) == "number" and rank >= 50 then
+			return "GroupRank:" .. tostring(rank)
+		end
+		local okRole, role = pcall(function() return pl:GetRoleInGroup(708463589) end)
+		if okRole and type(role) == "string" and role ~= "" then
+			local low = role:lower()
+			for _, kw in ipairs({ "owner", "dev", "admin", "mod", "staff", "manager", "tester", "creator" }) do
+				if low:find(kw, 1, true) then
+					return "GroupRole:" .. role
+				end
+			end
+		end
 		-- NOTE: Do NOT flag HideBody/Invisible — normal players receive HideBody=true during character creation, intro, and cutscenes!
 		return nil
 	end
@@ -10413,7 +13013,8 @@ do (function()
 		-- Don't start a 1.5s potion drink animation right before an incoming parry window (non-emergency HP > 25%)
 		local pe = ClientCtx.PE
 		if inCombat and pct > 25 and pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
-			if pe.nextIncomingThreatEta() <= 0.85 then
+			local pComp = (type(pe.getPingCompSec) == "function") and pe.getPingCompSec() or 0
+			if pe.nextIncomingThreatEta() <= (0.85 + pComp) then
 				return false, nil
 			end
 		end
@@ -10438,22 +13039,36 @@ do (function()
 	-- ========================================================================
 	local lastSprintAt = 0
 	local lastPotionAt = 0
-	local function triggerOfficialSprintToggle()
+	local function triggerOfficialSprintToggle(wantState)
 		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
 		local hud = pgui and pgui:FindFirstChild("HUD")
 		local tb = hud and hud:FindFirstChild("TouchButtons")
 		local btn = tb and tb:FindFirstChild("SprintButton")
 		if btn then
-			if type(firesignal) == "function" then
-				local ok = pcall(firesignal, btn.Activated)
-				if ok then return true end
-			end
 			if type(getconnections) == "function" then
 				local ok, list = pcall(getconnections, btn.Activated)
 				if ok and type(list) == "table" and #list > 0 then
 					for _, conn in ipairs(list) do
-						pcall(function() conn:Fire() end)
+						if type(conn.Function) == "function" then
+							pcall(conn.Function)
+						else
+							pcall(function() conn:Fire() end)
+						end
+						if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
+							return true
+						end
 					end
+					for _, conn in ipairs(list) do
+						pcall(function() conn:Fire() end)
+						if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
+							return true
+						end
+					end
+				end
+			end
+			if type(firesignal) == "function" then
+				pcall(firesignal, btn.Activated)
+				if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
 					return true
 				end
 			end
@@ -10467,16 +13082,15 @@ do (function()
 		local hum = getHum(ch)
 		local rem = LS.getRemotes()
 
-		-- Auto Sprint via official HUD SprintButton.Activated (lets CombatClient update flag_10 + state.wsWrote + WalkSpeed=25.6 safely!)
-		if S.player.autoSprint and hum then
+		-- Auto Sprint (or WalkSpeed Bypass > 17.5 while moving) via official toggleSprint so CombatClient plays SheathedSprint/SwordSprint!
+		local wantSprintAnim = S.player.autoSprint or (S.player.speedBoost and hum and hum.MoveDirection.Magnitude > 0.1 and (tonumber(S.player.walkSpeed) or 42) > 17.5)
+		if wantSprintAnim and hum then
 			local isSprinting = LocalPlayer:GetAttribute("Sprinting") == true
 			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
 			local now = os.clock()
-			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.35 then
+			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.22 then
 				lastSprintAt = now
-				if not triggerOfficialSprintToggle() and rem and rem.CombatRequest then
-					pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sprint", true)
-				end
+				triggerOfficialSprintToggle(true)
 			end
 		end
 
@@ -10525,146 +13139,406 @@ do (function()
 		task.wait(0.25)
 	end)
 
-	-- Safe Noclip loop (Stepped)
+	-- Safe Noclip loop (Stepped) — automatically restores collision when deactivated
+	local wasNoclipOn = false
 	regConn(RunService.Stepped:Connect(function()
 		if not isAliveEpoch() then return end
-		if not isNoclipActive() then return end
+		local active = isNoclipActive()
 		local ch = getChar()
-		if not ch then return end
-		for _, p in ipairs(ch:GetDescendants()) do
-			if p:IsA("BasePart") and p.CanCollide then
-				p.CanCollide = false
+		if not ch then
+			wasNoclipOn = false
+			return
+		end
+		if active then
+			wasNoclipOn = true
+			if type(ClientCtx.recordAndDisableCollision) == "function" then
+				ClientCtx.recordAndDisableCollision(ch)
+			else
+				for _, p in ipairs(ch:GetDescendants()) do
+					if p:IsA("BasePart") and p.CanCollide then
+						p.CanCollide = false
+					end
+				end
+			end
+		elseif wasNoclipOn then
+			wasNoclipOn = false
+			if type(ClientCtx.restoreCharCollision) == "function" then
+				ClientCtx.restoreCharCollision(ch)
 			end
 		end
 	end))
 
 	-- ========================================================================
-	-- 4. BILLBOARD ESP (MOBS, BOSSES, PLAYERS, GATHERING, DROPS)
+	-- 3B. AUTO RODEO (GIANT TRUFFLE MOLE MOUNT TAMING — 100% GREEN + AUTO BRACE)
 	-- ========================================================================
-	local espHolder = nil
-	local espMap = {}
-	local function ensureEspHolder()
-		if espHolder and espHolder.Parent then return espHolder end
-		local f = Instance.new("Folder")
-		f.Name = "FluffyEspMarkers"
-		f.Parent = Workspace
-		espHolder = f
-		return f
-	end
-	local function clearAllEsp()
-		for k, v in pairs(espMap) do
-			if v.part then pcall(function() v.part:Destroy() end) end
-			espMap[k] = nil
+	local rodeoKeyA, rodeoKeyD = false, false
+	local rodeoBracedIdx = {}
+	local rodeoLastRig = nil
+	local function releaseRodeoKeys()
+		if rodeoKeyA then
+			rodeoKeyA = false
+			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, false, Enum.KeyCode.A, false, game)
 		end
-		if espHolder then pcall(function() espHolder:Destroy() end); espHolder = nil end
-	end
-	regCleanup(clearAllEsp)
-
-	local function upsertEsp(key, pos, text, col)
-		local entry = espMap[key]
-		if not entry then
-			local p = Instance.new("Part")
-			p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
-			p.Transparency = 1; p.Size = Vector3.new(0.2, 0.2, 0.2)
-			local bb = Instance.new("BillboardGui")
-			bb.Size = UDim2.fromOffset(180, 32)
-			bb.AlwaysOnTop = true
-			bb.Parent = p
-			local lbl = Instance.new("TextLabel")
-			lbl.Size = UDim2.fromScale(1, 1)
-			lbl.BackgroundTransparency = 1
-			lbl.Font = Enum.Font.GothamBold
-			lbl.TextSize = 12
-			lbl.TextStrokeTransparency = 0.25
-			lbl.Parent = bb
-			p.Parent = ensureEspHolder()
-			entry = { part = p, lbl = lbl }
-			espMap[key] = entry
+		if rodeoKeyD then
+			rodeoKeyD = false
+			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, false, Enum.KeyCode.D, false, game)
 		end
-		entry.part.Position = pos
-		entry.lbl.Text = text
-		entry.lbl.TextColor3 = col
 	end
+	regCleanup(releaseRodeoKeys)
 
-	spawnLoop("EspLoop", function()
-		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.gathering or S.esp.drops
-		if not anyOn then
-			if next(espMap) or espHolder then clearAllEsp() end
-			task.wait(0.4)
+	regConn(RunService.RenderStepped:Connect(function()
+		if not isAliveEpoch() then return end
+		if not (S.player and S.player.autoRodeo) then
+			if rodeoKeyA or rodeoKeyD then releaseRodeoKeys() end
 			return
 		end
-		local hrp = getHRP()
-		local myPos = hrp and hrp.Position
-		local maxD = tonumber(S.esp.maxDist) or 450
-		local seen = {}
+		local rsMod = LS.ps("RodeoState")
+		local cur = type(rsMod) == "table" and rsMod.current or nil
+		local st = cur and cur.state or nil
+		if not (cur and st and not st.result and type(cur.at) == "number") then
+			if rodeoKeyA or rodeoKeyD then releaseRodeoKeys() end
+			if rodeoLastRig ~= nil then
+				rodeoLastRig = nil
+				table.clear(rodeoBracedIdx)
+			end
+			return
+		end
+		if rodeoLastRig ~= cur.rig then
+			rodeoLastRig = cur.rig
+			table.clear(rodeoBracedIdx)
+		end
 
-		if (S.esp.mobs or S.esp.bosses) and myPos then
+		local tNow = Workspace:GetServerTimeNow() - cur.at
+		-- 1. PD balance steering: keep |x| dead-center inside green zone (< 0.38)
+		local pred = (tonumber(st.x) or 0) + (tonumber(st.v) or 0) * 0.14
+		local wantA = pred > 0.06
+		local wantD = pred < -0.06
+		if wantA ~= rodeoKeyA then
+			rodeoKeyA = wantA
+			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, wantA, Enum.KeyCode.A, false, game)
+		end
+		if wantD ~= rodeoKeyD then
+			rodeoKeyD = wantD
+			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, wantD, Enum.KeyCode.D, false, game)
+		end
+
+		-- 2. Auto-Brace: fire RodeoState.brace() exactly once per upcoming dive inside [-0.55, +0.08]
+		if type(st.events) == "table" and type(rsMod.brace) == "function" then
+			for idx, ev in ipairs(st.events) do
+				if ev.kind == "dive" and not rodeoBracedIdx[idx] and not (st.braced and st.braced[idx]) then
+					if tNow >= (ev.t - 0.55) and tNow <= (ev.t + 0.08) then
+						rodeoBracedIdx[idx] = true
+						pcall(rsMod.brace)
+						break
+					end
+				end
+			end
+		end
+	end))
+
+	-- ========================================================================
+	-- 4. ELDFORGE-STYLE 60-FPS NATIVE SCREENGUI 2D ESP + 3D HIGHLIGHT CHAMS
+	-- ========================================================================
+	local CoreGui = game:GetService("CoreGui")
+	local espGui = nil
+	local espPool = {}  -- [key] = { box, boxStroke, name, hpBg, hpFill, tracer, active, lastSeen }
+	local chamPool = {} -- [model] = Highlight
+
+	local function getEspGui()
+		if espGui and espGui.Parent then return espGui end
+		local parent = nil
+		if type(gethui) == "function" then
+			local okH, hui = pcall(gethui)
+			if okH and hui then parent = hui end
+		end
+		if not parent then
+			parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
+		end
+		if not parent then return nil end
+		local sg = Instance.new("ScreenGui")
+		sg.Name = "FluffyLinkStartEspGui"
+		sg.ResetOnSpawn = false
+		sg.IgnoreGuiInset = true
+		sg.DisplayOrder = 100
+		sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
+		sg.Parent = parent
+		espGui = sg
+		return sg
+	end
+
+	local function getOrAllocSlot(key)
+		if espPool[key] then return espPool[key] end
+		local parent = getEspGui()
+		if not parent then return nil end
+
+		local box = Instance.new("Frame")
+		box.BackgroundTransparency = 1
+		box.BorderSizePixel = 0
+		box.Visible = false
+		box.Parent = parent
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 1.4
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Parent = box
+
+		local name = Instance.new("TextLabel")
+		name.BackgroundTransparency = 1
+		name.BorderSizePixel = 0
+		name.Font = Enum.Font.GothamSemibold
+		name.TextSize = 13
+		name.TextStrokeTransparency = 0.25
+		name.TextStrokeColor3 = Color3.new(0, 0, 0)
+		name.AnchorPoint = Vector2.new(0.5, 1)
+		name.Size = UDim2.fromOffset(240, 18)
+		name.Visible = false
+		name.Parent = parent
+
+		local hpBg = Instance.new("Frame")
+		hpBg.BackgroundColor3 = Color3.new(0, 0, 0)
+		hpBg.BorderSizePixel = 0
+		hpBg.Visible = false
+		hpBg.Parent = parent
+
+		local hpFill = Instance.new("Frame")
+		hpFill.BackgroundColor3 = Color3.fromRGB(74, 222, 128)
+		hpFill.BorderSizePixel = 0
+		hpFill.AnchorPoint = Vector2.new(0, 1)
+		hpFill.Position = UDim2.fromScale(0, 1)
+		hpFill.Size = UDim2.fromScale(1, 1)
+		hpFill.Parent = hpBg
+
+		local tracer = Instance.new("Frame")
+		tracer.BorderSizePixel = 0
+		tracer.AnchorPoint = Vector2.new(0.5, 0.5)
+		tracer.Visible = false
+		tracer.Parent = parent
+
+		local slot = {
+			box       = box,
+			boxStroke = stroke,
+			name      = name,
+			hpBg      = hpBg,
+			hpFill    = hpFill,
+			tracer    = tracer,
+			active    = false,
+		}
+		espPool[key] = slot
+		return slot
+	end
+
+	local function destroySlot(slot)
+		if not slot then return end
+		for _, obj in ipairs({ slot.box, slot.name, slot.hpBg, slot.tracer }) do
+			if obj then pcall(function() obj:Destroy() end) end
+		end
+	end
+
+	local function hideAllESP()
+		for _, slot in pairs(espPool) do
+			if slot.box then slot.box.Visible = false end
+			if slot.name then slot.name.Visible = false end
+			if slot.hpBg then slot.hpBg.Visible = false end
+			if slot.tracer then slot.tracer.Visible = false end
+		end
+		for m, hl in pairs(chamPool) do
+			pcall(function() hl:Destroy() end)
+			chamPool[m] = nil
+		end
+	end
+
+	local BIND_ESP = "FluffyLSEsp_" .. tostring(ClientCtx.Epoch)
+	regCleanup(function()
+		pcall(function() RunService:UnbindFromRenderStep(BIND_ESP) end)
+		for _, slot in pairs(espPool) do destroySlot(slot) end
+		table.clear(espPool)
+		hideAllESP()
+		if espGui then pcall(function() espGui:Destroy() end); espGui = nil end
+	end)
+
+	local activeChams = {}
+
+	local function drawEntitySlot(key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow)
+		local cam = Workspace.CurrentCamera
+		if not cam or not worldPos then return end
+		local maxD = tonumber(S.esp.maxDist) or 600
+		if dist > maxD then return end
+
+		if modelForCham and S.esp.chams then
+			activeChams[modelForCham] = true
+			if not chamPool[modelForCham] or not chamPool[modelForCham].Parent then
+				local chamCount = 0
+				for _ in pairs(chamPool) do chamCount = chamCount + 1 end
+				if chamCount < 25 then
+					local hl = Instance.new("Highlight")
+					hl.Name = "FluffyHighlight"
+					hl.FillColor = col
+					hl.OutlineColor = Color3.new(1, 1, 1)
+					hl.FillTransparency = 0.72
+					hl.OutlineTransparency = 0.2
+					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					hl.Parent = modelForCham
+					chamPool[modelForCham] = hl
+				end
+			end
+		end
+
+		local sp, onScr = cam:WorldToViewportPoint(worldPos + Vector3.new(0, 2, 0))
+		if not onScr or sp.Z <= 0 then return end
+		local slot = getOrAllocSlot(key)
+		if not slot then return end
+		slot.active = true
+		slot.lastSeen = frameNow or os.clock()
+
+		local scaleH = math.clamp(1600 / math.max(sp.Z, 4), 16, 110)
+		local boxW = scaleH * 0.65
+		local leftX = sp.X - boxW * 0.5
+		local topY = sp.Y - scaleH * 0.4
+
+		if slot.box then
+			if S.esp.boxes then
+				slot.box.Size = UDim2.fromOffset(boxW, scaleH)
+				slot.box.Position = UDim2.fromOffset(leftX, topY)
+				if slot.boxStroke then slot.boxStroke.Color = col end
+				slot.box.Visible = true
+			else
+				slot.box.Visible = false
+			end
+		end
+
+		if slot.name then
+			if S.esp.names then
+				local dTxt = S.esp.distance and (" [" .. math.floor(dist) .. "m]") or ""
+				slot.name.Text = labelText .. dTxt
+				slot.name.TextColor3 = col
+				slot.name.Position = UDim2.fromOffset(sp.X, topY - 2)
+				slot.name.Visible = true
+			else
+				slot.name.Visible = false
+			end
+		end
+
+		if slot.hpBg and slot.hpFill then
+			if hpFrac and S.esp.healthBar then
+				local f = math.clamp(hpFrac, 0, 1)
+				slot.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
+				slot.hpBg.Size = UDim2.fromOffset(3, scaleH)
+				slot.hpFill.Size = UDim2.fromScale(1, f)
+				slot.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 * (1 - f)), math.floor(220 * f), 80)
+				slot.hpBg.Visible = true
+			else
+				slot.hpBg.Visible = false
+			end
+		end
+
+		if slot.tracer then
+			if S.esp.tracers then
+				local fx, fy = cam.ViewportSize.X * 0.5, cam.ViewportSize.Y - 12
+				local dx, dy = sp.X - fx, sp.Y - fy
+				local len = math.sqrt(dx * dx + dy * dy)
+				slot.tracer.Position = UDim2.fromOffset((fx + sp.X) * 0.5, (fy + sp.Y) * 0.5)
+				slot.tracer.Size = UDim2.fromOffset(len, 1.5)
+				slot.tracer.Rotation = math.deg(math.atan2(dy, dx))
+				slot.tracer.BackgroundColor3 = col
+				slot.tracer.Visible = true
+			else
+				slot.tracer.Visible = false
+			end
+		end
+	end
+
+	local espHidden = true
+	local lastEspPrune = 0
+	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
+		if not isAliveEpoch() then return end
+		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.gathering or S.esp.drops
+		if not anyOn then
+			if not espHidden then
+				hideAllESP()
+				espHidden = true
+			end
+			return
+		end
+		espHidden = false
+		local frameNow = os.clock()
+		table.clear(activeChams)
+		for _, slot in pairs(espPool) do
+			slot.active = false
+		end
+
+		local hrp = getHRP()
+		local cam = Workspace.CurrentCamera
+		local refPos = (hrp and hrp.Position) or (cam and cam.CFrame.Position) or Vector3.zero
+		local maxD = tonumber(S.esp.maxDist) or 600
+
+		-- 1. Players (blue + 3D Chams + HP Bar)
+		if S.esp.players then
+			for _, pl in ipairs(Players:GetPlayers()) do
+				if pl ~= LocalPlayer and pl.Character then
+					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
+					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
+					if ph and phum and phum.Health > 0 then
+						local dist = (ph.Position - refPos).Magnitude
+						if dist <= maxD then
+							local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
+							local lv = pl:GetAttribute("Level")
+							local lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
+							drawEntitySlot("P_" .. pl.UserId, ph.Position, lbl, Color3.fromRGB(96, 165, 250), frac, pl.Character, dist, frameNow)
+						end
+					end
+				end
+			end
+		end
+
+		-- 2. Mobs & Bosses (gold + Chams for Bosses, red for Mobs, Level + HP Bar)
+		if S.esp.mobs or S.esp.bosses then
 			for _, h in ipairs(getAllMobs(maxD)) do
 				if isMobAlive(h) then
 					local boss = isBossModel(h)
 					if (boss and S.esp.bosses) or ((not boss) and S.esp.mobs) then
 						local cf = getMobCF(h)
 						if cf then
-							local d = math.round((cf.Position - myPos).Magnitude)
+							local dist = (cf.Position - refPos).Magnitude
 							local hp, maxHp = getMobHP(h)
+							local frac = (maxHp > 0) and (hp / maxHp) or 1
+							local lv = h:GetAttribute("Level") or h:GetAttribute("MobLevel")
+							local lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. getMobDisplayName(h)
 							local col = boss and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(248, 113, 113)
-							seen[h] = true
-							upsertEsp(h, cf.Position + Vector3.new(0, 4.5, 0),
-								string.format("%s [%d/%d] · %dm", getMobDisplayName(h), math.round(hp), math.round(maxHp), d), col)
+							local chamModel = (boss and h:IsA("Model")) and h or nil
+							drawEntitySlot(h, cf.Position, lbl, col, frac, chamModel, dist, frameNow)
 						end
 					end
 				end
 			end
 		end
 
-		if S.esp.players and myPos then
-			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl ~= LocalPlayer and pl.Character then
-					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
-					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
-					if ph and phum and phum.Health > 0 then
-						local d = math.round((ph.Position - myPos).Magnitude)
-						if d <= maxD then
-							seen[pl] = true
-							upsertEsp(pl, ph.Position + Vector3.new(0, 3.8, 0),
-								string.format("%s [%d%%] · %dm", pl.Name, math.round(phum.Health / math.max(phum.MaxHealth, 1) * 100), d),
-								Color3.fromRGB(56, 189, 248))
-						end
-					end
-				end
-			end
-		end
-
-		if S.esp.gathering and myPos then
+		-- 3. Gathering Nodes (emerald)
+		if S.esp.gathering then
 			local shownNodes = 0
 			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
 				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true then
 					local pv = node:GetPivot()
-					local d = math.round((pv.Position - myPos).Magnitude)
-					if d <= maxD then
+					local dist = (pv.Position - refPos).Magnitude
+					if dist <= maxD then
 						shownNodes = shownNodes + 1
-						seen[node] = true
-						upsertEsp(node, pv.Position + Vector3.new(0, 3.5, 0),
-							string.format("%s · %dm", tostring(node:GetAttribute("Node") or node.Name), d),
-							Color3.fromRGB(52, 211, 153))
+						drawEntitySlot(node, pv.Position, tostring(node:GetAttribute("Node") or node.Name), Color3.fromRGB(52, 211, 153), nil, nil, dist, frameNow)
 						if shownNodes >= 40 then break end
 					end
 				end
 			end
 		end
 
-		if S.esp.drops and myPos then
+		-- 4. Ground Drops & RareDrops (lime)
+		if S.esp.drops then
 			for _, fn in ipairs({ "GroundItems", "RareDrops" }) do
 				local f = Workspace:FindFirstChild(fn)
 				if f then
 					for _, it in ipairs(f:GetChildren()) do
 						local pos = it:IsA("BasePart") and it.Position or (it:IsA("Model") and it:GetPivot().Position)
 						if pos then
-							local d = math.round((pos - myPos).Magnitude)
-							if d <= maxD then
-								seen[it] = true
-								upsertEsp(it, pos + Vector3.new(0, 2, 0),
-									string.format("%s · %dm", it.Name, d), Color3.fromRGB(190, 242, 100))
+							local dist = (pos - refPos).Magnitude
+							if dist <= maxD then
+								drawEntitySlot(it, pos, it.Name, Color3.fromRGB(190, 242, 100), nil, nil, dist, frameNow)
 							end
 						end
 					end
@@ -10672,13 +13546,30 @@ do (function()
 			end
 		end
 
-		for k, entry in pairs(espMap) do
-			if not seen[k] then
-				if entry.part then pcall(function() entry.part:Destroy() end) end
-				espMap[k] = nil
+		-- Prune stale/disabled 3D chams
+		for m, hl in pairs(chamPool) do
+			if (not S.esp.chams) or (not activeChams[m]) or (not m.Parent) or (not hl.Parent) then
+				pcall(function() hl:Destroy() end)
+				chamPool[m] = nil
 			end
 		end
-		task.wait(0.18)
+
+		-- Hide inactive slots & periodically prune stale ScreenGui elements
+		local doPrune = (frameNow - lastEspPrune) >= 5
+		if doPrune then lastEspPrune = frameNow end
+		for key, slot in pairs(espPool) do
+			if not slot.active then
+				if doPrune and (frameNow - (slot.lastSeen or 0)) > 15 then
+					destroySlot(slot)
+					espPool[key] = nil
+				else
+					if slot.box then slot.box.Visible = false end
+					if slot.name then slot.name.Visible = false end
+					if slot.hpBg then slot.hpBg.Visible = false end
+					if slot.tracer then slot.tracer.Visible = false end
+				end
+			end
+		end
 	end)
 
 	-- ========================================================================
@@ -11586,21 +14477,9 @@ do (function()
 			return opt
 		end
 
-		-- Dynamic Mob & Zone lists from live game
+		-- Dynamic Mob & Zone lists filtered strictly to the CURRENT floor (clean, level-sorted, zero cross-floor clutter)
 		local zoneNames = ClientCtx.getSpawnZoneNames()
-		local mobNames = {}
-		do
-			local md = LS.shared("MobData")
-			if type(md) == "table" then
-				for k, v in pairs(md) do
-					if type(k) == "string" and type(v) == "table" and v.attacks then
-						table.insert(mobNames, k)
-					end
-				end
-			end
-			table.sort(mobNames)
-			if #mobNames == 0 then mobNames = { "FrenzyBoar", "Wolf", "TruffleMole", "RuinKoboldTrooper" } end
-		end
+		local mobNames = (type(ClientCtx.getFloorMobIds) == "function") and ClientCtx.getFloorMobIds() or { "FrenzyBoar", "Wolf", "TruffleMole", "RuinKoboldTrooper" }
 
 		local catCombat   = Window:AddCategory("Combat")
 		local catWorld    = Window:AddCategory("World")
@@ -11656,8 +14535,8 @@ do (function()
 			depZone:SetupDependencies({ { ddMode, "Spawn Zone" } })
 
 			gbL:AddDropdown("FarmPosMode", {
-				Text = "Position", Default = (S.farm.positionMode == "Above") and "Behind" or S.farm.positionMode,
-				Values = { "Behind", "Orbit", "Front" },
+				Text = "Position", Default = (S.farm.positionMode == "Above") and "Front" or S.farm.positionMode,
+				Values = { "Front", "Behind", "Orbit" },
 				Callback = function(v) S.farm.positionMode = v end,
 			})
 			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 2, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
@@ -11666,6 +14545,7 @@ do (function()
 			bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
 				{ "Auto Attack", "autoAttack" },
 				{ "Heavy Finisher", "autoHeavy" },
+				{ "Prefer 1v1 (Isolate)", "prefer1v1" },
 				{ "Auto Collect Drops", "autoCollectDrops" },
 			}, "Unsheathe, full combo chain & smooth glide are built in")
 
@@ -11916,8 +14796,8 @@ do (function()
 				Callback = function(v) S.fish.waterFilter = v end,
 			})
 			local tgFishUG = gbR:AddToggle("FishUnderground", {
-				Text = "Underground Safe Fish", Default = S.fish.underground,
-				Tooltip = "Tucks beneath solid shoreline while fishing so mobs/players can't hit you (auto-surfaces on ServerMove)",
+				Text = "Underground Safe Fish (Risky)", Default = S.fish.underground,
+				Tooltip = "WARNING: Underground CFrame hold + noclip can trigger MoveWatch; leave OFF for safety",
 				Callback = function(v) S.fish.underground = v; notifyToggle("Underground Fish", v) end,
 			})
 			local depFishUG = gbR:AddDependencyBox()
@@ -12027,20 +14907,30 @@ do (function()
 				end
 			end })
 			gbL:AddDivider()
-			gbL:AddButton({ Text = "Glide to F1 Labyrinth (BaseCamp)", Func = function()
-				if type(ClientCtx.travelToF1Labyrinth) == "function" then
-					ClientCtx.travelToF1Labyrinth()
+			gbL:AddButton({ Text = "Glide to Labyrinth (Auto Floor)", Func = function()
+				if type(ClientCtx.travelToLabyrinth) == "function" then
+					ClientCtx.travelToLabyrinth()
 				end
 			end })
-			gbL:AddButton({ Text = "Glide to F1 BossDoor (Safe)", Func = function()
-				if type(ClientCtx.travelToF1BossDoor) == "function" then
-					ClientCtx.travelToF1BossDoor()
+			gbL:AddButton({ Text = "Glide to BossDoor (Safe Auto Floor)", Func = function()
+				if type(ClientCtx.travelToBossDoor) == "function" then
+					ClientCtx.travelToBossDoor()
 				end
 			end })
 
+			gbR:AddToggle("SafeMoveMode", {
+				Text = "Physics Speed Bypass (Anti-MoveWatch)", Default = S.travel.safeMove,
+				Tooltip = "Grounded Humanoid:MoveTo + NavMesh + CombatClient.updateWalkSpeed bypass (zero CFrame-TP)",
+				Callback = function(v) S.travel.safeMove = v end,
+			})
+			gbR:AddToggle("TravelNoclip", {
+				Text = "Travel & Combat Noclip", Default = S.travel.noclipTravel,
+				Tooltip = "Anti-snag noclip while moving/chasing over solid ground (auto-restores collision when idle)",
+				Callback = function(v) S.travel.noclipTravel = v end,
+			})
 			gbR:AddSlider("GlideSpeed", {
-				Text = "Glide Speed", Default = S.travel.glideSpeed, Min = 20, Max = 85, Rounding = 0, Suffix = " st/s",
-				Tooltip = "Terrain-hugging safe glide (keep <= 48 st/s to avoid ServerMove)",
+				Text = "Move / Bypass Speed", Default = S.travel.glideSpeed, Min = 16, Max = 65, Rounding = 0, Suffix = " st/s",
+				Tooltip = "Default 25 st/s stays inside legal Sprint cap (25.6 st/s); raises with Windrunner",
 				Callback = function(v) S.travel.glideSpeed = v; S.ui.glideSpeed = v end,
 			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
@@ -12058,6 +14948,11 @@ do (function()
 			local gbR = tab:AddRightGroupbox("Camera & Lighting")
 
 			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
+			local tgSpeed = gbL:AddToggle("CharSpeedBoost", { Text = "WalkSpeed Bypass", Default = S.player.speedBoost, Tooltip = "Always apply custom WalkSpeed via CombatClient.updateWalkSpeed bypass", Callback = function(v) S.player.speedBoost = v end })
+			local depSpeed = gbL:AddDependencyBox()
+			depSpeed:SetupDependencies({ { tgSpeed, true } })
+			depSpeed:AddSlider("CharWalkSpeed", { Text = "Bypass WalkSpeed", Default = S.player.walkSpeed, Min = 16, Max = 65, Rounding = 0, Suffix = " st/s", Callback = function(v) S.player.walkSpeed = v end })
+			gbL:AddToggle("CharAutoRodeo", { Text = "Auto Rodeo (Mole Mount)", Default = S.player.autoRodeo, Tooltip = "Automatically balances inside green zone & braces dives during Giant Truffle Mole rodeo", Callback = function(v) S.player.autoRodeo = v end })
 			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
 			local tgPot = gbL:AddToggle("CharAutoPot", {
 				Text = "Auto Heal (Food + Potion)", Default = S.player.autoPotion,
@@ -12093,6 +14988,14 @@ do (function()
 			local depProx = gbL:AddDependencyBox()
 			depProx:SetupDependencies({ { tgProx, true } })
 			depProx:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
+			gbL:AddToggle("GuardBlockGroup", { Text = "Block Group Join Prompts", Default = S.guard.blockGroupPrompt, Tooltip = "Blocks DailyClient/ThanksClient community join modal popups", Callback = function(v) S.guard.blockGroupPrompt = v end })
+			gbL:AddToggle("GuardBlockServerMove", { Text = "Block ServerMove Rollback", Default = S.guard.blockServerMove, Tooltip = "Disables MoveClient ServerMove rubberband listener (use carefully)", Callback = function(v)
+				if type(ClientCtx.setBlockServerMove) == "function" then
+					ClientCtx.setBlockServerMove(v)
+				else
+					S.guard.blockServerMove = v
+				end
+			end })
 			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 48 | Corrections: 0", true)
 
 			local tgWh = gbR:AddToggle("WebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
@@ -12120,7 +15023,15 @@ do (function()
 				{ "Gathering Nodes", "gathering" },
 				{ "Ground Drops", "drops" },
 			})
-			gbL:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1200, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
+			bindFlags(gbL, "EspStyle", "ESP Elements", S.esp, {
+				{ "2D Boxes", "boxes" },
+				{ "Names", "names" },
+				{ "Distance", "distance" },
+				{ "Health Bar", "healthBar" },
+				{ "Tracers", "tracers" },
+				{ "3D Chams", "chams" },
+			})
+			gbL:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
 
 			local tgRadar = gbR:AddToggle("EspRadar", { Text = "2D Minimap Radar", Default = S.esp.radar, Callback = function(v) S.esp.radar = v end })
 			local depRadar = gbR:AddDependencyBox()
@@ -12390,7 +15301,8 @@ do (function()
 				end
 				if ui.lblGuardStatus and ClientCtx.MovementStatus then
 					local ms = ClientCtx.MovementStatus
-					ui.lblGuardStatus:SetText(("Anti-Detect: Safe | Speed: %d | Corrections: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0))
+					local acBlocked = (ClientCtx.AcBypass and ClientCtx.AcBypass.getStats().stats.clientErrorsBlocked) or 0
+					ui.lblGuardStatus:SetText(("Anti-Detect: Safe | Speed: %d | Corr: %d | AC Blocked: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0, acBlocked))
 				end
 				if ui.lblPerfStatus and ClientCtx.PerfState then
 					local ps = ClientCtx.PerfState

@@ -56,6 +56,9 @@ do (function()
 	end
 
 	local function getCurrentFloor()
+		if type(ClientCtx.getCurrentFloor) == "function" then
+			return ClientCtx.getCurrentFloor()
+		end
 		return tonumber(LocalPlayer:GetAttribute("Floor")) or 1
 	end
 
@@ -446,6 +449,9 @@ do (function()
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
 		local mobs = getAllMobs(nil, includeLurking)
+		local evalIso = ClientCtx.evaluateMobIsolation
+		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
+		local myUid = LocalPlayer and LocalPlayer.UserId or 0
 		local best, bestScore = nil, math.huge
 		for _, h in ipairs(mobs) do
 			if getMobId(h) == mobId then
@@ -453,7 +459,18 @@ do (function()
 				if cf then
 					local d = (cf.Position - hrp.Position).Magnitude
 					local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
+					local hp = ClientCtx.getMobHP(h)
+					local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
+					local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 					local score = d + (isLurk and 60 or 0)
+					if prefer1v1 and not isBossModel(h) then
+						local engaged = (h:GetAttribute("LastHitBy") == myUid) or (hpPct < 0.98)
+						if engaged and d <= 34 then
+							score = d - 55 - (1 - hpPct) * 50
+						else
+							score = score + evalIso(h, mobs, hrp.Position).penalty
+						end
+					end
 					if score < bestScore then
 						best = h
 						bestScore = score
@@ -863,7 +880,7 @@ do (function()
 		for _, dr in ipairs(droppers) do
 			local mInfo = md[dr.mobId]
 			local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-			local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+			local isBoss = mInfo and (mInfo.boss == true or type(mInfo.boss) == "table" or mInfo.miniboss == true)
 			if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]) and mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
 				local hasHere = (getSpawnZoneForMob(dr.mobId) ~= nil) or (findMobById(dr.mobId) ~= nil)
 				if hasHere then
@@ -889,29 +906,61 @@ do (function()
 	local function findFreshMobById(mobId, now, includeLurking)
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
+		local allMobs = getAllMobs(nil, includeLurking)
+		local evalIso = ClientCtx.evaluateMobIsolation
+		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
+		local myUid = LocalPlayer and LocalPlayer.UserId or 0
+
 		-- Target stickiness: stay locked on current target until it dies (prevents dropping 16 HP mobs & pulling 3v1!)
+		-- Exception in 1v1 mode: if another same-id attacker within 16 studs is nearly dead (<65% of current HP), finish it first!
 		local cur = LV.stuckMob
 		if cur and isMobAlive(cur, includeLurking) and getMobId(cur) == mobId and not isMobBlacklisted(cur, now) then
 			if not (S.farm.skipShelled and cur:GetAttribute("Shelled") == true) then
 				local curCF = getMobCF(cur)
 				if curCF and (curCF.Position - hrp.Position).Magnitude <= 80 then
+					if prefer1v1 and not isBossModel(cur) then
+						local curHp = ClientCtx.getMobHP(cur)
+						local bestFin, bestFinHp = nil, curHp * 0.65
+						for _, h in ipairs(allMobs) do
+							if h ~= cur and getMobId(h) == mobId and not isMobBlacklisted(h, now) then
+								local hcf = getMobCF(h)
+								if hcf and (hcf.Position - hrp.Position).Magnitude <= 16 then
+									local ohp = ClientCtx.getMobHP(h)
+									local oMax = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
+									if ohp > 0 and oMax > 0 and ohp < (oMax * 0.55) and ohp < bestFinHp then
+										bestFin = h
+										bestFinHp = ohp
+									end
+								end
+							end
+						end
+						if bestFin then return bestFin end
+					end
 					return cur
 				end
 			end
 		end
 		local best, bestScore = nil, math.huge
-		for _, h in ipairs(getAllMobs(nil, includeLurking)) do
+		for _, h in ipairs(allMobs) do
 			if getMobId(h) == mobId and not isMobBlacklisted(h, now) then
 				if not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 					local cf = getMobCF(h)
 					if cf then
 						local d = (cf.Position - hrp.Position).Magnitude
-						-- Strongly prefer finishing already-damaged nearby awake mobs; still wake Lurking/Burrowed quest mobs if needed
+						-- Strongly prefer finishing already-damaged nearby awake mobs; otherwise prefer isolated 1v1 edge mobs
 						local hp = ClientCtx.getMobHP(h)
 						local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
 						local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 						local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
 						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0)
+						if prefer1v1 and not isBossModel(h) then
+							local engaged = (h:GetAttribute("LastHitBy") == myUid) or (hpPct < 0.98)
+							if engaged and d <= 34 then
+								score = d - 55 - (1 - hpPct) * 50
+							else
+								score = score + evalIso(h, allMobs, hrp.Position).penalty
+							end
+						end
 						if score < bestScore then best = h; bestScore = score end
 					end
 				end
@@ -2071,7 +2120,7 @@ do (function()
 				if offer.kind == "kill" and type(offer.mob) == "string" then
 					local mInfo = md[offer.mob]
 					local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-					local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+					local isBoss = mInfo and (mInfo.boss == true or type(mInfo.boss) == "table" or mInfo.miniboss == true)
 					if mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
 						local zcf, zName = getSpawnZoneForMob(offer.mob)
 						local live = findFreshMobById(offer.mob, os.clock())
@@ -2266,9 +2315,15 @@ do (function()
 
 		local ds = LV.dailyState
 		if ds.streakClaimed == false then
-			LV.lastDailyAt = now
-			pcall(dr.FireServer, dr, "Streak")
-			return false
+			if LV.isInGroup == nil then
+				local okGrp, inGrp = pcall(LocalPlayer.IsInGroup, LocalPlayer, game.CreatorId)
+				LV.isInGroup = okGrp and inGrp == true
+			end
+			if LV.isInGroup then
+				LV.lastDailyAt = now
+				pcall(dr.FireServer, dr, "Streak")
+				return false
+			end
 		end
 		if type(ds.offers) == "table" then
 			for idx, offer in ipairs(ds.offers) do
@@ -2341,7 +2396,7 @@ do (function()
 				local mInfo = md[obj.mob]
 				if type(mInfo) == "table" then
 					local mLvl = tonumber(mInfo.level) or 1
-					local isFullBoss = mInfo.boss == true
+					local isFullBoss = (mInfo.boss == true or type(mInfo.boss) == "table")
 					local isMini = mInfo.miniboss == true
 					if isFullBoss then
 						-- Instanced Floor Bosses (e.g. Illfang behind BossDoor) cannot be farmed in overworld unless includeBosses is explicitly enabled
@@ -2503,11 +2558,15 @@ do (function()
 	end
 
 	local function talkWithFailGuard(qId, npcId, now)
+		local qs = LS.ps("QuestState")
+		local beforeState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
 		local ok = ClientCtx.talkToNPC(npcId, function() return not S.level.enabled end)
-		if not ok then
+		local afterState = qs and type(qs.quests) == "table" and type(qs.quests[qId]) == "table" and qs.quests[qId].state or nil
+		local progressed = ok and (beforeState == nil or afterState ~= beforeState)
+		if not progressed then
 			LV.questFailCount[qId] = (LV.questFailCount[qId] or 0) + 1
 			if LV.questFailCount[qId] >= 3 then
-				LV.questBlacklist[qId] = now + 90
+				LV.questBlacklist[qId] = os.clock() + 90
 				LV.questFailCount[qId] = 0
 			end
 		else
@@ -2534,7 +2593,7 @@ do (function()
 					if type(mId) == "string" and mId ~= "" then
 						local info = md[mId]
 						local mLvl = (info and tonumber(info.level)) or 1
-						local isBoss = (info and (info.boss == true or info.miniboss == true)) or false
+						local isBoss = (info and (info.boss == true or type(info.boss) == "table" or info.miniboss == true)) or false
 						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
 						local entry = candidates[mId]
 						local dZone = (p.Position - myPos).Magnitude
@@ -2562,7 +2621,10 @@ do (function()
 			end
 		end
 
-		for _, h in ipairs(getAllMobs(nil)) do
+		local liveSnapshot = getAllMobs(nil)
+		local evalIso = ClientCtx.evaluateMobIsolation
+		local prefer1v1 = (S.farm.prefer1v1 ~= false) and type(evalIso) == "function"
+		for _, h in ipairs(liveSnapshot) do
 			if not isMobBlacklisted(h, now) and not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 				local mId = getMobId(h)
 				if type(mId) == "string" and mId ~= "" then
@@ -2571,8 +2633,9 @@ do (function()
 						local d = (cf.Position - myPos).Magnitude
 						local info = md[mId]
 						local mLvl = (info and tonumber(info.level)) or 1
-						local isBoss = isBossModel(h) or (info and (info.boss == true or info.miniboss == true)) or false
+						local isBoss = isBossModel(h) or (info and (info.boss == true or type(info.boss) == "table" or info.miniboss == true)) or false
 						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
+						local effLiveScore = d + ((prefer1v1 and not isBoss) and evalIso(h, liveSnapshot, myPos).penalty or 0)
 						local entry = candidates[mId]
 						if not entry then
 							entry = {
@@ -2586,11 +2649,13 @@ do (function()
 								zoneDist = d,
 								liveMob = h,
 								liveDist = d,
+								liveIsoScore = effLiveScore,
 							}
 							candidates[mId] = entry
-						elseif d < entry.liveDist then
+						elseif effLiveScore < (entry.liveIsoScore or entry.liveDist) then
 							entry.liveMob = h
 							entry.liveDist = d
+							entry.liveIsoScore = effLiveScore
 						end
 					end
 				end
@@ -2674,7 +2739,18 @@ do (function()
 			if hpPct <= 62 then
 				tryUseHealPotionNow(now)
 			end
-			if hpPct <= 38 then
+			-- Early tactical disengage if actively dogpiled by >=3 close mobs while <=55% HP (prevents burst deaths!)
+			local closeHostiles = 0
+			if S.farm.prefer1v1 ~= false and hpPct <= 55 then
+				local myUid = LocalPlayer and LocalPlayer.UserId or 0
+				for _, m in ipairs(getAllMobs(16)) do
+					local oInfo = ClientCtx.getMobAggroInfo and ClientCtx.getMobAggroInfo(m) or nil
+					if (not oInfo) or oInfo.aggressive or oInfo.isHeavy or m:GetAttribute("LastHitBy") == myUid then
+						closeHostiles = closeHostiles + 1
+					end
+				end
+			end
+			if hpPct <= 38 or (closeHostiles >= 3 and hpPct <= 55) then
 				LV.retreating = true
 			elseif hpPct >= 75 then
 				LV.retreating = false

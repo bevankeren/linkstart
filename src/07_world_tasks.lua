@@ -417,7 +417,7 @@ do (function()
 						local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
 						local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
 						local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-						local floorN = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+						local floorN = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
 						local bagItem = countFishInv(itemId)
 						local bagCarp = countFishInv("BlueCarp")
 						local bagGrilled = countFishInv("GrilledCarp")
@@ -460,7 +460,7 @@ do (function()
 							local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
 							local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
 							local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-							local floorN = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+							local floorN = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
 							local pName = S.ui.hideName and "Player" or tostring(LocalPlayer.Name)
 							local bagHearts = math.max(cnt, countFishInv("LifeCrystal"))
 							local bagCarp = countFishInv("BlueCarp")
@@ -888,7 +888,7 @@ do (function()
 	-- 2) FreshBait (repeatable, 5x SilverfinMinnow -> +50 XP, +16 Col) once Cooking >= 40 (or Auto Cook OFF)
 	function tryTurnInFreshBait(alreadyAtCampfire)
 		if not S.fish.autoFreshBait then return false end
-		if (tonumber(LocalPlayer:GetAttribute("Floor")) or 1) ~= 1 then return false end
+		if ((type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)) ~= 1 then return false end
 		local now = os.clock()
 		if (not alreadyAtCampfire) and (now - fishLastJoeCheckAt) < 5.0 then return false end
 		fishLastJoeCheckAt = now
@@ -1040,7 +1040,7 @@ do (function()
 		local sd = LS.shared("ShopData") or {}
 		local vs = LS.ps("VillagerState")
 		local qp = game:GetService("ReplicatedStorage"):FindFirstChild("QuestPlaces")
-		local curFloor = tonumber(LocalPlayer:GetAttribute("Floor")) or 1
+		local curFloor = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
 		local hrp = getHRP()
 		local myPos = hrp and hrp.Position or Vector3.zero
 		local bestNpc, bestShop, bestPos, bestD = nil, nil, nil, math.huge

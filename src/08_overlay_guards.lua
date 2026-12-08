@@ -48,6 +48,513 @@ do (function()
 		task.wait(5)
 	end)
 
+	-- Append-only Idled listener (never disconnects TamperWatch's own Idled hook)
+	regConn(LocalPlayer.Idled:Connect(function()
+		if not isAliveEpoch() or not S.player.antiAfk then return end
+		lastAfkPulse = os.clock()
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton2(Vector2.new(0, 0))
+		end)
+	end))
+
+	-- ========================================================================
+	-- 1B. MULTI-LAYER AC BYPASS (ClientError, ClientErrors, CombatClient, MoveClient)
+	-- ========================================================================
+	if type(rawget(_G, "__LinkStartBypass")) == "table" and type(_G.__LinkStartBypass.unload) == "function" then
+		pcall(_G.__LinkStartBypass.unload)
+	end
+
+	local acState = {
+		patchedUpvalues = {},
+		hookedClosures = {},
+		wrappedClosures = setmetatable({}, { __mode = "k" }),
+		disabledConns = {},
+		origFireServer = nil,
+		origPromptJoin = nil,
+		fireHookOk = false,
+		travelSpeedOverride = nil,
+		combatWsState = nil,
+		stats = {
+			clientErrorsBlocked = 0,
+			clientErrorsForwarded = 0,
+			upvaluesPatched = 0,
+			combatSpeedHooks = 0,
+			walkSpeedHooks = 0,
+			groupPromptsBlocked = 0,
+			serverMoveBlocked = 0,
+			lastBlockedMsg = "",
+		},
+	}
+	local clientErrorProxyCache = {}
+
+	local function getClientErrorRemote()
+		local rem = ReplicatedStorage:FindFirstChild("Remotes")
+		local ev = rem and rem:FindFirstChild("ClientError")
+		if ev and ev:IsA("RemoteEvent") then
+			return ev
+		end
+		return nil
+	end
+
+	local function isTamperPayload(msg, stack, src)
+		local msgStr = type(msg) == "string" and msg or tostring(msg or "")
+		local stackStr = type(stack) == "string" and stack or ""
+		local srcStr = type(src) == "string" and src or ""
+		if srcStr == "TamperWatch" or srcStr == "CombatClient" then
+			return true
+		end
+		if msgStr:find("^%[tamper%]") or msgStr:find("^MoveSpeed:") or msgStr:find("^%[note%]") then
+			return true
+		end
+		local low = msgStr:lower()
+		if low:find("tamper", 1, true) or low:find("walkspeed", 1, true) or low:find("animationtrack limit", 1, true) then
+			return true
+		end
+		local combined = (msgStr .. "\n" .. stackStr .. "\n" .. srcStr):lower()
+		if combined:find("clientctx", 1, true) or combined:find("fluffy", 1, true) or combined:find("hookfunction", 1, true) or combined:find("hookmetamethod", 1, true) or combined:find("newcclosure", 1, true) or combined:find("getgenv", 1, true) then
+			return true
+		end
+		return false
+	end
+
+	local function makeClientErrorProxy(realRemote)
+		if clientErrorProxyCache[realRemote] then
+			return clientErrorProxyCache[realRemote]
+		end
+		local proxy
+		proxy = {
+			Name = realRemote.Name,
+			ClassName = realRemote.ClassName,
+			Parent = realRemote.Parent,
+			IsA = function(_, cls)
+				return realRemote:IsA(cls)
+			end,
+			FireServer = function(selfArg, ...)
+				local args = { ... }
+				if isAliveEpoch() and S.guard.antiDetect and isTamperPayload(args[1], args[2], args[3]) then
+					acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
+					acState.stats.lastBlockedMsg = tostring(args[1] or "")
+					return nil
+				end
+				acState.stats.clientErrorsForwarded = acState.stats.clientErrorsForwarded + 1
+				if selfArg == nil or selfArg == proxy then
+					return realRemote:FireServer(...)
+				end
+				return realRemote.FireServer(selfArg, ...)
+			end,
+		}
+		setmetatable(proxy, {
+			__index = realRemote,
+			__tostring = function()
+				return tostring(realRemote)
+			end,
+		})
+		clientErrorProxyCache[realRemote] = proxy
+		return proxy
+	end
+
+	local function installFireServerHook()
+		if type(hookfunction) ~= "function" then
+			return false
+		end
+		local clientError = getClientErrorRemote()
+		if not clientError then
+			return false
+		end
+		local targetFn = clientError.FireServer
+		if type(targetFn) ~= "function" or acState.origFireServer ~= nil then
+			return acState.origFireServer ~= nil
+		end
+		local origFn
+		origFn = hookfunction(targetFn, function(selfArg, ...)
+			if isAliveEpoch() and S.guard.antiDetect and typeof(selfArg) == "Instance" then
+				local ce = getClientErrorRemote()
+				if ce and selfArg == ce then
+					local args = { ... }
+					if isTamperPayload(args[1], args[2], args[3]) then
+						acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
+						acState.stats.lastBlockedMsg = tostring(args[1] or "")
+						return nil
+					end
+					local isExternal = type(checkcaller) == "function" and checkcaller()
+					if not isExternal then
+						acState.stats.clientErrorsForwarded = acState.stats.clientErrorsForwarded + 1
+					end
+				end
+			end
+			return origFn(selfArg, ...)
+		end)
+		if type(origFn) == "function" then
+			acState.origFireServer = origFn
+			return true
+		end
+		return false
+	end
+
+	local function installNamecallHook()
+		if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
+			return false
+		end
+		if acState.origNamecall ~= nil then
+			return true
+		end
+		local wrap = type(newcclosure) == "function" and newcclosure or function(f) return f end
+		local origNc
+		local okH, res = pcall(function()
+			origNc = hookmetamethod(game, "__namecall", wrap(function(selfArg, ...)
+				if isAliveEpoch() and S.guard.antiDetect then
+					local method = getnamecallmethod()
+					if method == "FireServer" and typeof(selfArg) == "Instance" then
+						local ce = getClientErrorRemote()
+						if ce and selfArg == ce then
+							local args = { ... }
+							if isTamperPayload(args[1], args[2], args[3]) then
+								acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
+								acState.stats.lastBlockedMsg = tostring(args[1] or "")
+								return nil
+							end
+						end
+					elseif method == "PromptJoinAsync" and typeof(selfArg) == "Instance" and selfArg:IsA("GroupService") then
+						return Enum.GroupMembershipStatus.None
+					end
+				end
+				return origNc(selfArg, ...)
+			end))
+			return origNc
+		end)
+		if okH and type(res) == "function" then
+			acState.origNamecall = res
+			return true
+		end
+		return false
+	end
+
+	local function installGroupPromptHook()
+		if type(hookfunction) ~= "function" or acState.origPromptJoin ~= nil then
+			return acState.origPromptJoin ~= nil
+		end
+		local gs = game:GetService("GroupService")
+		if not gs or type(gs.PromptJoinAsync) ~= "function" then
+			return false
+		end
+		local origFn
+		local repFn
+		repFn = function(selfArg, groupId, ...)
+			if isAliveEpoch() and S.guard.blockGroupPrompt ~= false then
+				local isExternal = type(checkcaller) == "function" and checkcaller()
+				if not isExternal then
+					acState.stats.groupPromptsBlocked = acState.stats.groupPromptsBlocked + 1
+					return Enum.GroupMembershipStatus.None
+				end
+			end
+			return origFn(selfArg, groupId, ...)
+		end
+		acState.wrappedClosures[repFn] = true
+		origFn = hookfunction(gs.PromptJoinAsync, repFn)
+		if type(origFn) == "function" then
+			acState.origPromptJoin = origFn
+			return true
+		end
+		return false
+	end
+
+	local function patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
+		if type(fn) ~= "function" or type(getUps) ~= "function" or type(setUp) ~= "function" then
+			return
+		end
+		local okU, ups = pcall(getUps, fn)
+		if not okU or type(ups) ~= "table" then return end
+		for upIdx, val in pairs(ups) do
+			if typeof(val) == "Instance" and val:IsA("RemoteEvent") and val.Name == "ClientError" then
+				local key = tostring(fn) .. "#" .. tostring(upIdx)
+				if not acState.patchedUpvalues[key] then
+					local proxy = makeClientErrorProxy(val)
+					if pcall(setUp, fn, upIdx, proxy) then
+						acState.patchedUpvalues[key] = { fn = fn, idx = upIdx, orig = val }
+						acState.stats.upvaluesPatched = acState.stats.upvaluesPatched + 1
+					end
+				end
+			elseif type(val) == "function" then
+				local fnInfo = debug and debug.info
+				local okS, s = fnInfo and pcall(fnInfo, val, "s")
+				if okS and type(s) == "string" and s:find("ClientErrors", 1, true) then
+					local okU2, ups2 = pcall(getUps, val)
+					if okU2 and type(ups2) == "table" then
+						for upIdx2, val2 in pairs(ups2) do
+							if typeof(val2) == "Instance" and val2:IsA("RemoteEvent") and val2.Name == "ClientError" then
+								local key2 = tostring(val) .. "#" .. tostring(upIdx2)
+								if not acState.patchedUpvalues[key2] then
+									local proxy = makeClientErrorProxy(val2)
+									if pcall(setUp, val, upIdx2, proxy) then
+										acState.patchedUpvalues[key2] = { fn = val, idx = upIdx2, orig = val2 }
+										acState.stats.upvaluesPatched = acState.stats.upvaluesPatched + 1
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function patchInstantSignals()
+		local getUps = getupvalues or (debug and debug.getupvalues)
+		local setUp = setupvalue or (debug and debug.setupvalue)
+		local fnInfo = debug and debug.info
+		if type(getconnections) ~= "function" or type(fnInfo) ~= "function" then return end
+		local sigs = { game:GetService("ScriptContext").Error, game:GetService("LogService").MessageOut }
+		for _, sig in ipairs(sigs) do
+			local okC, conns = pcall(getconnections, sig)
+			if okC and type(conns) == "table" then
+				for _, conn in ipairs(conns) do
+					local fn = conn.Function
+					if type(fn) == "function" then
+						local okS, src = pcall(fnInfo, fn, "s")
+						if okS and type(src) == "string" and src:find("ClientErrors", 1, true) then
+							patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function scanAndPatchGC()
+		if not isAliveEpoch() or not S.guard.antiDetect then
+			return
+		end
+		patchInstantSignals()
+		if type(getgc) ~= "function" then
+			return
+		end
+		local getUps = getupvalues or (debug and debug.getupvalues)
+		local setUp = setupvalue or (debug and debug.setupvalue)
+		local fnInfo = debug and debug.info
+		local okGc, objs = pcall(getgc, false)
+		if not okGc or type(objs) ~= "table" then
+			return
+		end
+
+		local playerName = LocalPlayer.Name
+		local clientErrorsPath = "Players." .. playerName .. ".PlayerScripts.ClientErrors"
+		local combatClientPath = "Players." .. playerName .. ".PlayerScripts.CombatClient"
+		local sliceStart = os.clock()
+
+		for idx, fn in ipairs(objs) do
+			if idx % 12000 == 0 and (os.clock() - sliceStart) >= 0.008 then
+				task.wait()
+				if not isAliveEpoch() then return end
+				sliceStart = os.clock()
+			end
+			if type(fn) == "function" and not acState.wrappedClosures[fn] and type(fnInfo) == "function" then
+				local okS, src, fnName = pcall(fnInfo, fn, "sn")
+				if okS and type(src) == "string" then
+					if src == clientErrorsPath then
+						patchClientErrorUpvaluesOnFn(fn, getUps, setUp)
+					end
+
+					if src == combatClientPath and fnName == "speedSelfCheck" and type(hookfunction) == "function" then
+						if not acState.hookedClosures[fn] then
+							local origFn
+							local repFn
+							repFn = function(...)
+								if isAliveEpoch() and S.guard.antiDetect then
+									return nil
+								end
+								return origFn(...)
+							end
+							acState.wrappedClosures[repFn] = true
+							origFn = hookfunction(fn, repFn)
+							if type(origFn) == "function" then
+								acState.hookedClosures[fn] = origFn
+								acState.stats.combatSpeedHooks = acState.stats.combatSpeedHooks + 1
+							end
+						end
+					end
+
+					if src == combatClientPath and fnName == "updateWalkSpeed" and type(hookfunction) == "function" then
+						if not acState.hookedClosures[fn] then
+							local wsStateTbl = nil
+							if type(getUps) == "function" then
+								local okU, ups = pcall(getUps, fn)
+								if okU and type(ups) == "table" then
+									for _, uv in pairs(ups) do
+										if type(uv) == "table" and (rawget(uv, "wsWrote") ~= nil or rawget(uv, "wsHumanoid") ~= nil or rawget(uv, "legalTop") ~= nil) then
+											wsStateTbl = uv
+											acState.combatWsState = uv
+											break
+										end
+									end
+								end
+							end
+
+							local origFn
+							local repFn
+							repFn = function(wsHum, nowT, ...)
+								if wsHum and typeof(wsHum) == "Instance" and wsStateTbl then
+									local prevWrote = rawget(wsStateTbl, "wsWrote")
+									if type(prevWrote) == "number" and prevWrote >= 0 and prevWrote < 500 then
+										pcall(function() wsHum.WalkSpeed = prevWrote end)
+									end
+								end
+								local res = origFn(wsHum, nowT, ...)
+								if isAliveEpoch() and S.guard.antiDetect and wsHum and typeof(wsHum) == "Instance" then
+									local ch = getChar()
+									local myHum = ch and getHum(ch)
+									if myHum and wsHum == myHum and wsHum.WalkSpeed > 0 then
+										local wantSpd = acState.travelSpeedOverride
+										if not wantSpd and S.player.speedBoost then
+											wantSpd = math.clamp(tonumber(S.player.walkSpeed) or 42, 16, 65)
+										end
+										if type(wantSpd) == "number" and wantSpd > 0 then
+											-- Respect CombatClient hit/block/gather slowdowns if base WalkSpeed dropped < 15
+											if wsHum.WalkSpeed >= 15 then
+												wsHum.WalkSpeed = wantSpd
+												if wsStateTbl then
+													wsStateTbl.wsWrote = wantSpd
+												end
+											end
+										end
+									end
+								end
+								return res
+							end
+							acState.wrappedClosures[repFn] = true
+							origFn = hookfunction(fn, repFn)
+							if type(origFn) == "function" then
+								acState.hookedClosures[fn] = origFn
+								acState.stats.walkSpeedHooks = acState.stats.walkSpeedHooks + 1
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function applyServerMoveGuard(shouldBlock)
+		S.guard.blockServerMove = shouldBlock == true
+		if type(getconnections) ~= "function" then
+			return false
+		end
+		local rem = ReplicatedStorage:FindFirstChild("Remotes")
+		local serverMove = rem and rem:FindFirstChild("ServerMove")
+		if not serverMove or not serverMove:IsA("RemoteEvent") then
+			return false
+		end
+		local okC, conns = pcall(getconnections, serverMove.OnClientEvent)
+		if not okC or type(conns) ~= "table" then
+			return false
+		end
+
+		local fnInfo = debug and debug.info
+		local targetPath = "Players." .. LocalPlayer.Name .. ".PlayerScripts.MoveClient"
+		for _, conn in ipairs(conns) do
+			local fn = conn.Function
+			if type(fn) == "function" and type(fnInfo) == "function" then
+				local okS, src = pcall(fnInfo, fn, "s")
+				if okS and src == targetPath then
+					if S.guard.blockServerMove then
+						if conn.Enabled then
+							pcall(function() conn:Disable() end)
+							acState.disabledConns[conn] = true
+							acState.stats.serverMoveBlocked = acState.stats.serverMoveBlocked + 1
+						end
+					elseif acState.disabledConns[conn] then
+						pcall(function() conn:Enable() end)
+						acState.disabledConns[conn] = nil
+					end
+				end
+			end
+		end
+		return true
+	end
+
+	acState.fireHookOk = installFireServerHook()
+	acState.namecallHookOk = installNamecallHook()
+	installGroupPromptHook()
+	ClientCtx.regTask(task.spawn(scanAndPatchGC))
+	if S.guard.blockServerMove then
+		applyServerMoveGuard(true)
+	end
+
+	regConn(LocalPlayer.CharacterAdded:Connect(function()
+		task.defer(function()
+			if isAliveEpoch() then
+				ClientCtx.regTask(task.spawn(scanAndPatchGC))
+				if S.guard.blockServerMove then
+					applyServerMoveGuard(true)
+				end
+			end
+		end)
+	end))
+
+	regCleanup(function()
+		for conn in pairs(acState.disabledConns) do
+			pcall(function() conn:Enable() end)
+		end
+		table.clear(acState.disabledConns)
+
+		local setUp = setupvalue or (debug and debug.setupvalue)
+		if type(setUp) == "function" then
+			for _, rec in pairs(acState.patchedUpvalues) do
+				pcall(setUp, rec.fn, rec.idx, rec.orig)
+			end
+		end
+		table.clear(acState.patchedUpvalues)
+
+		if type(hookfunction) == "function" then
+			for fn, origFn in pairs(acState.hookedClosures) do
+				pcall(hookfunction, fn, origFn)
+			end
+			if acState.origFireServer then
+				local ce = getClientErrorRemote()
+				if ce then
+					pcall(hookfunction, ce.FireServer, acState.origFireServer)
+				end
+				acState.origFireServer = nil
+			end
+			if acState.origPromptJoin then
+				local gs = game:GetService("GroupService")
+				if gs and type(gs.PromptJoinAsync) == "function" then
+					pcall(hookfunction, gs.PromptJoinAsync, acState.origPromptJoin)
+				end
+				acState.origPromptJoin = nil
+			end
+		end
+		if acState.origNamecall and type(hookmetamethod) == "function" then
+			pcall(hookmetamethod, game, "__namecall", acState.origNamecall)
+			acState.origNamecall = nil
+		end
+		table.clear(acState.hookedClosures)
+	end)
+
+	ClientCtx.setTravelSpeedBypass = function(spd)
+		if type(spd) == "number" and spd > 0 then
+			acState.travelSpeedOverride = math.clamp(spd, 16, 65)
+		else
+			acState.travelSpeedOverride = nil
+		end
+	end
+	ClientCtx.setBlockServerMove = applyServerMoveGuard
+	ClientCtx.AcBypass = {
+		setBlockServerMove = applyServerMoveGuard,
+		rescan = function()
+			return ClientCtx.regTask(task.spawn(scanAndPatchGC))
+		end,
+		getStats = function()
+			return {
+				antiDetect = S.guard.antiDetect,
+				fireHookOk = acState.fireHookOk,
+				namecallHookOk = acState.namecallHookOk,
+				blockServerMove = S.guard.blockServerMove,
+				stats = acState.stats,
+			}
+		end,
+	}
+
 	-- ========================================================================
 	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Admins, GameMaster, CmdrModerator, Invisible)
 	-- ========================================================================
@@ -75,6 +582,20 @@ do (function()
 		if pl:GetAttribute("CmdrModerator") == true then return "CmdrModerator" end
 		if pl:GetAttribute("Staff") == true then return "Staff" end
 		if pl:GetAttribute("ImmortalAllowed") == true then return "ImmortalAllowed" end
+		-- GroupId 708463589 (Link Start?) rank/role check
+		local okRank, rank = pcall(function() return pl:GetRankInGroup(708463589) end)
+		if okRank and type(rank) == "number" and rank >= 50 then
+			return "GroupRank:" .. tostring(rank)
+		end
+		local okRole, role = pcall(function() return pl:GetRoleInGroup(708463589) end)
+		if okRole and type(role) == "string" and role ~= "" then
+			local low = role:lower()
+			for _, kw in ipairs({ "owner", "dev", "admin", "mod", "staff", "manager", "tester", "creator" }) do
+				if low:find(kw, 1, true) then
+					return "GroupRole:" .. role
+				end
+			end
+		end
 		-- NOTE: Do NOT flag HideBody/Invisible — normal players receive HideBody=true during character creation, intro, and cutscenes!
 		return nil
 	end
@@ -286,7 +807,8 @@ do (function()
 		-- Don't start a 1.5s potion drink animation right before an incoming parry window (non-emergency HP > 25%)
 		local pe = ClientCtx.PE
 		if inCombat and pct > 25 and pe and S.parry and S.parry.enabled and type(pe.nextIncomingThreatEta) == "function" then
-			if pe.nextIncomingThreatEta() <= 0.85 then
+			local pComp = (type(pe.getPingCompSec) == "function") and pe.getPingCompSec() or 0
+			if pe.nextIncomingThreatEta() <= (0.85 + pComp) then
 				return false, nil
 			end
 		end
@@ -311,22 +833,36 @@ do (function()
 	-- ========================================================================
 	local lastSprintAt = 0
 	local lastPotionAt = 0
-	local function triggerOfficialSprintToggle()
+	local function triggerOfficialSprintToggle(wantState)
 		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
 		local hud = pgui and pgui:FindFirstChild("HUD")
 		local tb = hud and hud:FindFirstChild("TouchButtons")
 		local btn = tb and tb:FindFirstChild("SprintButton")
 		if btn then
-			if type(firesignal) == "function" then
-				local ok = pcall(firesignal, btn.Activated)
-				if ok then return true end
-			end
 			if type(getconnections) == "function" then
 				local ok, list = pcall(getconnections, btn.Activated)
 				if ok and type(list) == "table" and #list > 0 then
 					for _, conn in ipairs(list) do
-						pcall(function() conn:Fire() end)
+						if type(conn.Function) == "function" then
+							pcall(conn.Function)
+						else
+							pcall(function() conn:Fire() end)
+						end
+						if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
+							return true
+						end
 					end
+					for _, conn in ipairs(list) do
+						pcall(function() conn:Fire() end)
+						if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
+							return true
+						end
+					end
+				end
+			end
+			if type(firesignal) == "function" then
+				pcall(firesignal, btn.Activated)
+				if wantState == nil or (LocalPlayer:GetAttribute("Sprinting") == true) == wantState then
 					return true
 				end
 			end
@@ -340,16 +876,15 @@ do (function()
 		local hum = getHum(ch)
 		local rem = LS.getRemotes()
 
-		-- Auto Sprint via official HUD SprintButton.Activated (lets CombatClient update flag_10 + state.wsWrote + WalkSpeed=25.6 safely!)
-		if S.player.autoSprint and hum then
+		-- Auto Sprint (or WalkSpeed Bypass > 17.5 while moving) via official toggleSprint so CombatClient plays SheathedSprint/SwordSprint!
+		local wantSprintAnim = S.player.autoSprint or (S.player.speedBoost and hum and hum.MoveDirection.Magnitude > 0.1 and (tonumber(S.player.walkSpeed) or 42) > 17.5)
+		if wantSprintAnim and hum then
 			local isSprinting = LocalPlayer:GetAttribute("Sprinting") == true
 			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
 			local now = os.clock()
-			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.35 then
+			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.22 then
 				lastSprintAt = now
-				if not triggerOfficialSprintToggle() and rem and rem.CombatRequest then
-					pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sprint", true)
-				end
+				triggerOfficialSprintToggle(true)
 			end
 		end
 
@@ -398,146 +933,406 @@ do (function()
 		task.wait(0.25)
 	end)
 
-	-- Safe Noclip loop (Stepped)
+	-- Safe Noclip loop (Stepped) — automatically restores collision when deactivated
+	local wasNoclipOn = false
 	regConn(RunService.Stepped:Connect(function()
 		if not isAliveEpoch() then return end
-		if not isNoclipActive() then return end
+		local active = isNoclipActive()
 		local ch = getChar()
-		if not ch then return end
-		for _, p in ipairs(ch:GetDescendants()) do
-			if p:IsA("BasePart") and p.CanCollide then
-				p.CanCollide = false
+		if not ch then
+			wasNoclipOn = false
+			return
+		end
+		if active then
+			wasNoclipOn = true
+			if type(ClientCtx.recordAndDisableCollision) == "function" then
+				ClientCtx.recordAndDisableCollision(ch)
+			else
+				for _, p in ipairs(ch:GetDescendants()) do
+					if p:IsA("BasePart") and p.CanCollide then
+						p.CanCollide = false
+					end
+				end
+			end
+		elseif wasNoclipOn then
+			wasNoclipOn = false
+			if type(ClientCtx.restoreCharCollision) == "function" then
+				ClientCtx.restoreCharCollision(ch)
 			end
 		end
 	end))
 
 	-- ========================================================================
-	-- 4. BILLBOARD ESP (MOBS, BOSSES, PLAYERS, GATHERING, DROPS)
+	-- 3B. AUTO RODEO (GIANT TRUFFLE MOLE MOUNT TAMING — 100% GREEN + AUTO BRACE)
 	-- ========================================================================
-	local espHolder = nil
-	local espMap = {}
-	local function ensureEspHolder()
-		if espHolder and espHolder.Parent then return espHolder end
-		local f = Instance.new("Folder")
-		f.Name = "FluffyEspMarkers"
-		f.Parent = Workspace
-		espHolder = f
-		return f
-	end
-	local function clearAllEsp()
-		for k, v in pairs(espMap) do
-			if v.part then pcall(function() v.part:Destroy() end) end
-			espMap[k] = nil
+	local rodeoKeyA, rodeoKeyD = false, false
+	local rodeoBracedIdx = {}
+	local rodeoLastRig = nil
+	local function releaseRodeoKeys()
+		if rodeoKeyA then
+			rodeoKeyA = false
+			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, false, Enum.KeyCode.A, false, game)
 		end
-		if espHolder then pcall(function() espHolder:Destroy() end); espHolder = nil end
-	end
-	regCleanup(clearAllEsp)
-
-	local function upsertEsp(key, pos, text, col)
-		local entry = espMap[key]
-		if not entry then
-			local p = Instance.new("Part")
-			p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
-			p.Transparency = 1; p.Size = Vector3.new(0.2, 0.2, 0.2)
-			local bb = Instance.new("BillboardGui")
-			bb.Size = UDim2.fromOffset(180, 32)
-			bb.AlwaysOnTop = true
-			bb.Parent = p
-			local lbl = Instance.new("TextLabel")
-			lbl.Size = UDim2.fromScale(1, 1)
-			lbl.BackgroundTransparency = 1
-			lbl.Font = Enum.Font.GothamBold
-			lbl.TextSize = 12
-			lbl.TextStrokeTransparency = 0.25
-			lbl.Parent = bb
-			p.Parent = ensureEspHolder()
-			entry = { part = p, lbl = lbl }
-			espMap[key] = entry
+		if rodeoKeyD then
+			rodeoKeyD = false
+			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, false, Enum.KeyCode.D, false, game)
 		end
-		entry.part.Position = pos
-		entry.lbl.Text = text
-		entry.lbl.TextColor3 = col
 	end
+	regCleanup(releaseRodeoKeys)
 
-	spawnLoop("EspLoop", function()
-		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.gathering or S.esp.drops
-		if not anyOn then
-			if next(espMap) or espHolder then clearAllEsp() end
-			task.wait(0.4)
+	regConn(RunService.RenderStepped:Connect(function()
+		if not isAliveEpoch() then return end
+		if not (S.player and S.player.autoRodeo) then
+			if rodeoKeyA or rodeoKeyD then releaseRodeoKeys() end
 			return
 		end
-		local hrp = getHRP()
-		local myPos = hrp and hrp.Position
-		local maxD = tonumber(S.esp.maxDist) or 450
-		local seen = {}
+		local rsMod = LS.ps("RodeoState")
+		local cur = type(rsMod) == "table" and rsMod.current or nil
+		local st = cur and cur.state or nil
+		if not (cur and st and not st.result and type(cur.at) == "number") then
+			if rodeoKeyA or rodeoKeyD then releaseRodeoKeys() end
+			if rodeoLastRig ~= nil then
+				rodeoLastRig = nil
+				table.clear(rodeoBracedIdx)
+			end
+			return
+		end
+		if rodeoLastRig ~= cur.rig then
+			rodeoLastRig = cur.rig
+			table.clear(rodeoBracedIdx)
+		end
 
-		if (S.esp.mobs or S.esp.bosses) and myPos then
+		local tNow = Workspace:GetServerTimeNow() - cur.at
+		-- 1. PD balance steering: keep |x| dead-center inside green zone (< 0.38)
+		local pred = (tonumber(st.x) or 0) + (tonumber(st.v) or 0) * 0.14
+		local wantA = pred > 0.06
+		local wantD = pred < -0.06
+		if wantA ~= rodeoKeyA then
+			rodeoKeyA = wantA
+			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, wantA, Enum.KeyCode.A, false, game)
+		end
+		if wantD ~= rodeoKeyD then
+			rodeoKeyD = wantD
+			pcall(VirtualInputManager.SendKeyEvent, VirtualInputManager, wantD, Enum.KeyCode.D, false, game)
+		end
+
+		-- 2. Auto-Brace: fire RodeoState.brace() exactly once per upcoming dive inside [-0.55, +0.08]
+		if type(st.events) == "table" and type(rsMod.brace) == "function" then
+			for idx, ev in ipairs(st.events) do
+				if ev.kind == "dive" and not rodeoBracedIdx[idx] and not (st.braced and st.braced[idx]) then
+					if tNow >= (ev.t - 0.55) and tNow <= (ev.t + 0.08) then
+						rodeoBracedIdx[idx] = true
+						pcall(rsMod.brace)
+						break
+					end
+				end
+			end
+		end
+	end))
+
+	-- ========================================================================
+	-- 4. ELDFORGE-STYLE 60-FPS NATIVE SCREENGUI 2D ESP + 3D HIGHLIGHT CHAMS
+	-- ========================================================================
+	local CoreGui = game:GetService("CoreGui")
+	local espGui = nil
+	local espPool = {}  -- [key] = { box, boxStroke, name, hpBg, hpFill, tracer, active, lastSeen }
+	local chamPool = {} -- [model] = Highlight
+
+	local function getEspGui()
+		if espGui and espGui.Parent then return espGui end
+		local parent = nil
+		if type(gethui) == "function" then
+			local okH, hui = pcall(gethui)
+			if okH and hui then parent = hui end
+		end
+		if not parent then
+			parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
+		end
+		if not parent then return nil end
+		local sg = Instance.new("ScreenGui")
+		sg.Name = "FluffyLinkStartEspGui"
+		sg.ResetOnSpawn = false
+		sg.IgnoreGuiInset = true
+		sg.DisplayOrder = 100
+		sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
+		sg.Parent = parent
+		espGui = sg
+		return sg
+	end
+
+	local function getOrAllocSlot(key)
+		if espPool[key] then return espPool[key] end
+		local parent = getEspGui()
+		if not parent then return nil end
+
+		local box = Instance.new("Frame")
+		box.BackgroundTransparency = 1
+		box.BorderSizePixel = 0
+		box.Visible = false
+		box.Parent = parent
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 1.4
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Parent = box
+
+		local name = Instance.new("TextLabel")
+		name.BackgroundTransparency = 1
+		name.BorderSizePixel = 0
+		name.Font = Enum.Font.GothamSemibold
+		name.TextSize = 13
+		name.TextStrokeTransparency = 0.25
+		name.TextStrokeColor3 = Color3.new(0, 0, 0)
+		name.AnchorPoint = Vector2.new(0.5, 1)
+		name.Size = UDim2.fromOffset(240, 18)
+		name.Visible = false
+		name.Parent = parent
+
+		local hpBg = Instance.new("Frame")
+		hpBg.BackgroundColor3 = Color3.new(0, 0, 0)
+		hpBg.BorderSizePixel = 0
+		hpBg.Visible = false
+		hpBg.Parent = parent
+
+		local hpFill = Instance.new("Frame")
+		hpFill.BackgroundColor3 = Color3.fromRGB(74, 222, 128)
+		hpFill.BorderSizePixel = 0
+		hpFill.AnchorPoint = Vector2.new(0, 1)
+		hpFill.Position = UDim2.fromScale(0, 1)
+		hpFill.Size = UDim2.fromScale(1, 1)
+		hpFill.Parent = hpBg
+
+		local tracer = Instance.new("Frame")
+		tracer.BorderSizePixel = 0
+		tracer.AnchorPoint = Vector2.new(0.5, 0.5)
+		tracer.Visible = false
+		tracer.Parent = parent
+
+		local slot = {
+			box       = box,
+			boxStroke = stroke,
+			name      = name,
+			hpBg      = hpBg,
+			hpFill    = hpFill,
+			tracer    = tracer,
+			active    = false,
+		}
+		espPool[key] = slot
+		return slot
+	end
+
+	local function destroySlot(slot)
+		if not slot then return end
+		for _, obj in ipairs({ slot.box, slot.name, slot.hpBg, slot.tracer }) do
+			if obj then pcall(function() obj:Destroy() end) end
+		end
+	end
+
+	local function hideAllESP()
+		for _, slot in pairs(espPool) do
+			if slot.box then slot.box.Visible = false end
+			if slot.name then slot.name.Visible = false end
+			if slot.hpBg then slot.hpBg.Visible = false end
+			if slot.tracer then slot.tracer.Visible = false end
+		end
+		for m, hl in pairs(chamPool) do
+			pcall(function() hl:Destroy() end)
+			chamPool[m] = nil
+		end
+	end
+
+	local BIND_ESP = "FluffyLSEsp_" .. tostring(ClientCtx.Epoch)
+	regCleanup(function()
+		pcall(function() RunService:UnbindFromRenderStep(BIND_ESP) end)
+		for _, slot in pairs(espPool) do destroySlot(slot) end
+		table.clear(espPool)
+		hideAllESP()
+		if espGui then pcall(function() espGui:Destroy() end); espGui = nil end
+	end)
+
+	local activeChams = {}
+
+	local function drawEntitySlot(key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow)
+		local cam = Workspace.CurrentCamera
+		if not cam or not worldPos then return end
+		local maxD = tonumber(S.esp.maxDist) or 600
+		if dist > maxD then return end
+
+		if modelForCham and S.esp.chams then
+			activeChams[modelForCham] = true
+			if not chamPool[modelForCham] or not chamPool[modelForCham].Parent then
+				local chamCount = 0
+				for _ in pairs(chamPool) do chamCount = chamCount + 1 end
+				if chamCount < 25 then
+					local hl = Instance.new("Highlight")
+					hl.Name = "FluffyHighlight"
+					hl.FillColor = col
+					hl.OutlineColor = Color3.new(1, 1, 1)
+					hl.FillTransparency = 0.72
+					hl.OutlineTransparency = 0.2
+					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					hl.Parent = modelForCham
+					chamPool[modelForCham] = hl
+				end
+			end
+		end
+
+		local sp, onScr = cam:WorldToViewportPoint(worldPos + Vector3.new(0, 2, 0))
+		if not onScr or sp.Z <= 0 then return end
+		local slot = getOrAllocSlot(key)
+		if not slot then return end
+		slot.active = true
+		slot.lastSeen = frameNow or os.clock()
+
+		local scaleH = math.clamp(1600 / math.max(sp.Z, 4), 16, 110)
+		local boxW = scaleH * 0.65
+		local leftX = sp.X - boxW * 0.5
+		local topY = sp.Y - scaleH * 0.4
+
+		if slot.box then
+			if S.esp.boxes then
+				slot.box.Size = UDim2.fromOffset(boxW, scaleH)
+				slot.box.Position = UDim2.fromOffset(leftX, topY)
+				if slot.boxStroke then slot.boxStroke.Color = col end
+				slot.box.Visible = true
+			else
+				slot.box.Visible = false
+			end
+		end
+
+		if slot.name then
+			if S.esp.names then
+				local dTxt = S.esp.distance and (" [" .. math.floor(dist) .. "m]") or ""
+				slot.name.Text = labelText .. dTxt
+				slot.name.TextColor3 = col
+				slot.name.Position = UDim2.fromOffset(sp.X, topY - 2)
+				slot.name.Visible = true
+			else
+				slot.name.Visible = false
+			end
+		end
+
+		if slot.hpBg and slot.hpFill then
+			if hpFrac and S.esp.healthBar then
+				local f = math.clamp(hpFrac, 0, 1)
+				slot.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
+				slot.hpBg.Size = UDim2.fromOffset(3, scaleH)
+				slot.hpFill.Size = UDim2.fromScale(1, f)
+				slot.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 * (1 - f)), math.floor(220 * f), 80)
+				slot.hpBg.Visible = true
+			else
+				slot.hpBg.Visible = false
+			end
+		end
+
+		if slot.tracer then
+			if S.esp.tracers then
+				local fx, fy = cam.ViewportSize.X * 0.5, cam.ViewportSize.Y - 12
+				local dx, dy = sp.X - fx, sp.Y - fy
+				local len = math.sqrt(dx * dx + dy * dy)
+				slot.tracer.Position = UDim2.fromOffset((fx + sp.X) * 0.5, (fy + sp.Y) * 0.5)
+				slot.tracer.Size = UDim2.fromOffset(len, 1.5)
+				slot.tracer.Rotation = math.deg(math.atan2(dy, dx))
+				slot.tracer.BackgroundColor3 = col
+				slot.tracer.Visible = true
+			else
+				slot.tracer.Visible = false
+			end
+		end
+	end
+
+	local espHidden = true
+	local lastEspPrune = 0
+	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
+		if not isAliveEpoch() then return end
+		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.gathering or S.esp.drops
+		if not anyOn then
+			if not espHidden then
+				hideAllESP()
+				espHidden = true
+			end
+			return
+		end
+		espHidden = false
+		local frameNow = os.clock()
+		table.clear(activeChams)
+		for _, slot in pairs(espPool) do
+			slot.active = false
+		end
+
+		local hrp = getHRP()
+		local cam = Workspace.CurrentCamera
+		local refPos = (hrp and hrp.Position) or (cam and cam.CFrame.Position) or Vector3.zero
+		local maxD = tonumber(S.esp.maxDist) or 600
+
+		-- 1. Players (blue + 3D Chams + HP Bar)
+		if S.esp.players then
+			for _, pl in ipairs(Players:GetPlayers()) do
+				if pl ~= LocalPlayer and pl.Character then
+					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
+					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
+					if ph and phum and phum.Health > 0 then
+						local dist = (ph.Position - refPos).Magnitude
+						if dist <= maxD then
+							local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
+							local lv = pl:GetAttribute("Level")
+							local lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
+							drawEntitySlot("P_" .. pl.UserId, ph.Position, lbl, Color3.fromRGB(96, 165, 250), frac, pl.Character, dist, frameNow)
+						end
+					end
+				end
+			end
+		end
+
+		-- 2. Mobs & Bosses (gold + Chams for Bosses, red for Mobs, Level + HP Bar)
+		if S.esp.mobs or S.esp.bosses then
 			for _, h in ipairs(getAllMobs(maxD)) do
 				if isMobAlive(h) then
 					local boss = isBossModel(h)
 					if (boss and S.esp.bosses) or ((not boss) and S.esp.mobs) then
 						local cf = getMobCF(h)
 						if cf then
-							local d = math.round((cf.Position - myPos).Magnitude)
+							local dist = (cf.Position - refPos).Magnitude
 							local hp, maxHp = getMobHP(h)
+							local frac = (maxHp > 0) and (hp / maxHp) or 1
+							local lv = h:GetAttribute("Level") or h:GetAttribute("MobLevel")
+							local lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. getMobDisplayName(h)
 							local col = boss and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(248, 113, 113)
-							seen[h] = true
-							upsertEsp(h, cf.Position + Vector3.new(0, 4.5, 0),
-								string.format("%s [%d/%d] · %dm", getMobDisplayName(h), math.round(hp), math.round(maxHp), d), col)
+							local chamModel = (boss and h:IsA("Model")) and h or nil
+							drawEntitySlot(h, cf.Position, lbl, col, frac, chamModel, dist, frameNow)
 						end
 					end
 				end
 			end
 		end
 
-		if S.esp.players and myPos then
-			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl ~= LocalPlayer and pl.Character then
-					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
-					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
-					if ph and phum and phum.Health > 0 then
-						local d = math.round((ph.Position - myPos).Magnitude)
-						if d <= maxD then
-							seen[pl] = true
-							upsertEsp(pl, ph.Position + Vector3.new(0, 3.8, 0),
-								string.format("%s [%d%%] · %dm", pl.Name, math.round(phum.Health / math.max(phum.MaxHealth, 1) * 100), d),
-								Color3.fromRGB(56, 189, 248))
-						end
-					end
-				end
-			end
-		end
-
-		if S.esp.gathering and myPos then
+		-- 3. Gathering Nodes (emerald)
+		if S.esp.gathering then
 			local shownNodes = 0
 			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
 				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true then
 					local pv = node:GetPivot()
-					local d = math.round((pv.Position - myPos).Magnitude)
-					if d <= maxD then
+					local dist = (pv.Position - refPos).Magnitude
+					if dist <= maxD then
 						shownNodes = shownNodes + 1
-						seen[node] = true
-						upsertEsp(node, pv.Position + Vector3.new(0, 3.5, 0),
-							string.format("%s · %dm", tostring(node:GetAttribute("Node") or node.Name), d),
-							Color3.fromRGB(52, 211, 153))
+						drawEntitySlot(node, pv.Position, tostring(node:GetAttribute("Node") or node.Name), Color3.fromRGB(52, 211, 153), nil, nil, dist, frameNow)
 						if shownNodes >= 40 then break end
 					end
 				end
 			end
 		end
 
-		if S.esp.drops and myPos then
+		-- 4. Ground Drops & RareDrops (lime)
+		if S.esp.drops then
 			for _, fn in ipairs({ "GroundItems", "RareDrops" }) do
 				local f = Workspace:FindFirstChild(fn)
 				if f then
 					for _, it in ipairs(f:GetChildren()) do
 						local pos = it:IsA("BasePart") and it.Position or (it:IsA("Model") and it:GetPivot().Position)
 						if pos then
-							local d = math.round((pos - myPos).Magnitude)
-							if d <= maxD then
-								seen[it] = true
-								upsertEsp(it, pos + Vector3.new(0, 2, 0),
-									string.format("%s · %dm", it.Name, d), Color3.fromRGB(190, 242, 100))
+							local dist = (pos - refPos).Magnitude
+							if dist <= maxD then
+								drawEntitySlot(it, pos, it.Name, Color3.fromRGB(190, 242, 100), nil, nil, dist, frameNow)
 							end
 						end
 					end
@@ -545,13 +1340,30 @@ do (function()
 			end
 		end
 
-		for k, entry in pairs(espMap) do
-			if not seen[k] then
-				if entry.part then pcall(function() entry.part:Destroy() end) end
-				espMap[k] = nil
+		-- Prune stale/disabled 3D chams
+		for m, hl in pairs(chamPool) do
+			if (not S.esp.chams) or (not activeChams[m]) or (not m.Parent) or (not hl.Parent) then
+				pcall(function() hl:Destroy() end)
+				chamPool[m] = nil
 			end
 		end
-		task.wait(0.18)
+
+		-- Hide inactive slots & periodically prune stale ScreenGui elements
+		local doPrune = (frameNow - lastEspPrune) >= 5
+		if doPrune then lastEspPrune = frameNow end
+		for key, slot in pairs(espPool) do
+			if not slot.active then
+				if doPrune and (frameNow - (slot.lastSeen or 0)) > 15 then
+					destroySlot(slot)
+					espPool[key] = nil
+				else
+					if slot.box then slot.box.Visible = false end
+					if slot.name then slot.name.Visible = false end
+					if slot.hpBg then slot.hpBg.Visible = false end
+					if slot.tracer then slot.tracer.Visible = false end
+				end
+			end
+		end
 	end)
 
 	-- ========================================================================
