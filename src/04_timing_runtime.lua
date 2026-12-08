@@ -1997,7 +1997,7 @@ do (function()
 		local minReact = (tonumber(S.parry.minReactMs) or 15) / 1000
 		local cc = getCombatConsts()
 		-- Dead-center server-arrival timing (~95ms before impact inside 200ms parryWindow across 20ms..700ms ping)
-		local parryOpenWindow = math.clamp((cc.parryWindow * 0.42) + leadSec + pingComp, 0.08, pingComp + cc.parryWindow * 0.85)
+		local parryOpenWindow = math.clamp((cc.parryWindow * 0.52) + leadSec + pingComp, 0.10, pingComp + cc.parryWindow * 0.88)
 		local dodgeOpenWindow = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp, 0.08, pingComp + cc.dodgeIFrames)
 
 		-- Swept-capsule TTC for active charging mobs (MountainRam, Boar, Bear, Illfang Rush, Nato/Baran/Asterius, SkullReaper)

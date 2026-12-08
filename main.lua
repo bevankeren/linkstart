@@ -5534,7 +5534,7 @@ do (function()
 		local minReact = (tonumber(S.parry.minReactMs) or 15) / 1000
 		local cc = getCombatConsts()
 		-- Dead-center server-arrival timing (~95ms before impact inside 200ms parryWindow across 20ms..700ms ping)
-		local parryOpenWindow = math.clamp((cc.parryWindow * 0.42) + leadSec + pingComp, 0.08, pingComp + cc.parryWindow * 0.85)
+		local parryOpenWindow = math.clamp((cc.parryWindow * 0.52) + leadSec + pingComp, 0.10, pingComp + cc.parryWindow * 0.88)
 		local dodgeOpenWindow = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp, 0.08, pingComp + cc.dodgeIFrames)
 
 		-- Swept-capsule TTC for active charging mobs (MountainRam, Boar, Bear, Illfang Rush, Nato/Baran/Asterius, SkullReaper)
@@ -9156,11 +9156,16 @@ do (function()
 									task.wait(0.2)
 									return
 								end
-								-- Anti-stall: if no live target exists (and we're already at zone or zone is unknown) for >12s, rotate to other quests/mobs instead of sitting idle forever!
+								-- Anti-stall: if no live target exists (and we're already at zone or zone is unknown), rotate to other quests/mobs!
+								-- Minibosses (e.g. RazorbackBoar) have multi-minute respawns: wait only 6s and rotate for 120s instead of ping-ponging every 45s.
+								local mdNow = LS.shared("MobData") or {}
+								local isMiniHunt = type(mdNow[huntMobId]) == "table" and (mdNow[huntMobId].miniboss == true or mdNow[huntMobId].boss == true)
+								local stallLimit = isMiniHunt and 6 or 12
+								local blDur = isMiniHunt and 120 or 45
 								if not LV.questNoMobSince[actId] then
 									LV.questNoMobSince[actId] = now
-								elseif (now - LV.questNoMobSince[actId]) >= 12 then
-									LV.questBlacklist[actId] = now + 45
+								elseif (now - LV.questNoMobSince[actId]) >= stallLimit then
+									LV.questBlacklist[actId] = now + blDur
 									LV.questNoMobSince[actId] = nil
 									return
 								end

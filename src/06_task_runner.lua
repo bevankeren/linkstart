@@ -2995,11 +2995,16 @@ do (function()
 									task.wait(0.2)
 									return
 								end
-								-- Anti-stall: if no live target exists (and we're already at zone or zone is unknown) for >12s, rotate to other quests/mobs instead of sitting idle forever!
+								-- Anti-stall: if no live target exists (and we're already at zone or zone is unknown), rotate to other quests/mobs!
+								-- Minibosses (e.g. RazorbackBoar) have multi-minute respawns: wait only 6s and rotate for 120s instead of ping-ponging every 45s.
+								local mdNow = LS.shared("MobData") or {}
+								local isMiniHunt = type(mdNow[huntMobId]) == "table" and (mdNow[huntMobId].miniboss == true or mdNow[huntMobId].boss == true)
+								local stallLimit = isMiniHunt and 6 or 12
+								local blDur = isMiniHunt and 120 or 45
 								if not LV.questNoMobSince[actId] then
 									LV.questNoMobSince[actId] = now
-								elseif (now - LV.questNoMobSince[actId]) >= 12 then
-									LV.questBlacklist[actId] = now + 45
+								elseif (now - LV.questNoMobSince[actId]) >= stallLimit then
+									LV.questBlacklist[actId] = now + blDur
 									LV.questNoMobSince[actId] = nil
 									return
 								end
