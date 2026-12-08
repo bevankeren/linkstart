@@ -12648,6 +12648,18 @@ do (function()
 		return proxy
 	end
 
+	-- Persistent single-install hook table in getgenv() so re-executing loader.lua swaps callbacks
+	-- cleanly instead of re-calling hookmetamethod/hookfunction on unload (which causes C stack overflow).
+	local _genv = (type(getgenv) == "function" and getgenv()) or _G
+	_genv._FluffyHooks = _genv._FluffyHooks or { closures = {}, handlers = {} }
+	local FH = _genv._FluffyHooks
+	FH.closures = FH.closures or {}
+	FH.handlers = FH.handlers or {}
+	local _myFireServerCb = nil
+	local _myNamecallCb = nil
+	local _myPromptJoinCb = nil
+	local _myClosureCbs = {}
+
 	local function installFireServerHook()
 		if type(hookfunction) ~= "function" then
 			return false
@@ -12656,30 +12668,42 @@ do (function()
 		if not clientError then
 			return false
 		end
+		local cachedCE = clientError
+		_myFireServerCb = function(origFn, selfArg, ...)
+			if isAliveEpoch() and S.guard.antiDetect and typeof(selfArg) == "Instance" and selfArg == cachedCE then
+				local args = { ... }
+				if isTamperPayload(args[1], args[2], args[3]) then
+					acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
+					acState.stats.lastBlockedMsg = tostring(args[1] or "")
+					return nil
+				end
+				local isExternal = type(checkcaller) == "function" and checkcaller()
+				if not isExternal then
+					acState.stats.clientErrorsForwarded = acState.stats.clientErrorsForwarded + 1
+				end
+			end
+			return origFn(selfArg, ...)
+		end
+		FH.onFireServer = _myFireServerCb
+		if FH.fireServerInstalled then
+			acState.origFireServer = FH.origFireServer
+			return true
+		end
 		local targetFn = clientError.FireServer
-		if type(targetFn) ~= "function" or acState.origFireServer ~= nil then
-			return acState.origFireServer ~= nil
+		if type(targetFn) ~= "function" then
+			return false
 		end
 		local origFn
 		origFn = hookfunction(targetFn, function(selfArg, ...)
-			if isAliveEpoch() and S.guard.antiDetect and typeof(selfArg) == "Instance" then
-				local ce = getClientErrorRemote()
-				if ce and selfArg == ce then
-					local args = { ... }
-					if isTamperPayload(args[1], args[2], args[3]) then
-						acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
-						acState.stats.lastBlockedMsg = tostring(args[1] or "")
-						return nil
-					end
-					local isExternal = type(checkcaller) == "function" and checkcaller()
-					if not isExternal then
-						acState.stats.clientErrorsForwarded = acState.stats.clientErrorsForwarded + 1
-					end
-				end
+			local cb = FH.onFireServer
+			if cb then
+				return cb(origFn, selfArg, ...)
 			end
 			return origFn(selfArg, ...)
 		end)
 		if type(origFn) == "function" then
+			FH.fireServerInstalled = true
+			FH.origFireServer = origFn
 			acState.origFireServer = origFn
 			return true
 		end
@@ -12690,34 +12714,45 @@ do (function()
 		if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
 			return false
 		end
-		if acState.origNamecall ~= nil then
+		local cachedCE = getClientErrorRemote()
+		_myNamecallCb = function(origNc, selfArg, method, ...)
+			if isAliveEpoch() and S.guard.antiDetect then
+				if method == "FireServer" and cachedCE and selfArg == cachedCE then
+					local args = { ... }
+					if isTamperPayload(args[1], args[2], args[3]) then
+						acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
+						acState.stats.lastBlockedMsg = tostring(args[1] or "")
+						return nil
+					end
+				elseif method == "PromptJoinAsync" and typeof(selfArg) == "Instance" and selfArg.ClassName == "GroupService" then
+					if S.guard.blockGroupPrompt ~= false then
+						return Enum.GroupMembershipStatus.None
+					end
+				end
+			end
+			return origNc(selfArg, ...)
+		end
+		FH.onNamecall = _myNamecallCb
+		if FH.namecallInstalled then
+			acState.origNamecall = FH.origNamecall
 			return true
 		end
 		local wrap = type(newcclosure) == "function" and newcclosure or function(f) return f end
 		local origNc
 		local okH, res = pcall(function()
 			origNc = hookmetamethod(game, "__namecall", wrap(function(selfArg, ...)
-				if isAliveEpoch() and S.guard.antiDetect then
+				local cb = FH.onNamecall
+				if cb then
 					local method = getnamecallmethod()
-					if method == "FireServer" and typeof(selfArg) == "Instance" then
-						local ce = getClientErrorRemote()
-						if ce and selfArg == ce then
-							local args = { ... }
-							if isTamperPayload(args[1], args[2], args[3]) then
-								acState.stats.clientErrorsBlocked = acState.stats.clientErrorsBlocked + 1
-								acState.stats.lastBlockedMsg = tostring(args[1] or "")
-								return nil
-							end
-						end
-					elseif method == "PromptJoinAsync" and typeof(selfArg) == "Instance" and selfArg:IsA("GroupService") then
-						return Enum.GroupMembershipStatus.None
-					end
+					return cb(origNc, selfArg, method, ...)
 				end
 				return origNc(selfArg, ...)
 			end))
 			return origNc
 		end)
 		if okH and type(res) == "function" then
+			FH.namecallInstalled = true
+			FH.origNamecall = res
 			acState.origNamecall = res
 			return true
 		end
@@ -12725,16 +12760,10 @@ do (function()
 	end
 
 	local function installGroupPromptHook()
-		if type(hookfunction) ~= "function" or acState.origPromptJoin ~= nil then
-			return acState.origPromptJoin ~= nil
-		end
-		local gs = game:GetService("GroupService")
-		if not gs or type(gs.PromptJoinAsync) ~= "function" then
+		if type(hookfunction) ~= "function" then
 			return false
 		end
-		local origFn
-		local repFn
-		repFn = function(selfArg, groupId, ...)
+		_myPromptJoinCb = function(origFn, selfArg, groupId, ...)
 			if isAliveEpoch() and S.guard.blockGroupPrompt ~= false then
 				local isExternal = type(checkcaller) == "function" and checkcaller()
 				if not isExternal then
@@ -12744,9 +12773,29 @@ do (function()
 			end
 			return origFn(selfArg, groupId, ...)
 		end
+		FH.onPromptJoin = _myPromptJoinCb
+		if FH.promptJoinInstalled then
+			acState.origPromptJoin = FH.origPromptJoin
+			return true
+		end
+		local gs = game:GetService("GroupService")
+		if not gs or type(gs.PromptJoinAsync) ~= "function" then
+			return false
+		end
+		local origFn
+		local repFn
+		repFn = function(selfArg, groupId, ...)
+			local cb = FH.onPromptJoin
+			if cb then
+				return cb(origFn, selfArg, groupId, ...)
+			end
+			return origFn(selfArg, groupId, ...)
+		end
 		acState.wrappedClosures[repFn] = true
 		origFn = hookfunction(gs.PromptJoinAsync, repFn)
 		if type(origFn) == "function" then
+			FH.promptJoinInstalled = true
+			FH.origPromptJoin = origFn
 			acState.origPromptJoin = origFn
 			return true
 		end
@@ -12850,26 +12899,38 @@ do (function()
 					end
 
 					if src == combatClientPath and fnName == "speedSelfCheck" and type(hookfunction) == "function" then
-						if not acState.hookedClosures[fn] then
-							local origFn
-							local repFn
-							repFn = function(...)
+						if not _myClosureCbs[fn] then
+							local cb = function(origFn, ...)
 								if isAliveEpoch() and S.guard.antiDetect then
 									return nil
 								end
 								return origFn(...)
 							end
-							acState.wrappedClosures[repFn] = true
-							origFn = hookfunction(fn, repFn)
-							if type(origFn) == "function" then
-								acState.hookedClosures[fn] = origFn
+							_myClosureCbs[fn] = cb
+							FH.handlers[fn] = cb
+							if not FH.closures[fn] then
+								local origFn
+								local repFn
+								repFn = function(...)
+									local h = FH.handlers[fn]
+									if h then return h(origFn, ...) end
+									return origFn(...)
+								end
+								acState.wrappedClosures[repFn] = true
+								origFn = hookfunction(fn, repFn)
+								if type(origFn) == "function" then
+									FH.closures[fn] = origFn
+								end
+							end
+							if FH.closures[fn] then
+								acState.hookedClosures[fn] = FH.closures[fn]
 								acState.stats.combatSpeedHooks = acState.stats.combatSpeedHooks + 1
 							end
 						end
 					end
 
 					if src == combatClientPath and fnName == "updateWalkSpeed" and type(hookfunction) == "function" then
-						if not acState.hookedClosures[fn] then
+						if not _myClosureCbs[fn] then
 							local wsStateTbl = nil
 							if type(getUps) == "function" then
 								local okU, ups = pcall(getUps, fn)
@@ -12884,9 +12945,7 @@ do (function()
 								end
 							end
 
-							local origFn
-							local repFn
-							repFn = function(wsHum, nowT, ...)
+							local cb = function(origFn, wsHum, nowT, ...)
 								if wsHum and typeof(wsHum) == "Instance" and wsStateTbl then
 									local prevWrote = rawget(wsStateTbl, "wsWrote")
 									if type(prevWrote) == "number" and prevWrote >= 0 and prevWrote < 500 then
@@ -12915,10 +12974,24 @@ do (function()
 								end
 								return res
 							end
-							acState.wrappedClosures[repFn] = true
-							origFn = hookfunction(fn, repFn)
-							if type(origFn) == "function" then
-								acState.hookedClosures[fn] = origFn
+							_myClosureCbs[fn] = cb
+							FH.handlers[fn] = cb
+							if not FH.closures[fn] then
+								local origFn
+								local repFn
+								repFn = function(wsHum, nowT, ...)
+									local h = FH.handlers[fn]
+									if h then return h(origFn, wsHum, nowT, ...) end
+									return origFn(wsHum, nowT, ...)
+								end
+								acState.wrappedClosures[repFn] = true
+								origFn = hookfunction(fn, repFn)
+								if type(origFn) == "function" then
+									FH.closures[fn] = origFn
+								end
+							end
+							if FH.closures[fn] then
+								acState.hookedClosures[fn] = FH.closures[fn]
 								acState.stats.walkSpeedHooks = acState.stats.walkSpeedHooks + 1
 							end
 						end
@@ -12999,29 +13072,23 @@ do (function()
 		end
 		table.clear(acState.patchedUpvalues)
 
-		if type(hookfunction) == "function" then
-			for fn, origFn in pairs(acState.hookedClosures) do
-				pcall(hookfunction, fn, origFn)
-			end
-			if acState.origFireServer then
-				local ce = getClientErrorRemote()
-				if ce then
-					pcall(hookfunction, ce.FireServer, acState.origFireServer)
-				end
-				acState.origFireServer = nil
-			end
-			if acState.origPromptJoin then
-				local gs = game:GetService("GroupService")
-				if gs and type(gs.PromptJoinAsync) == "function" then
-					pcall(hookfunction, gs.PromptJoinAsync, acState.origPromptJoin)
-				end
-				acState.origPromptJoin = nil
+		-- Detach only our active callbacks from the persistent single-install dispatchers
+		-- (NEVER re-call hookmetamethod/hookfunction on unload -> prevents C stack overflow!)
+		if _myFireServerCb and FH.onFireServer == _myFireServerCb then
+			FH.onFireServer = nil
+		end
+		if _myNamecallCb and FH.onNamecall == _myNamecallCb then
+			FH.onNamecall = nil
+		end
+		if _myPromptJoinCb and FH.onPromptJoin == _myPromptJoinCb then
+			FH.onPromptJoin = nil
+		end
+		for fn, cb in pairs(_myClosureCbs) do
+			if FH.handlers[fn] == cb then
+				FH.handlers[fn] = nil
 			end
 		end
-		if acState.origNamecall and type(hookmetamethod) == "function" then
-			pcall(hookmetamethod, game, "__namecall", acState.origNamecall)
-			acState.origNamecall = nil
-		end
+		table.clear(_myClosureCbs)
 		table.clear(acState.hookedClosures)
 	end)
 
