@@ -1285,6 +1285,30 @@ local function recordAndDisableCollision(ch)
 	end
 end
 
+local function isCharOverlappingSolid(ch)
+	ch = ch or getChar()
+	local hrp = getHRP(ch)
+	if not ch or not hrp then return false end
+	local op = OverlapParams.new()
+	op.FilterType = Enum.RaycastFilterType.Exclude
+	local ex = { ch }
+	for _, fname in ipairs({ "ClientMobs", "ClientFX", "Hitboxes", "ClientVillagers", "ClientFamiliars", "ClientHeldItems", "GroundItems", "RareDrops", "DeathBags", "TraitFX", "WorldPolishFX", "FluffyEspMarkers" }) do
+		local f = Workspace:FindFirstChild(fname)
+		if f then ex[#ex + 1] = f end
+	end
+	op.FilterDescendantsInstances = ex
+	-- Check torso/head volume slightly above feet so normal ground floor does not count as overlap
+	local checkCF = CFrame.new(hrp.Position + Vector3.new(0, 0.35, 0))
+	local ok, parts = pcall(Workspace.GetPartBoundsInBox, Workspace, checkCF, Vector3.new(2.0, 2.8, 2.0), op)
+	if not ok or type(parts) ~= "table" then return false end
+	for _, p in ipairs(parts) do
+		if p:IsA("BasePart") and p.CanCollide and not isFoliageOrDecor(p) then
+			return true
+		end
+	end
+	return false
+end
+
 local function setNoclipOwner(owner, on)
 	if on and S.travel.safeMove and (S.travel.noclipTravel == false) and (owner == "Glide" or owner == "Combat") then
 		_noclipOwners[owner] = nil
@@ -1296,7 +1320,10 @@ local function setNoclipOwner(owner, on)
 	if on then
 		recordAndDisableCollision(ch)
 	elseif (not S.player.noclip) and next(_noclipOwners) == nil then
-		restoreCharCollision(ch)
+		-- Defer collision restore to Stepped loop if torso is still overlapping a solid part (prevents sky-fling!)
+		if not isCharOverlappingSolid(ch) then
+			restoreCharCollision(ch)
+		end
 	end
 end
 
@@ -1612,11 +1639,23 @@ local function setRootCFrame(ch, cf)
 	return true
 end
 
--- Yaw-only facing helper (NEVER alters HRP Position, matching CombatClient's exact attack facing)
+-- Yaw-only facing helper (NEVER alters HRP Position or fights knockback/ragdoll physics)
 local function setFlatFacing(ch, targetPos)
 	ch = ch or getChar()
 	local hrp = getHRP(ch)
+	local hum = getHum(ch)
 	if not hrp or typeof(targetPos) ~= "Vector3" then return false end
+	if ch:GetAttribute("Ragdolled") == true then return false end
+	if hum then
+		local st = hum:GetState()
+		if st == Enum.HumanoidStateType.Ragdoll
+			or st == Enum.HumanoidStateType.FallingDown
+			or st == Enum.HumanoidStateType.Physics
+			or st == Enum.HumanoidStateType.Freefall then
+			return false
+		end
+	end
+	if hrp.AssemblyLinearVelocity.Magnitude > 26 then return false end
 	local flat = Vector3.new(targetPos.X - hrp.Position.X, 0, targetPos.Z - hrp.Position.Z)
 	if flat.Magnitude < 0.08 then return false end
 	hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat.Unit)
@@ -2207,6 +2246,7 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	local finalCF = CFrame.new(finalPos) * targetCF.Rotation
 	local startFlatDist = Vector3.new(finalPos.X - startPos.X, 0, finalPos.Z - startPos.Z).Magnitude
 	local completed = false
+	local abortedByFn = false
 
 	-- ========================================================================
 	-- SAFE PHYSICS + WALKSPEED BYPASS MODE (DEFAULT):
@@ -2339,7 +2379,10 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 
 			while isAliveEpoch() and tok == _moveToken do
 				if os.clock() < _movePausedUntil then break end
-				if type(abortFn) == "function" and abortFn() then break end
+				if type(abortFn) == "function" and abortFn() then
+					abortedByFn = true
+					break
+				end
 				ch = getChar()
 				hrp = getHRP(ch)
 				hum = getHum(ch)
@@ -2372,25 +2415,17 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 					setTravelSprint(false)
 				end
 
-				-- Dynamic Path.Blocked replan
+				-- Dynamic Path.Blocked replan (async so character never freezes mid-stride)
 				if replanRequested then
 					replanRequested = false
 					lastBlockedReplanAt = now
-					local wps, isFin, snapPt, jumps, pObj, oIdx = computeNavSegment(curPos, finalPos, 1.6)
-					if wps and #wps > 0 then
-						navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = wps, jumps, oIdx, 1, isFin
-						bindPathBlocked(pObj)
-						lastJumpedWp = -1
-						if snapPt then finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z) end
-						ms.lastMode = "NAVMESH"
-						ms.navReplans = (ms.navReplans or 0) + 1
-					end
+					kickAsyncPreplanSafe(curPos, 1.6)
 				end
 
-				-- Corner-aware NavMesh waypoint advancement (NEVER cuts 90-deg corners into houses/porches/doors!)
+				-- Corner-aware NavMesh waypoint advancement (early straight switch avoids MoveTo deceleration stutter)
 				local wpTarget = finalPos
 				local wpShouldJump = false
-				local straightReachR = math.clamp((liveMoveSpeed / 16) * 1.4, 2.2, 3.6)
+				local straightReachR = math.clamp((liveMoveSpeed / 16) * 2.2, 3.2, 5.2)
 				if navWps then
 					while navIdx <= #navWps do
 						local wp = navWps[navIdx]
@@ -2473,22 +2508,11 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 						wpTarget = navWps[1]
 						wpShouldJump = navJumps and navJumps[1] == true
 					elseif horizRemFinal > 6 then
-						local wps, isFin, snapPt, jumps, pObj, oIdx = computeNavSegment(curPos, finalPos, 2.2)
-						if wps and #wps > 0 then
-							navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = wps, jumps, oIdx, 1, isFin
-							bindPathBlocked(pObj)
-							lastJumpedWp = -1
-							if snapPt then finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z) end
-							ms.lastMode = "NAVMESH"
-							ms.navReplans = (ms.navReplans or 0) + 1
-							wpTarget = navWps[1]
-							wpShouldJump = navJumps and navJumps[1] == true
-						else
-							navWps, navJumps, navOrigIdxs = nil, nil, nil
-							bindPathBlocked(nil)
-							lastNavRetryAt = now
-							ms.lastMode = "FALLBACK"
-						end
+						navWps, navJumps, navOrigIdxs = nil, nil, nil
+						bindPathBlocked(nil)
+						lastNavRetryAt = now
+						ms.lastMode = "FALLBACK"
+						kickAsyncPreplanSafe(curPos, 2.0)
 					else
 						navWps, navJumps, navOrigIdxs = nil, nil, nil
 						bindPathBlocked(nil)
@@ -2595,24 +2619,13 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 							lastJumpAt = now
 						end
 					elseif stuckSec >= 2.2 and stuckSec < 3.6 then
-						local wps, isFin, snapPt, jumps, pObj, oIdx = computeNavSegment(curPos, finalPos, 1.35)
-						if wps and #wps > 0 then
-							navWps, navJumps, navOrigIdxs, navIdx, navIsFinal = wps, jumps, oIdx, 1, isFin
-							bindPathBlocked(pObj)
-							lastJumpedWp = -1
-							detourGoalUntil = 0
-							detourGoalPos = nil
-							if snapPt then finalPos = Vector3.new(snapPt.X, snapPt.Y + standH, snapPt.Z) end
-							ms.lastMode = "NAVMESH"
-							ms.navReplans = (ms.navReplans or 0) + 1
-						else
-							local awayPref = Vector3.new(curPos.X - finalPos.X, 0, curPos.Z - finalPos.Z)
-							local esc = findOpenEscapePoint(curPos, awayPref, 11.0, standH)
-							if esc then
-								detourGoalPos = esc
-								detourGoalUntil = now + 1.35
-								wpTarget = esc
-							end
+						kickAsyncPreplanSafe(curPos, 1.35)
+						local awayPref = Vector3.new(curPos.X - finalPos.X, 0, curPos.Z - finalPos.Z)
+						local esc = findOpenEscapePoint(curPos, awayPref, 11.0, standH)
+						if esc then
+							detourGoalPos = esc
+							detourGoalUntil = now + 1.25
+							wpTarget = esc
 						end
 					elseif stuckSec >= 4.0 and stuckSec < 5.5 then
 						local awayPref = Vector3.new(curPos.X - finalPos.X, 0, curPos.Z - finalPos.Z)
@@ -2639,8 +2652,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 					end
 				end
 
-				-- Issue Humanoid:MoveTo smoothly (re-issue when target changes or every 0.12s so WalkToPoint never expires)
-				if (not lastMoveTarget) or (wpTarget - lastMoveTarget).Magnitude > 0.35 or (now - lastMoveIssuedAt) >= 0.12 then
+				-- Issue Humanoid:MoveTo smoothly (avoid redundant resets unless target moved or WalkToPoint nearing 8s expiry)
+				if (not lastMoveTarget) or (wpTarget - lastMoveTarget).Magnitude > 0.55 or (now - lastMoveIssuedAt) >= 0.45 then
 					lastMoveTarget = wpTarget
 					lastMoveIssuedAt = now
 					pcall(hum.MoveTo, hum, wpTarget)
@@ -2662,9 +2675,11 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			if type(ClientCtx.setTravelSpeedBypass) == "function" then
 				ClientCtx.setTravelSpeedBypass(nil)
 			end
-			setTravelSprint(false)
-			if endHum and endHrp then
-				pcall(endHum.MoveTo, endHum, endHrp.Position)
+			if not abortedByFn then
+				setTravelSprint(false)
+				if endHum and endHrp then
+					pcall(endHum.MoveTo, endHum, endHrp.Position)
+				end
 			end
 		end
 		return completed and tok == _moveToken and isAliveEpoch()
@@ -3100,9 +3115,11 @@ ClientCtx.setNoclipOwner    = setNoclipOwner
 ClientCtx.isNoclipActive    = isNoclipActive
 ClientCtx.recordAndDisableCollision = recordAndDisableCollision
 ClientCtx.restoreCharCollision = restoreCharCollision
+ClientCtx.isCharOverlappingSolid = isCharOverlappingSolid
 ClientCtx.getLegalMaxSpeed  = getLegalMaxSpeed
 ClientCtx.setPhysicsHold    = setPhysicsHold
 ClientCtx.hasWallAhead      = hasWallAhead
+ClientCtx.hasThickObstacleAhead = hasThickObstacleAhead
 ClientCtx.hasWallBetween    = hasWallBetween
 ClientCtx.findGroundY       = findGroundY
 ClientCtx.findOpenEscapePoint = findOpenEscapePoint

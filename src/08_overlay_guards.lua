@@ -933,18 +933,32 @@ do (function()
 		task.wait(0.25)
 	end)
 
-	-- Safe Noclip loop (Stepped) — automatically restores collision when deactivated
+	-- Zero-Fling Safe Noclip loop (Stepped) — pauses on ragdoll/hitstun, defers collision restore
+	-- while overlapping solid parts, and clamps involuntary upward depenetration velocity spikes.
 	local wasNoclipOn = false
+	local deferRestoreUntil = 0
+	local postRestoreClampUntil = 0
 	regConn(RunService.Stepped:Connect(function()
 		if not isAliveEpoch() then return end
 		local active = isNoclipActive()
 		local ch = getChar()
 		if not ch then
 			wasNoclipOn = false
+			deferRestoreUntil = 0
 			return
 		end
-		if active then
+		local hrp = getHRP(ch)
+		local hum = getHum(ch)
+		local now = os.clock()
+		local humSt = hum and hum:GetState() or nil
+		local isRagdollOrHit = (ch:GetAttribute("Ragdolled") == true)
+			or (humSt == Enum.HumanoidStateType.Ragdoll)
+			or (humSt == Enum.HumanoidStateType.FallingDown)
+			or (humSt == Enum.HumanoidStateType.Physics)
+
+		if active and not isRagdollOrHit then
 			wasNoclipOn = true
+			deferRestoreUntil = 0
 			if type(ClientCtx.recordAndDisableCollision) == "function" then
 				ClientCtx.recordAndDisableCollision(ch)
 			else
@@ -954,10 +968,40 @@ do (function()
 					end
 				end
 			end
+			-- Clamp abnormal upward physics-seam fling while noclipping (never interferes with normal Jump)
+			if hrp and hum and not hum.Jump then
+				local vel = hrp.AssemblyLinearVelocity
+				if vel.Y > 52 then
+					hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 12, vel.Z)
+				end
+			end
 		elseif wasNoclipOn then
+			local overlapping = (not isRagdollOrHit)
+				and type(ClientCtx.isCharOverlappingSolid) == "function"
+				and ClientCtx.isCharOverlappingSolid(ch)
+			if overlapping then
+				if deferRestoreUntil == 0 then
+					deferRestoreUntil = now + 1.25
+				end
+				if now < deferRestoreUntil then
+					if type(ClientCtx.recordAndDisableCollision) == "function" then
+						ClientCtx.recordAndDisableCollision(ch)
+					end
+					return
+				end
+			end
 			wasNoclipOn = false
+			deferRestoreUntil = 0
 			if type(ClientCtx.restoreCharCollision) == "function" then
 				ClientCtx.restoreCharCollision(ch)
+			end
+			postRestoreClampUntil = now + 0.18
+		end
+
+		if hrp and now < postRestoreClampUntil then
+			local vel = hrp.AssemblyLinearVelocity
+			if vel.Y > 24 and (not hum or not hum.Jump) then
+				hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
 			end
 		end
 	end))

@@ -549,6 +549,7 @@ do (function()
 	local lastCombatMoveAt = 0
 	local combatLastPos = nil
 	local combatProgressAt = 0
+	local combatChasing = false
 	local pullTargetRef = nil
 	local pullCountForTarget = 0
 	local lastPullOutAt = 0
@@ -609,12 +610,14 @@ do (function()
 			pullCountForTarget = 0
 			pullOutGoal = nil
 			pullOutUntil = 0
+			combatChasing = false
 		end
 		local useSafeMove = (S.travel.safeMove ~= false)
-		if useSafeMove and S.travel.noclipTravel == false then
-			setNoclipOwner("Combat", false)
-		else
+		local noclipEnabled = (S.travel.noclipTravel ~= false) or (S.player.noclip == true)
+		if (not useSafeMove) then
 			setNoclipOwner("Combat", true)
+		elseif not noclipEnabled then
+			setNoclipOwner("Combat", false)
 		end
 		local pe = ClientCtx.PE
 		if pe and type(pe.defendingUntil) == "number" and now < pe.defendingUntil then
@@ -636,6 +639,9 @@ do (function()
 					pullOutUntil = 0
 				else
 					Combat.status = "Luring 1v1 -> " .. getMobDisplayName(target)
+					if noclipEnabled then
+						setNoclipOwner("Combat", true)
+					end
 					if type(ClientCtx.setTravelSpeedBypass) == "function" then
 						ClientCtx.setTravelSpeedBypass(math.clamp(tonumber(S.travel.glideSpeed) or 25, 16, 48))
 					end
@@ -781,9 +787,24 @@ do (function()
 				end)
 			elseif useSafeMove and hum then
 				local mcf = mcfNow or getMobCF(target)
-				local shouldChase = (horizDist > 2.0) and (not inFrontStand) and (not tooCloseToMob)
-				if shouldChase then
+				-- Hysteresis deadband prevents Chasing <-> Fighting flicker & Sprint/WalkSpeed stutter
+				local isFrontOrAbove = (posMode == "Front" or posMode == "Above")
+				local startChaseD = isFrontOrAbove and (maxMeleeDist + 1.0) or 3.4
+				local stopChaseD = isFrontOrAbove and math.max(minSafeDist, maxMeleeDist - 0.9) or 1.9
+				local measDist = isFrontOrAbove and flatToMob or horizDist
+				local wasChasing = combatChasing
+				if tooCloseToMob then
+					combatChasing = false
+				elseif not combatChasing and measDist > startChaseD then
+					combatChasing = true
+				elseif combatChasing and measDist <= stopChaseD then
+					combatChasing = false
+				end
+				if combatChasing then
 					Combat.status = "Chasing -> " .. getMobDisplayName(target)
+					if noclipChase then
+						setNoclipOwner("Combat", true)
+					end
 					local chaseSpd = math.clamp(tonumber(S.travel.glideSpeed) or 25, 16, 65)
 					if ClientCtx.MovementStatus and type(ClientCtx.MovementStatus.speedCap) == "number" then
 						chaseSpd = math.min(chaseSpd, ClientCtx.MovementStatus.speedCap)
@@ -792,11 +813,13 @@ do (function()
 						ClientCtx.setTravelSpeedBypass(chaseSpd)
 					end
 					if type(ClientCtx.setTravelSprint) == "function" then
-						ClientCtx.setTravelSprint(horizDist > 3.5 or chaseSpd > 17.5)
+						ClientCtx.setTravelSprint(horizDist > 4.0 or chaseSpd > 17.5)
 					end
 					local moveGoal = desiredCF.Position
 					local gy = findGroundY(moveGoal.X, moveGoal.Z, hrp.Position.Y)
-					local wallBlk = hasWallAhead(hrp.Position, flatToGoal.Unit, math.min(horizDist, 7.5))
+					local wallBlk = noclipChase
+						and (type(ClientCtx.hasThickObstacleAhead) == "function" and ClientCtx.hasThickObstacleAhead(hrp.Position, flatToGoal.Unit, math.min(horizDist, 7.5)) or false)
+						or hasWallAhead(hrp.Position, flatToGoal.Unit, math.min(horizDist, 7.5))
 					if gy == nil or wallBlk then
 						if mcf then
 							local dist = math.max(mobR + (tonumber(S.farm.attackDist) or 3.5), 2.5)
@@ -809,7 +832,12 @@ do (function()
 								local agy = findGroundY(ax, az, math.max(hrp.Position.Y, mcf.Position.Y) + 8, true)
 								if agy ~= nil then
 									local dVec = Vector3.new(ax - hrp.Position.X, 0, az - hrp.Position.Z)
-									if dVec.Magnitude < 0.2 or not hasWallAhead(hrp.Position, dVec.Unit, math.min(dVec.Magnitude, 6.5)) then
+									local candBlk = dVec.Magnitude >= 0.2 and (
+										noclipChase
+										and (type(ClientCtx.hasThickObstacleAhead) == "function" and ClientCtx.hasThickObstacleAhead(hrp.Position, dVec.Unit, math.min(dVec.Magnitude, 6.5)) or false)
+										or hasWallAhead(hrp.Position, dVec.Unit, math.min(dVec.Magnitude, 6.5))
+									)
+									if not candBlk then
 										moveGoal = Vector3.new(ax, agy + getStandHeight(ch), az)
 										break
 									end
@@ -817,19 +845,23 @@ do (function()
 							end
 						end
 					end
-					if (now - lastCombatMoveAt) >= 0.05 then
+					if (now - lastCombatMoveAt) >= 0.10 then
 						lastCombatMoveAt = now
 						pcall(hum.MoveTo, hum, moveGoal)
 					end
 				else
 					Combat.status = "Fighting -> " .. getMobDisplayName(target)
-					if type(ClientCtx.setTravelSpeedBypass) == "function" then
-						ClientCtx.setTravelSpeedBypass(nil)
+					-- Release Combat noclip while standing in melee so taking hits/knockback NEVER causes depenetration sky-flings!
+					setNoclipOwner("Combat", false)
+					if wasChasing then
+						if type(ClientCtx.setTravelSpeedBypass) == "function" then
+							ClientCtx.setTravelSpeedBypass(nil)
+						end
+						if type(ClientCtx.setTravelSprint) == "function" then
+							ClientCtx.setTravelSprint(false)
+						end
+						pcall(hum.MoveTo, hum, hrp.Position)
 					end
-					if type(ClientCtx.setTravelSprint) == "function" then
-						ClientCtx.setTravelSprint(false)
-					end
-					pcall(hum.MoveTo, hum, hrp.Position)
 					if mcf then
 						setFlatFacing(ch, mcf.Position)
 					end
