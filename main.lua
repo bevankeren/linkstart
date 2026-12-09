@@ -105,6 +105,8 @@ do
 					or ch:GetAttribute("FluffyOwner") == "Eldforge"
 					or ch.Name == "BeverlyLib"
 					or ch.Name == "Obsidian"
+					or ch.Name == "ObsidianOverlay"
+					or ch.Name == "ObsidianLoading"
 				) then
 					pcall(function() ch:Destroy() end)
 				end
@@ -113,37 +115,60 @@ do
 	end
 end
 
--- Load BeverlyLIB & SaveManager
-local Library, SaveManager
+-- Load BeverlyLIB (Obsidian-Platinum overhaul), ThemeManager & SaveManager
+local Library, ThemeManager, SaveManager
 do
-	local LIB_URL = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/main/Library.lua"
-	local SM_URL  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/main/addons/SaveManager.lua"
+	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
+	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/b2dc65c/"
+	local LIB_REV  = "b2dc65c"
+	local LIB_URL  = LIB_REPO .. "Library.lua?v=" .. LIB_REV
+	local TM_URL   = LIB_REPO .. "addons/ThemeManager.lua?v=" .. LIB_REV
+	local SM_URL   = LIB_REPO .. "addons/SaveManager.lua?v=" .. LIB_REV
 
-	local function safeFetchCode(url, fallbackPath, cacheKey)
-		if cacheKey and type(_G[cacheKey]) == "string" and #_G[cacheKey] > 200 then
-			return _G[cacheKey]
-		end
+	if type(_G.__ClientUISrcCacheByUrl) ~= "table" then
+		_G.__ClientUISrcCacheByUrl = {}
+	end
+	local urlCache = _G.__ClientUISrcCacheByUrl
+
+	local function safeFetchCode(url, fallbackPath)
 		local ok, src = pcall(function() return game:HttpGet(url) end)
 		if ok and type(src) == "string" and #src > 200 then
-			if cacheKey then _G[cacheKey] = src end
+			urlCache[url] = src
 			return src
+		end
+		if type(urlCache[url]) == "string" and #urlCache[url] > 200 then
+			return urlCache[url]
 		end
 		if type(isfile) == "function" and type(readfile) == "function" and fallbackPath and isfile(fallbackPath) then
 			local okF, fsrc = pcall(readfile, fallbackPath)
 			if okF and type(fsrc) == "string" and #fsrc > 200 then
-				if cacheKey then _G[cacheKey] = fsrc end
+				urlCache[url] = fsrc
 				return fsrc
 			end
 		end
 		return nil
 	end
 
-	local libSrc = safeFetchCode(LIB_URL, "ClientUI/Library.lua", "__ClientUISrcCache")
+	local libSrc = safeFetchCode(LIB_URL, "ClientUI/Library.lua")
+	if type(libSrc) == "string" and not libSrc:find("ObsidianOverlay", 1, true) then
+		local pinSrc = safeFetchCode(LIB_PIN .. "Library.lua", nil)
+		if type(pinSrc) == "string" and #pinSrc > 200 then
+			libSrc = pinSrc
+		end
+	end
 	assert(libSrc, "[Fluffy LinkStart] Failed to load UI Library.lua")
 	Library = loadstring(libSrc)()
 	assert(type(Library) == "table", "[Fluffy LinkStart] UI Library returned invalid table")
 
-	local smSrc = safeFetchCode(SM_URL, "ClientUI/addons/SaveManager.lua", "__ClientSMSrcCache")
+	local tmSrc = safeFetchCode(TM_URL, "ClientUI/addons/ThemeManager.lua")
+	if tmSrc then
+		local okTm, mod = pcall(function() return loadstring(tmSrc)() end)
+		if okTm and type(mod) == "table" then
+			ThemeManager = mod
+		end
+	end
+
+	local smSrc = safeFetchCode(SM_URL, "ClientUI/addons/SaveManager.lua")
 	if smSrc then
 		local okSm, mod = pcall(function() return loadstring(smSrc)() end)
 		if okSm and type(mod) == "table" then
@@ -168,6 +193,7 @@ local ClientCtx = {
 	Cleanups       = {},
 	Toggles        = {},
 	Library        = Library,
+	ThemeManager   = ThemeManager,
 	SaveManager    = SaveManager,
 	Window         = nil,
 }
@@ -463,7 +489,8 @@ local S = {
 	},
 
 	ui = {
-		theme             = "Fluffy",
+		theme             = "Default",
+		tabLayout         = "Top",
 		notifySide        = "Right",
 		hideName          = false,
 		glideSpeed        = 24,
@@ -484,81 +511,47 @@ local S = {
 ClientCtx.S = S
 
 -- ============================================================================
--- THEMES & NOTIFY
+-- THEME HELPERS & NOTIFY (BEVERLYLIB SCHEME + THEMEMANAGER)
 -- ============================================================================
-local THEMES = {
-	Fluffy = {
-		Background = Color3.fromRGB(16, 17, 20),
-		Surface    = Color3.fromRGB(23, 25, 30),
-		Elevated   = Color3.fromRGB(30, 32, 39),
-		Accent     = Color3.fromRGB(163, 230, 53),
-		AccentSoft = Color3.fromRGB(190, 242, 100),
-		Text       = Color3.fromRGB(240, 242, 246),
-		SubText    = Color3.fromRGB(154, 160, 174),
-		Border     = Color3.fromRGB(48, 52, 62),
-	},
-	Crimson = {
-		Background = Color3.fromRGB(18, 14, 16),
-		Surface    = Color3.fromRGB(26, 20, 23),
-		Elevated   = Color3.fromRGB(36, 27, 31),
-		Accent     = Color3.fromRGB(244, 63, 94),
-		AccentSoft = Color3.fromRGB(251, 113, 133),
-		Text       = Color3.fromRGB(244, 240, 242),
-		SubText    = Color3.fromRGB(168, 154, 160),
-		Border     = Color3.fromRGB(60, 44, 50),
-	},
-	Midnight = {
-		Background = Color3.fromRGB(13, 16, 24),
-		Surface    = Color3.fromRGB(20, 24, 35),
-		Elevated   = Color3.fromRGB(27, 33, 48),
-		Accent     = Color3.fromRGB(56, 189, 248),
-		AccentSoft = Color3.fromRGB(125, 211, 252),
-		Text       = Color3.fromRGB(238, 242, 248),
-		SubText    = Color3.fromRGB(148, 163, 184),
-		Border     = Color3.fromRGB(45, 55, 76),
-	},
-	Emerald = {
-		Background = Color3.fromRGB(13, 19, 17),
-		Surface    = Color3.fromRGB(19, 28, 24),
-		Elevated   = Color3.fromRGB(26, 38, 33),
-		Accent     = Color3.fromRGB(52, 211, 153),
-		AccentSoft = Color3.fromRGB(110, 231, 183),
-		Text       = Color3.fromRGB(238, 245, 242),
-		SubText    = Color3.fromRGB(150, 170, 162),
-		Border     = Color3.fromRGB(42, 62, 54),
-	},
-	Rose = {
-		Background = Color3.fromRGB(19, 15, 19),
-		Surface    = Color3.fromRGB(27, 21, 27),
-		Elevated   = Color3.fromRGB(36, 28, 36),
-		Accent     = Color3.fromRGB(236, 72, 153),
-		AccentSoft = Color3.fromRGB(244, 114, 182),
-		Text       = Color3.fromRGB(245, 240, 245),
-		SubText    = Color3.fromRGB(172, 156, 172),
-		Border     = Color3.fromRGB(62, 46, 62),
-	},
-}
-ClientCtx.THEMES = THEMES
+local function getSchemeColor(key, fallback)
+	if Library and type(Library.GetSchemeColor) == "function" then
+		local ok, col = pcall(Library.GetSchemeColor, Library, key)
+		if ok and typeof(col) == "Color3" then
+			return col
+		end
+	end
+	if Library and type(Library.Scheme) == "table" and typeof(Library.Scheme[key]) == "Color3" then
+		return Library.Scheme[key]
+	end
+	return fallback
+end
+ClientCtx.getSchemeColor = getSchemeColor
 
 local function applyTheme(themeName)
-	local t = THEMES[themeName] or THEMES.Fluffy
-	S.ui.theme = THEMES[themeName] and themeName or "Fluffy"
-	if Library and type(Library.SetTheme) == "function" then
-		pcall(function() Library:SetTheme(t) end)
-	elseif Library and type(Library.Theme) == "table" then
-		for k, v in pairs(t) do Library.Theme[k] = v end
+	local name = type(themeName) == "string" and themeName ~= "" and themeName or "Default"
+	S.ui.theme = name
+	if ThemeManager and type(ThemeManager.ApplyTheme) == "function" then
+		pcall(ThemeManager.ApplyTheme, ThemeManager, name)
+	elseif Library and type(Library.UpdateColorsUsingRegistry) == "function" then
+		pcall(Library.UpdateColorsUsingRegistry, Library)
 	end
 end
 ClientCtx.applyTheme = applyTheme
 
-local function notify(title, text, dur)
+local function notify(title, text, dur, opts)
 	if not isAliveEpoch() then return end
 	pcall(function()
-		Library:Notify({
+		local payload = {
 			Title = tostring(title or "Fluffy"),
 			Description = tostring(text or ""),
-			Duration = tonumber(dur) or 3,
-		})
+			Time = tonumber(dur) or 3,
+		}
+		if type(opts) == "table" then
+			if opts.Icon ~= nil then payload.Icon = opts.Icon end
+			if opts.IconColor ~= nil then payload.IconColor = opts.IconColor end
+			if opts.Closable ~= nil then payload.Closable = opts.Closable end
+		end
+		Library:Notify(payload)
 	end)
 end
 ClientCtx.notify = notify
@@ -14406,9 +14399,12 @@ do (function()
 		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
 		sg.Parent = parent
 
+		local scheme = type(ClientCtx.getSchemeColor) == "function" and ClientCtx.getSchemeColor
+			or function(_, fb) return fb end
+
 		local bg = Instance.new("Frame")
 		bg.Size = UDim2.fromScale(1, 1)
-		bg.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
+		bg.BackgroundColor3 = scheme("BackgroundColor", Color3.fromRGB(11, 11, 13))
 		bg.BorderSizePixel = 0
 		bg.Parent = sg
 
@@ -14416,12 +14412,12 @@ do (function()
 		card.Size = UDim2.fromOffset(420, 190)
 		card.AnchorPoint = Vector2.new(0.5, 0.5)
 		card.Position = UDim2.fromScale(0.5, 0.5)
-		card.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+		card.BackgroundColor3 = scheme("MainColor", Color3.fromRGB(20, 21, 24))
 		card.BorderSizePixel = 0
 		card.Parent = bg
 		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
 		local stroke = Instance.new("UIStroke", card)
-		stroke.Color = Color3.fromRGB(52, 58, 70)
+		stroke.Color = scheme("OutlineColor", Color3.fromRGB(40, 41, 47))
 
 		local title = Instance.new("TextLabel")
 		title.Size = UDim2.new(1, -24, 0, 28)
@@ -14429,7 +14425,7 @@ do (function()
 		title.BackgroundTransparency = 1
 		title.Font = Enum.Font.GothamBold
 		title.TextSize = 16
-		title.TextColor3 = Color3.fromRGB(163, 230, 53)
+		title.TextColor3 = scheme("AccentColor", Color3.fromRGB(224, 227, 235))
 		title.Text = "FLUFFY · LOW-POWER AFK"
 		title.Parent = card
 
@@ -14439,7 +14435,7 @@ do (function()
 		body.BackgroundTransparency = 1
 		body.Font = Enum.Font.GothamMedium
 		body.TextSize = 13
-		body.TextColor3 = Color3.fromRGB(235, 238, 244)
+		body.TextColor3 = scheme("FontColor", Color3.fromRGB(240, 241, 245))
 		body.TextWrapped = true
 		body.Text = "3D Rendering paused to save GPU & RAM."
 		body.Parent = card
@@ -14450,7 +14446,7 @@ do (function()
 		sub.BackgroundTransparency = 1
 		sub.Font = Enum.Font.Gotham
 		sub.TextSize = 12
-		sub.TextColor3 = Color3.fromRGB(154, 160, 174)
+		sub.TextColor3 = scheme("MutedFontColor", Color3.fromRGB(154, 158, 168))
 		sub.TextWrapped = true
 		sub.Text = "Press RightShift for Hub Menu"
 		sub.Parent = card
@@ -14459,15 +14455,17 @@ do (function()
 		btn.Size = UDim2.fromOffset(170, 30)
 		btn.AnchorPoint = Vector2.new(0.5, 1)
 		btn.Position = UDim2.new(0.5, 0, 1, -14)
-		btn.BackgroundColor3 = Color3.fromRGB(38, 44, 56)
+		btn.BackgroundColor3 = scheme("SurfaceColor", Color3.fromRGB(28, 29, 34))
 		btn.Font = Enum.Font.GothamBold
 		btn.TextSize = 12
-		btn.TextColor3 = Color3.fromRGB(240, 242, 246)
+		btn.TextColor3 = scheme("FontColor", Color3.fromRGB(240, 241, 245))
 		btn.Text = "Restore 3D View"
 		btn.AutoButtonColor = true
 		btn.BorderSizePixel = 0
 		btn.Parent = card
 		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+		local btnStroke = Instance.new("UIStroke", btn)
+		btnStroke.Color = scheme("OutlineColor", Color3.fromRGB(40, 41, 47))
 		btn.MouseButton1Click:Connect(function()
 			S.perf.disable3d = false
 			local lib = ClientCtx.Library
@@ -14886,22 +14884,25 @@ do
 		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
 		sg.Parent = parent
 
+		local scheme = type(ClientCtx.getSchemeColor) == "function" and ClientCtx.getSchemeColor
+			or function(_, fb) return fb end
+
 		local box = Instance.new("Frame")
 		box.Size = UDim2.fromOffset(164, 164)
 		box.Position = UDim2.new(1, -184, 0, 20)
-		box.BackgroundColor3 = Color3.fromRGB(16, 17, 20)
-		box.BackgroundTransparency = 0.15
+		box.BackgroundColor3 = scheme("BackgroundColor", Color3.fromRGB(11, 11, 13))
+		box.BackgroundTransparency = 0.14
 		box.BorderSizePixel = 0
 		box.Parent = sg
-		Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+		Instance.new("UICorner", box).CornerRadius = UDim.new(0, 10)
 		local st = Instance.new("UIStroke", box)
-		st.Color = Color3.fromRGB(48, 52, 62)
+		st.Color = scheme("OutlineColor", Color3.fromRGB(40, 41, 47))
 
 		local selfDot = Instance.new("Frame")
 		selfDot.Size = UDim2.fromOffset(6, 6)
 		selfDot.AnchorPoint = Vector2.new(0.5, 0.5)
 		selfDot.Position = UDim2.fromScale(0.5, 0.5)
-		selfDot.BackgroundColor3 = Color3.fromRGB(163, 230, 53)
+		selfDot.BackgroundColor3 = scheme("AccentColor", Color3.fromRGB(224, 227, 235))
 		selfDot.BorderSizePixel = 0
 		selfDot.ZIndex = 4
 		selfDot.Parent = box
@@ -15000,6 +15001,9 @@ do
 			pcall(function() ClientCtx.Library:Unload() end)
 		elseif ClientCtx.Library and ClientCtx.Library.ScreenGui then
 			pcall(function() ClientCtx.Library.ScreenGui:Destroy() end)
+			if ClientCtx.Library.OverlayScreenGui then
+				pcall(function() ClientCtx.Library.OverlayScreenGui:Destroy() end)
+			end
 		end
 	end
 end
@@ -15080,7 +15084,7 @@ do
 end
 
 -- ============================================================================
--- FLUFFY (LINK START) — 10 UI BUILDER (CLEAN 10-TAB UX, BUILT-INS & SAVEMANAGER)
+-- FLUFFY (LINK START) — 10 UI BUILDER (OVERHAULED ICONRAIL + SUBTABS + MANAGERS)
 -- ============================================================================
 do (function()
 	_G.__ClientPreUIId = type(getthreadidentity) == "function" and getthreadidentity() or -1
@@ -15090,19 +15094,18 @@ do (function()
 	_G.__ClientUIErr = nil
 
 	local okUI, errUI = xpcall(function()
-		local Players     = game:GetService("Players")
-		local RunService  = game:GetService("RunService")
-		local LocalPlayer = Players.LocalPlayer
+		local Players      = game:GetService("Players")
+		local RunService   = game:GetService("RunService")
+		local LocalPlayer  = Players.LocalPlayer
 
-		local Library     = ClientCtx.Library
-		local SaveManager = ClientCtx.SaveManager
-		local S, LS, PE   = ClientCtx.S, ClientCtx.LS, ClientCtx.PE
-		local THEMES      = ClientCtx.THEMES
-		local applyTheme  = ClientCtx.applyTheme
-		local isAliveEpoch= ClientCtx.isAliveEpoch
-		local spawnLoop   = ClientCtx.spawnLoop
-		local getPingSec  = ClientCtx.getPingSec
-		local notify      = ClientCtx.notify
+		local Library      = ClientCtx.Library
+		local ThemeManager = ClientCtx.ThemeManager
+		local SaveManager  = ClientCtx.SaveManager
+		local S, LS, PE    = ClientCtx.S, ClientCtx.LS, ClientCtx.PE
+		local isAliveEpoch = ClientCtx.isAliveEpoch
+		local spawnLoop    = ClientCtx.spawnLoop
+		local getPingSec   = ClientCtx.getPingSec
+		local notify       = ClientCtx.notify
 
 		-- Enforce built-in engine defaults (always active, no clutter toggles needed)
 		S.farm.autoCombo          = true
@@ -15132,12 +15135,6 @@ do (function()
 		S.player.antiAfk          = true
 		S.guard.serverMoveBackoff = true
 
-		local uiReady = false
-		local function notifyToggle(title, enabled, onText)
-			if not uiReady then return end
-			notify(title, enabled and (onText or "Enabled.") or "Disabled.", 2.2)
-		end
-
 		local ui = {}
 
 		local curFps = 60
@@ -15155,19 +15152,24 @@ do (function()
 		local Window = Library:CreateWindow({
 			Title                  = "Fluffy",
 			Icon                   = brandLogo,
-			IconSize               = UDim2.fromOffset(30, 30),
+			IconSize               = UDim2.fromOffset(22, 22),
 			Version                = isFreeEdition and "Link Start Free" or "Link Start",
-			TabLayout              = "Side",
-			Username               = true,
+			TabLayout              = S.ui.tabLayout or "Top",
+			IconRail               = true,
+			ExpandIconRail         = true,
+			ModuleAccents          = true,
 			AdaptiveColumns        = true,
+			ShowProfile            = true,
+			Username               = true,
+			Badge                  = editionBadge,
 			ScriptStatus           = true,
 			ScriptHeartbeatTimeout = 12,
 			GlobalSearch           = true,
-			Badge                  = editionBadge,
-			FooterLeft             = "RightShift · Menu    Ctrl+K · Search",
+			Footer                 = "",
+			FooterLeft             = "Fluffy · Link Start",
 			FooterRight            = editionBadge,
-			Size                   = UDim2.fromOffset(760, 505),
-			SideTabsWidth          = 152,
+			Size                   = UDim2.fromOffset(900, 520),
+			SideTabsWidth          = 180,
 			Center                 = true,
 			AutoShow               = true,
 			CornerRadius           = 10,
@@ -15175,9 +15177,17 @@ do (function()
 			Resizable              = true,
 			NotifySide             = S.ui.notifySide or "Right",
 			ToggleKeybind          = Enum.KeyCode.RightShift,
+			Animations             = {
+				ToggleWindow = false,
+				TabSwitch    = false,
+				Groupbox     = false,
+				Dropdown     = true,
+				KeyPicker    = false,
+				ScriptPulse  = true,
+			},
 		})
 		ClientCtx.Window = Window
-		applyTheme(S.ui.theme)
+
 		if type(ClientCtx.styleBrandLogoImages) == "function" then
 			if brandLogo then
 				ClientCtx.styleBrandLogoImages(brandLogo)
@@ -15192,11 +15202,39 @@ do (function()
 		if Library.ScreenGui then
 			pcall(function() Library.ScreenGui:SetAttribute("FluffyOwner", "LinkStart") end)
 		end
-		pcall(function() Window:SetScriptStatus("Ready", "LinkStart") end)
+		if Library.OverlayScreenGui then
+			pcall(function() Library.OverlayScreenGui:SetAttribute("FluffyOwner", "LinkStart") end)
+		end
+		if type(Window.SetProfile) == "function" then
+			pcall(Window.SetProfile, Window, {
+				Name = S.ui.hideName and "Hidden" or LocalPlayer.DisplayName,
+				Game = isFreeEdition and "Link Start Free" or "Link Start",
+			})
+		end
+		pcall(function() Window:SetScriptStatus("Idle", "Link Start") end)
+
+		if type(Library.OnUnload) == "function" then
+			Library:OnUnload(function()
+				if not ClientCtx.Unloaded and not ClientCtx.Unloading then
+					pcall(ClientCtx.Unload)
+				end
+			end)
+		end
 
 		local origNameLabels = {}
 		local function applyHideName(on)
 			S.ui.hideName = on and true or false
+			if Window then
+				if type(Window.SetUsername) == "function" then
+					pcall(Window.SetUsername, Window, S.ui.hideName and "Hidden" or LocalPlayer.Name)
+				end
+				if type(Window.SetProfile) == "function" then
+					pcall(Window.SetProfile, Window, {
+						Name = S.ui.hideName and "Hidden" or LocalPlayer.DisplayName,
+						Game = isFreeEdition and "Link Start Free" or "Link Start",
+					})
+				end
+			end
 			local gui = Library and Library.ScreenGui
 			local pName = type(LocalPlayer.Name) == "string" and LocalPlayer.Name or ""
 			local pDisp = type(LocalPlayer.DisplayName) == "string" and LocalPlayer.DisplayName or ""
@@ -15206,7 +15244,7 @@ do (function()
 					for _, obj in ipairs(desc) do
 						if obj:IsA("TextLabel") then
 							local cur = obj.Text
-							if on then
+							if S.ui.hideName then
 								if (pName ~= "" and cur:find(pName, 1, true)) or (pDisp ~= "" and cur:find(pDisp, 1, true)) then
 									if origNameLabels[obj] == nil then origNameLabels[obj] = cur end
 									local masked = cur
@@ -15225,14 +15263,14 @@ do (function()
 		end
 
 		-- Clean multi-dropdown bound to a map table of string keys
-		local function bindMulti(box, id, text, tbl, key, keysOrder, tooltip)
+		local function bindMulti(box, id, text, tbl, key, keysOrder, tooltip, extra)
 			local values, defaults = {}, {}
 			for _, k in ipairs(keysOrder) do
 				table.insert(values, k)
 				if tbl[key][k] == true then table.insert(defaults, k) end
 			end
 			local ready = false
-			local opt = box:AddDropdown(id, {
+			local info = {
 				Text = text, Values = values, Default = defaults, Multi = true, Tooltip = tooltip,
 				Callback = function(selected)
 					if not ready or type(selected) ~= "table" then return end
@@ -15240,13 +15278,17 @@ do (function()
 						tbl[key][k] = (selected[k] == true)
 					end
 				end,
-			})
+			}
+			if type(extra) == "table" then
+				for k, v in pairs(extra) do info[k] = v end
+			end
+			local opt = box:AddDropdown(id, info)
 			ready = true
 			return opt
 		end
 
 		-- Human-labeled multi-dropdown bound to boolean fields: { { "Label", "fieldKey" }, ... }
-		local function bindFlags(box, id, text, targetTbl, specs, tooltip)
+		local function bindFlags(box, id, text, targetTbl, specs, tooltip, extra)
 			local values, defaults = {}, {}
 			for _, sp in ipairs(specs) do
 				local label, field = sp[1], sp[2]
@@ -15254,7 +15296,7 @@ do (function()
 				if targetTbl[field] == true then table.insert(defaults, label) end
 			end
 			local ready = false
-			local opt = box:AddDropdown(id, {
+			local info = {
 				Text = text, Values = values, Default = defaults, Multi = true, Tooltip = tooltip,
 				Callback = function(selected)
 					if not ready or type(selected) ~= "table" then return end
@@ -15262,7 +15304,11 @@ do (function()
 						targetTbl[sp[2]] = (selected[sp[1]] == true)
 					end
 				end,
-			})
+			}
+			if type(extra) == "table" then
+				for k, v in pairs(extra) do info[k] = v end
+			end
+			local opt = box:AddDropdown(id, info)
 			ready = true
 			return opt
 		end
@@ -15283,18 +15329,21 @@ do (function()
 			if #mobNames == 0 then mobNames = { "FrenzyBoar", "Wolf", "TruffleMole", "RuinKoboldTrooper" } end
 		end
 
-		local catCombat   = Window:AddCategory("Combat")
-		local catWorld    = Window:AddCategory("World")
-		local catPlayer   = Window:AddCategory("Player")
-		local catSettings = Window:AddCategory("Settings")
+		-- ====================================================================
+		-- ICON RAIL MODULES (CONTEXTUAL SUB-TABS PER MODULE)
+		-- ====================================================================
+		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, auto parry & aim" })
+		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Quests, gathering, fishing, taming & travel" })
+		local modPlayer   = Window:AddTab({ Name = "Player",   Icon = "user",     Description = "Character, safety guards & ESP visuals" })
+		local modSettings = Window:AddTab({ Name = "Settings", Icon = "settings", Description = "Interface, low-power, themes & configs" })
 
 		-- ====================================================================
 		-- 1. COMBAT -> FARM
 		-- ====================================================================
 		do
-			local tab = catCombat:AddTab("Farm", "sword", "Mob targeting, positioning & rotation")
-			local gbL = tab:AddLeftGroupbox("Target & Position")
-			local gbR = tab:AddRightGroupbox("Attack & Skills")
+			local tab = modCombat:AddSubTab("Farm", "sword", "Mob targeting, positioning & rotation")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Target & Position", IconName = "crosshair", Description = "Target filter, spawn zones & engage range" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Attack & Skills",   IconName = "flame",     Description = "Combo chain, loot pickup & skill rotation" })
 
 			local tgFarm = gbL:AddToggle("FarmEnabled", {
 				Text = "Auto Farm", Default = S.farm.enabled,
@@ -15305,11 +15354,10 @@ do (function()
 						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
 					end
 					if not v then ClientCtx.cancelMove() end
-					notifyToggle("Auto Farm", v)
 				end,
 			})
 			ClientCtx.Toggles.FarmEnabled = tgFarm
-			tgFarm:AddKeyPicker("FarmKey", { Default = "None", Mode = "Toggle", Text = "Auto Farm", Callback = function(v) tgFarm:SetValue(v) end })
+			tgFarm:AddKeyPicker("FarmKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Farm" })
 
 			local ddMode = gbL:AddDropdown("FarmMode", {
 				Text = "Target Mode", Default = S.farm.mode,
@@ -15320,6 +15368,7 @@ do (function()
 			local depMob = gbL:AddDependencyBox()
 			depMob:AddDropdown("FarmMobFilter", {
 				Text = "Select Mobs", Values = mobNames, Multi = true, Default = {},
+				Searchable = true, MaxVisibleDropdownItems = 6,
 				Callback = function(sel)
 					table.clear(S.farm.selectedMobs)
 					if type(sel) == "table" then
@@ -15332,6 +15381,7 @@ do (function()
 			local depZone = gbL:AddDependencyBox()
 			depZone:AddDropdown("FarmZoneSelect", {
 				Text = "Spawn Zone", Values = zoneNames, Default = S.farm.selectedZone,
+				Searchable = true, MaxVisibleDropdownItems = 6,
 				Callback = function(v) S.farm.selectedZone = v end,
 			})
 			depZone:SetupDependencies({ { ddMode, "Spawn Zone" } })
@@ -15361,7 +15411,7 @@ do (function()
 				Callback = function(v) S.farm.skillMode = v end,
 			})
 			depSkills:AddInput("FarmSkillOrder", {
-				Text = "Slot Order", Default = S.farm.skillOrder, Placeholder = "1,2,3,4",
+				Text = "Slot Order", Default = S.farm.skillOrder, Placeholder = "1,2,3,4", ClearTextOnFocus = false,
 				Callback = function(v) S.farm.skillOrder = tostring(v or "1,2,3,4") end,
 			})
 			bindMulti(depSkills, "FarmSkillSlots", "Active Slots", S.farm, "skillSlots", { "1", "2", "3", "4", "5", "6" })
@@ -15371,9 +15421,9 @@ do (function()
 		-- 1B. COMBAT -> LEVELING (SMART QUESTS + LEVEL-MATCHED MOBS + DAILY + STATS)
 		-- ====================================================================
 		do
-			local tab = catCombat:AddTab("Leveling", "trending-up", "Auto leveling: smart quests, XP mobs & stats")
-			local gbL = tab:AddLeftGroupbox("Auto Leveling")
-			local gbR = tab:AddRightGroupbox("Live Progress")
+			local tab = modCombat:AddSubTab("Leveling", "trending-up", "Auto leveling: smart quests, XP mobs & stats")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Leveling", IconName = "sparkles", Description = "Quests, XP mobs, stat allocation & restock" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Live Progress", IconName = "activity", Description = "Current task, XP/hr & milestone points" })
 
 			local tgLevel = gbL:AddToggle("LevelEnabled", {
 				Text = "Auto Leveling", Default = S.level.enabled,
@@ -15393,11 +15443,10 @@ do (function()
 					else
 						ClientCtx.cancelMove()
 					end
-					notifyToggle("Auto Leveling", v)
 				end,
 			})
 			ClientCtx.Toggles.LevelEnabled = tgLevel
-			tgLevel:AddKeyPicker("LevelKey", { Default = "None", Mode = "Toggle", Text = "Auto Leveling", Callback = function(v) tgLevel:SetValue(v) end })
+			tgLevel:AddKeyPicker("LevelKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Leveling" })
 
 			gbL:AddDropdown("LevelMode", {
 				Text = "Mode", Default = S.level.mode,
@@ -15405,7 +15454,10 @@ do (function()
 				Callback = function(v) S.level.mode = v end,
 			})
 			gbL:AddSlider("LevelTarget", {
-				Text = "Target Level (0 = ∞)", Default = S.level.targetLevel, Min = 0, Max = 100, Rounding = 0,
+				Text = "Target Level", Default = S.level.targetLevel, Min = 0, Max = 100, Rounding = 0,
+				FormatDisplayValue = function(_, val)
+					return val <= 0 and "Unlimited" or ("Lv." .. tostring(val))
+				end,
 				Callback = function(v) S.level.targetLevel = v end,
 			})
 			gbL:AddSlider("LevelMobDelta", {
@@ -15415,6 +15467,7 @@ do (function()
 			})
 			gbL:AddDropdown("LevelStatBuild", {
 				Text = "Auto Stat Build", Default = S.level.statBuild,
+				Searchable = true, MaxVisibleDropdownItems = 6,
 				Values = { "Smart (Auto Trait)", "Off", "Balanced (Prowess+Survival)", "Prowess", "Survival", "Agility", "Intelligence", "Smithing", "Brewing", "Command", "Taming" },
 				Tooltip = "Smart (Auto Trait) allocates milestone stats matching your character's Trait automatically",
 				Callback = function(v) S.level.statBuild = v end,
@@ -15436,7 +15489,7 @@ do (function()
 			local depRestock = gbL:AddDependencyBox()
 			depRestock:SetupDependencies({ { tgRestock, true } })
 			depRestock:AddSlider("LevelRestockWhen", {
-				Text = "Restock When Potions <=", Default = S.level.restockWhen, Min = 0, Max = 10, Rounding = 0,
+				Text = "Restock When <=", Default = S.level.restockWhen, Min = 0, Max = 10, Rounding = 0,
 				Tooltip = "Trigger Auto Restock when Healing Potions in bag are at or below this count",
 				Callback = function(v) S.level.restockWhen = v end,
 			})
@@ -15453,7 +15506,7 @@ do (function()
 
 			ui.lblLevelStatus = gbR:AddLabel("Status: Idle", true)
 			ui.lblLevelTarget = gbR:AddLabel("Target: -", true)
-			gbR:AddDivider()
+			gbR:AddDivider("Session")
 			ui.lblLevelXp     = gbR:AddLabel("Level: 1 | XP: 0 / 0 (0%)", true)
 			ui.lblLevelRate   = gbR:AddLabel("Rate: 0 XP/hr | Gained: +0 Lv", true)
 			ui.lblLevelStats  = gbR:AddLabel("Stat Points: 0 | Build: Off", true)
@@ -15463,20 +15516,17 @@ do (function()
 		-- 2. COMBAT -> PARRY (CLEAN UX — ALL SMART ENGINE DEFENSES BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catCombat:AddTab("Parry", "shield", "Auto parry, dodge & hitboxes")
-			local gbL = tab:AddLeftGroupbox("Defense")
-			local gbR = tab:AddRightGroupbox("Timing & Debug")
+			local tab = modCombat:AddSubTab("Parry", "shield", "Auto parry, dodge & hitboxes")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Defense",        IconName = "shield-check",       Description = "Smart parry, unblockable dodge & clash" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Timing & Debug", IconName = "sliders-horizontal", Description = "Detection radius, timing lead & telemetry" })
 
 			local tgParry = gbL:AddToggle("ParryEnabled", {
 				Text = "Auto Parry", Default = S.parry.enabled,
 				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp & all anims",
-				Callback = function(v)
-					S.parry.enabled = v
-					notifyToggle("Auto Parry", v)
-				end,
+				Callback = function(v) S.parry.enabled = v end,
 			})
 			ClientCtx.Toggles.ParryEnabled = tgParry
-			tgParry:AddKeyPicker("ParryKey", { Default = "None", Mode = "Toggle", Text = "Auto Parry", Callback = function(v) tgParry:SetValue(v) end })
+			tgParry:AddKeyPicker("ParryKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Parry" })
 
 			gbL:AddDropdown("ParryMode", {
 				Text = "Style", Default = S.parry.mode,
@@ -15501,6 +15551,7 @@ do (function()
 				Text = "3D Hitbox Visualizer", Default = S.parry.showHitboxes,
 				Callback = function(v) S.parry.showHitboxes = v end,
 			})
+			gbL:AddDivider("Telemetry")
 			ui.lblParryStats = gbL:AddLabel("Parry: 0 | Dodge: 0 | Hit: 0 | Ping: 0ms", true)
 
 			gbR:AddSlider("ParryRange", {
@@ -15539,15 +15590,19 @@ do (function()
 		-- 3. COMBAT -> AIM
 		-- ====================================================================
 		do
-			local tab = catCombat:AddTab("Aim", "crosshair", "Target lock & camera assist")
-			local gbL = tab:AddLeftGroupbox("Lock & Targeting")
-			local gbR = tab:AddRightGroupbox("FOV & Overlays")
+			local tab = modCombat:AddSubTab("Aim", "crosshair", "Target lock & camera assist")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Lock & Targeting", IconName = "target",     Description = "Target filter, lock mode & smoothing" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "FOV & Overlays",   IconName = "circle-dot", Description = "Screen FOV radius & lock indicators" })
 
-			local tgAim = gbL:AddToggle("AimEnabled", { Text = "Aim Lock", Default = S.aim.enabled, Callback = function(v) S.aim.enabled = v; notifyToggle("Aim Lock", v) end })
-			tgAim:AddKeyPicker("AimKey", { Default = "RightAlt", Mode = "Toggle", Text = "Aim Lock", Callback = function(v) tgAim:SetValue(v) end })
+			local tgAim = gbL:AddToggle("AimEnabled", { Text = "Aim Lock", Default = S.aim.enabled, Callback = function(v) S.aim.enabled = v end })
+			tgAim:AddKeyPicker("AimKey", { Default = "RightAlt", Mode = "Toggle", SyncToggleState = true, Text = "Aim Lock" })
 			gbL:AddDropdown("AimTargetMode", { Text = "Target", Default = S.aim.targetMode, Values = { "Mobs", "Players", "Both" }, Callback = function(v) S.aim.targetMode = v end })
 			gbL:AddDropdown("AimMode", { Text = "Mode", Default = S.aim.aimMode, Values = { "Camera + Face", "Face Target", "Camera Lock" }, Callback = function(v) S.aim.aimMode = v end })
-			gbL:AddSlider("AimSmooth", { Text = "Smoothness", Default = S.aim.smoothness, Min = 0.05, Max = 1, Rounding = 2, Callback = function(v) S.aim.smoothness = v end })
+			gbL:AddSlider("AimSmooth", {
+				Text = "Smoothness", Default = S.aim.smoothness, Min = 0.05, Max = 1, Rounding = 2,
+				FormatDisplayValue = function(_, val) return string.format("%d%%", math.floor(val * 100 + 0.5)) end,
+				Callback = function(v) S.aim.smoothness = v end,
+			})
 			gbL:AddSlider("AimMaxDist", { Text = "Max Distance", Default = S.aim.maxDist, Min = 30, Max = 300, Rounding = 0, Suffix = "m", Callback = function(v) S.aim.maxDist = v end })
 
 			gbR:AddSlider("AimFov", { Text = "FOV Radius", Default = S.aim.fov, Min = 40, Max = 600, Rounding = 0, Suffix = "px", Callback = function(v) S.aim.fov = v end })
@@ -15562,9 +15617,9 @@ do (function()
 		-- 4. WORLD -> QUESTS (ACCEPT / DIALOGUE / TURN-IN BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catWorld:AddTab("Quests", "scroll", "Auto quest runner & objectives")
-			local gbL = tab:AddLeftGroupbox("Auto Quest")
-			local gbR = tab:AddRightGroupbox("Progress")
+			local tab = modWorld:AddSubTab("Quests", "scroll", "Auto quest runner & objectives")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Quest", IconName = "scroll-text", Description = "Auto-accept, objective clear & turn-in" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Progress",   IconName = "list-checks", Description = "Active quest tracker & current step" })
 
 			local questNames = type(ClientCtx.getQuestDropdownNames) == "function" and ClientCtx.getQuestDropdownNames() or { "Auto (Best Available)" }
 
@@ -15577,15 +15632,14 @@ do (function()
 						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
 					end
 					if not v then ClientCtx.cancelMove() end
-					notifyToggle("Auto Quest", v)
 				end,
 			})
 			ClientCtx.Toggles.QuestEnabled = tgQuest
-			tgQuest:AddKeyPicker("QuestKey", { Default = "None", Mode = "Toggle", Text = "Auto Quest", Callback = function(v) tgQuest:SetValue(v) end })
+			tgQuest:AddKeyPicker("QuestKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Quest" })
 
 			gbL:AddDropdown("QuestSelect", {
 				Text = "Target Quest", Default = S.quest.selectedQuest or "Auto (Best Available)",
-				Values = questNames,
+				Values = questNames, Searchable = true, MaxVisibleDropdownItems = 6,
 				Callback = function(v) S.quest.selectedQuest = v end,
 			})
 			gbL:AddToggle("QuestPreferKill", { Text = "Prefer Kill Quests", Default = S.quest.preferKillQuests, Callback = function(v) S.quest.preferKillQuests = v end })
@@ -15598,24 +15652,25 @@ do (function()
 		-- 5. WORLD -> GATHER & FISH (STRIKE / CAST / HOOK / REEL BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catWorld:AddTab("Gather & Fish", "pickaxe", "Auto gathering & fishing")
-			local gbL = tab:AddLeftGroupbox("Gathering")
-			local gbR = tab:AddRightGroupbox("Fishing")
+			local tab = modWorld:AddSubTab("Gather & Fish", "pickaxe", "Auto gathering & fishing")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Gathering", IconName = "pickaxe", Description = "Smooth glide to nodes & perfect strikes" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Fishing",   IconName = "fish",    Description = "100% Perfect Catch, cooking & webhook" })
 
 			gbL:AddToggle("GatherEnabled", {
 				Text = "Auto Gather", Default = S.gather.enabled,
 				Tooltip = "Built-in: smooth glide to nodes & perfect server-beat strike timing",
-				Callback = function(v) S.gather.enabled = v; notifyToggle("Auto Gather", v) end,
+				Callback = function(v) S.gather.enabled = v end,
 			})
 			bindMulti(gbL, "GatherSkills", "Skills", S.gather, "selectedSkills", { "Mining", "Lumbering", "Alchemy", "Looting" })
 			gbL:AddSlider("GatherRange", { Text = "Scan Range", Default = S.gather.maxRange, Min = 40, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.gather.maxRange = v end })
 			gbL:AddSlider("GatherBiasMs", { Text = "Strike Bias", Default = S.gather.perfectBiasMs, Min = -80, Max = 80, Rounding = 0, Suffix = "ms", Callback = function(v) S.gather.perfectBiasMs = v end })
+			gbL:AddDivider("Status")
 			ui.lblGatherStatus = gbL:AddLabel("Gather: Idle | Nodes: 0 | Strikes: 0", true)
 
 			gbR:AddToggle("FishEnabled", {
 				Text = "Auto Fish", Default = S.fish.enabled,
 				Tooltip = "Auto-buy/hold Fishing Rod, glide to water, instant hook & 100% Perfect Catch (1.5x XP + 25% 2x drop)",
-				Callback = function(v) S.fish.enabled = v; notifyToggle("Auto Fish", v) end,
+				Callback = function(v) S.fish.enabled = v end,
 			})
 			gbR:AddDropdown("FishWaterFilter", {
 				Text = "Water Spot", Default = S.fish.waterFilter,
@@ -15626,7 +15681,7 @@ do (function()
 			local tgFishUG = gbR:AddToggle("FishUnderground", {
 				Text = "Underground Safe Fish", Default = S.fish.underground,
 				Tooltip = "Tucks beneath solid shoreline while fishing so mobs/players can't hit you (auto-surfaces on ServerMove)",
-				Callback = function(v) S.fish.underground = v; notifyToggle("Underground Fish", v) end,
+				Callback = function(v) S.fish.underground = v end,
 			})
 			local depFishUG = gbR:AddDependencyBox()
 			depFishUG:SetupDependencies({ { tgFishUG, true } })
@@ -15667,7 +15722,7 @@ do (function()
 				Callback = function(v) S.fish.webhookMode = v end,
 			})
 			depFishWh:AddInput("FishWebhookUrl", {
-				Text = "Fish Webhook URL", Default = S.fish.webhookUrl,
+				Text = "Fish Webhook URL", Default = S.fish.webhookUrl, ClearTextOnFocus = false,
 				Placeholder = "Blank = uses Safety Webhook URL",
 				Callback = function(v) S.fish.webhookUrl = tostring(v or "") end,
 			})
@@ -15702,6 +15757,7 @@ do (function()
 				end
 				notify("Travel", "No matching water streamed nearby.", 2.5)
 			end })
+			gbR:AddDivider("Session")
 			ui.lblFishStatus = gbR:AddLabel("Fish: Idle | Catches: 0", true)
 			ui.lblFishStats  = gbR:AddLabel("Perf: 0 | 2x: 0 | Carp: 0 | Hearts: 0", true)
 		end
@@ -15710,9 +15766,9 @@ do (function()
 		-- 5B. WORLD -> TAMING (AUTO PATROL, TRUST APPROACH & PERFECT FEED)
 		-- ====================================================================
 		do
-			local tab = catWorld:AddTab("Taming", "heart", "Auto patrol tameable mobs & perfect feed")
-			local gbL = tab:AddLeftGroupbox("Auto Tame Patrol")
-			local gbR = tab:AddRightGroupbox("Feed, Mounts & Status")
+			local tab = modWorld:AddSubTab("Taming", "heart", "Auto patrol tameable mobs & perfect feed")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Tame Patrol",      IconName = "paw-print", Description = "Patrol mobs, Befriend roll & approach" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Feed, Mounts & Status", IconName = "utensils",  Description = "Perfect feed timing & patrol stats" })
 
 			local tameValues = ClientCtx.TameDropdownValues or { "All Tameable", "Wolf (Wolf Cub)", "Ragout Rabbit", "Snow Rabbit", "Truffle Mole" }
 			gbL:AddToggle("TameEnabled", {
@@ -15725,6 +15781,7 @@ do (function()
 			})
 			gbL:AddDropdown("TameTargetMob", {
 				Text = "Target Mob", Default = S.tame.targetMob, Values = tameValues,
+				Searchable = true, MaxVisibleDropdownItems = 6,
 				Callback = function(v) S.tame.targetMob = v end,
 			})
 			gbL:AddDropdown("TameOnFailedRoll", {
@@ -15777,16 +15834,16 @@ do (function()
 				Tooltip = "Automatically triggers MountRequest('Tame') when a chased mount enters the tired phase",
 				Callback = function(v) S.tame.autoMountTame = v end,
 			})
-			gbR:AddButton({ Text = "Glide to Nearest Tameable", Func = function()
+			gbR:AddButton({ Text = "Nearest Tameable", Func = function()
 				if type(ClientCtx.glideToNearestTameable) == "function" then
 					ClientCtx.glideToNearestTameable()
 				end
-			end })
-			gbR:AddButton({ Text = "Reset Patrol Cooldowns", Func = function()
+			end }):AddButton({ Text = "Reset Cooldowns", Func = function()
 				if type(ClientCtx.resetTameCooldowns) == "function" then
 					ClientCtx.resetTameCooldowns()
 				end
 			end })
+			gbR:AddDivider("Status")
 			ui.lblTameStatus = gbR:AddLabel("Tame: Idle | Target: None", true)
 			ui.lblTameStats  = gbR:AddLabel("Rolled: 0 | Friendly: 0 | Tamed: 0 | Food: -", true)
 		end
@@ -15795,11 +15852,15 @@ do (function()
 		-- 6. WORLD -> TRAVEL (HARDENED TERRAIN-HUGGING SMOOTH GLIDE)
 		-- ====================================================================
 		do
-			local tab = catWorld:AddTab("Travel", "compass", "Zones, floor gates & server")
-			local gbL = tab:AddLeftGroupbox("Destinations")
-			local gbR = tab:AddRightGroupbox("Glide & Server")
+			local tab = modWorld:AddSubTab("Travel", "compass", "Zones, floor gates & server")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Destinations",   IconName = "map-pin",    Description = "Spawn zones, floor gates & landmarks" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Glide & Server", IconName = "navigation", Description = "Terrain glide speed & server hopping" })
 
-			gbL:AddDropdown("TravelZone", { Text = "Spawn Zone", Default = S.travel.selectedZone, Values = zoneNames, Callback = function(v) S.travel.selectedZone = v end })
+			gbL:AddDropdown("TravelZone", {
+				Text = "Spawn Zone", Default = S.travel.selectedZone, Values = zoneNames,
+				Searchable = true, MaxVisibleDropdownItems = 6,
+				Callback = function(v) S.travel.selectedZone = v end,
+			})
 			gbL:AddButton({ Text = "Glide to Spawn Zone", Func = function()
 				local zcf = ClientCtx.getSpawnZoneCFrame(S.travel.selectedZone)
 				if zcf then
@@ -15807,10 +15868,10 @@ do (function()
 					notify("Travel", "Gliding to " .. tostring(S.travel.selectedZone), 2.5)
 				end
 			end })
-			gbL:AddDivider()
+			gbL:AddDivider("Floor Gate")
 			gbL:AddSlider("TravelFloor", { Text = "Floor", Default = S.travel.selectedFloor, Min = 1, Max = 10, Rounding = 0, Callback = function(v) S.travel.selectedFloor = v end })
 			gbL:AddButton({ Text = "Gate Travel Floor", Func = function() ClientCtx.travelFloor(S.travel.selectedFloor) end })
-			gbL:AddDivider()
+			gbL:AddDivider("Landmarks")
 			gbL:AddButton({ Text = "Glide to Daily Board", Func = function()
 				local cs = game:GetService("CollectionService")
 				local b = cs:GetTagged("DailyBoard")[1]
@@ -15819,13 +15880,11 @@ do (function()
 					notify("Travel", "Gliding to Daily Board...", 2.5)
 				end
 			end })
-			gbL:AddDivider()
-			gbL:AddButton({ Text = "Glide to F1 Labyrinth (BaseCamp)", Func = function()
+			gbL:AddButton({ Text = "F1 Labyrinth", Tooltip = "Glide grounded to F1 Labyrinth BaseCamp (Aldric)", Func = function()
 				if type(ClientCtx.travelToF1Labyrinth) == "function" then
 					ClientCtx.travelToF1Labyrinth()
 				end
-			end })
-			gbL:AddButton({ Text = "Glide to F1 BossDoor (Safe)", Func = function()
+			end }):AddButton({ Text = "F1 BossDoor", Tooltip = "Safe two-stage glide to F1 BossDoor", Func = function()
 				if type(ClientCtx.travelToF1BossDoor) == "function" then
 					ClientCtx.travelToF1BossDoor()
 				end
@@ -15837,21 +15896,21 @@ do (function()
 				Callback = function(v) S.travel.glideSpeed = v; S.ui.glideSpeed = v end,
 			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
-			gbR:AddDivider()
-			gbR:AddButton({ Text = "Server Hop", Func = function() ClientCtx.hopServer() end })
-			gbR:AddButton({ Text = "Rejoin Server", Func = function() ClientCtx.rejoinServer() end })
+			gbR:AddDivider("Server")
+			gbR:AddButton({ Text = "Server Hop", DoubleClick = true, Func = function() ClientCtx.hopServer() end })
+				:AddButton({ Text = "Rejoin Server", DoubleClick = true, Func = function() ClientCtx.rejoinServer() end })
 		end
 
 		-- ====================================================================
 		-- 7. PLAYER -> CHARACTER (SAFE ANTI-AFK BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catPlayer:AddTab("Character", "user", "Movement, survival & camera")
-			local gbL = tab:AddLeftGroupbox("Survival & Movement")
-			local gbR = tab:AddRightGroupbox("Camera & Lighting")
+			local tab = modPlayer:AddSubTab("Character", "user", "Movement, survival & camera")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Survival & Movement", IconName = "footprints", Description = "Sprint, auto-heal & movement helpers" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Camera & Lighting",   IconName = "sun",        Description = "Visibility, zoom unlock & field of view" })
 
 			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
-			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
+			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Risky = true, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
 			local tgPot = gbL:AddToggle("CharAutoPot", {
 				Text = "Auto Heal (Food + Potion)", Default = S.player.autoPotion,
 				Tooltip = "Eats cooked fish/food (0 toxicity) when out of combat, uses Healing Potions in combat (spares Grilled Carp & Cardinal Heart)",
@@ -15873,9 +15932,9 @@ do (function()
 		-- 8. PLAYER -> SAFETY (SERVERMOVE BACKOFF BUILT IN)
 		-- ====================================================================
 		do
-			local tab = catPlayer:AddTab("Safety", "shield-alert", "Staff guard, proximity & webhook")
-			local gbL = tab:AddLeftGroupbox("Guards")
-			local gbR = tab:AddRightGroupbox("Discord Webhook")
+			local tab = modPlayer:AddSubTab("Safety", "shield-alert", "Staff guard, proximity & webhook")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Guards",          IconName = "shield-alert", Description = "Staff watch, proximity pause & backoff" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Discord Webhook", IconName = "bell",         Description = "Safety & alert Discord notifications" })
 
 			local tgStaff = gbL:AddToggle("GuardStaff", { Text = "Staff / GM Guard", Default = S.guard.staffGuard, Tooltip = "Watches ReplicatedStorage.Shared.Admins & GameMaster flags", Callback = function(v) S.guard.staffGuard = v end })
 			local depStaff = gbL:AddDependencyBox()
@@ -15886,12 +15945,13 @@ do (function()
 			local depProx = gbL:AddDependencyBox()
 			depProx:SetupDependencies({ { tgProx, true } })
 			depProx:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
+			gbL:AddDivider("Telemetry")
 			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 48 | Corrections: 0", true)
 
 			local tgWh = gbR:AddToggle("WebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
 			local depWh = gbR:AddDependencyBox()
 			depWh:SetupDependencies({ { tgWh, true } })
-			depWh:AddInput("WebhookUrl", { Text = "Webhook URL", Default = S.guard.webhookUrl, Placeholder = "https://discord.com/api/webhooks/...", Callback = function(v) S.guard.webhookUrl = tostring(v or "") end })
+			depWh:AddInput("WebhookUrl", { Text = "Webhook URL", Default = S.guard.webhookUrl, ClearTextOnFocus = false, Placeholder = "https://discord.com/api/webhooks/...", Callback = function(v) S.guard.webhookUrl = tostring(v or "") end })
 			depWh:AddButton({ Text = "Test Webhook", Func = function()
 				local ok = ClientCtx.sendWebhook("Fluffy Test", "Link Start safety webhook is connected.", 10742325)
 				notify("Webhook", ok and "Sent test payload." or "Check webhook toggle & URL.", 2.5)
@@ -15902,9 +15962,9 @@ do (function()
 		-- 9. PLAYER -> VISUALS
 		-- ====================================================================
 		do
-			local tab = catPlayer:AddTab("Visuals", "eye", "ESP & 2D minimap radar")
-			local gbL = tab:AddLeftGroupbox("World ESP")
-			local gbR = tab:AddRightGroupbox("Radar HUD")
+			local tab = modPlayer:AddSubTab("Visuals", "eye", "ESP & 2D minimap radar")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "World ESP", IconName = "eye",   Description = "Entity filters, boxes, labels & chams" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Radar HUD", IconName = "radar", Description = "Top-down entity minimap overlay" })
 
 			bindFlags(gbL, "EspTargets", "Show ESP", S.esp, {
 				{ "Mobs", "mobs" },
@@ -15930,28 +15990,108 @@ do (function()
 		end
 
 		-- ====================================================================
-		-- 10. SETTINGS -> SETTINGS
+		-- 10A. SETTINGS -> GENERAL (SHELL CONTROLS, KEYBIND & ACCOUNT)
 		-- ====================================================================
-		local tabCfg = catSettings:AddTab("Settings", "settings", "Interface & saved profiles")
 		do
-			local gbUi = tabCfg:AddLeftGroupbox("Interface & Account")
-			local themeNames = {}
-			for k in pairs(THEMES) do table.insert(themeNames, k) end
-			table.sort(themeNames)
+			local subGeneral = modSettings:AddSubTab("General", "sliders-horizontal", "Window controls, keybind & account info")
+			local gbMenu = subGeneral:AddGroupbox({ Side = "Left",  Name = "Interface & Shell", IconName = "wrench", Description = "Layout, scale, privacy & menu keybind" })
+			local gbInfo = subGeneral:AddGroupbox({ Side = "Right", Name = "Account & Engine",  IconName = "info",   Description = "Live character attributes & parry catalog" })
 
-			gbUi:AddDropdown("ThemeSelect", { Text = "Theme", Default = S.ui.theme, Values = themeNames, Callback = function(v) applyTheme(v) end })
-			gbUi:AddDropdown("NotifySide", { Text = "Notifications", Default = S.ui.notifySide or "Right", Values = { "Right", "Left" }, Callback = function(v)
-				S.ui.notifySide = v
-				if Library and type(Library.SetNotifySide) == "function" then pcall(Library.SetNotifySide, Library, v) end
-			end })
-			gbUi:AddToggle("HideName", { Text = "Hide Name", Default = S.ui.hideName, Callback = function(v) applyHideName(v) end })
-			gbUi:AddButton({ Text = "Unload Hub", DoubleClick = true, Tooltip = "Double-click to cleanly unload hooks and UI", Func = function() ClientCtx.Unload() end })
-			gbUi:AddDivider()
-			ui.lblAccount = gbUi:AddLabel("Level: ? | Trait: ? | Weapon: None", true)
-			ui.lblStats   = gbUi:AddLabel("Race: ? | SP: 0 | Col: 0 | Ping: 0ms", true)
-			ui.lblCatalog = gbUi:AddLabel("Catalog: 0 Anims | 0 MobAtks", true)
+			gbMenu:AddDropdown("TabLayoutSelect", {
+				Text = "Navigation Layout",
+				Default = type(Window.GetTabLayout) == "function" and Window:GetTabLayout() or (S.ui.tabLayout or "Top"),
+				Values = { "Top", "Side" },
+				Tooltip = "Top = expandable Icon Rail + contextual sub-tabs; Side = classic sidebar + profile card",
+				Callback = function(v)
+					S.ui.tabLayout = v
+					if type(Window.SetTabLayout) == "function" then pcall(Window.SetTabLayout, Window, v) end
+				end,
+			})
+			gbMenu:AddDropdown("NotifySide", {
+				Text = "Notifications", Default = S.ui.notifySide or "Right", Values = { "Right", "Left" },
+				Callback = function(v)
+					S.ui.notifySide = v
+					if Library and type(Library.SetNotifySide) == "function" then pcall(Library.SetNotifySide, Library, v) end
+				end,
+			})
+			gbMenu:AddDropdown("DPIScaleSelect", {
+				Text = "DPI Scale", Values = { "75%", "85%", "100%", "115%", "125%", "150%" }, Default = "100%",
+				Callback = function(v)
+					local n = tonumber((tostring(v):gsub("%%", "")))
+					if n and Library and type(Library.SetDPIScale) == "function" then
+						pcall(Library.SetDPIScale, Library, n)
+					end
+				end,
+			})
+			gbMenu:AddSlider("CornerRadiusSlider", {
+				Text = "Corner Radius", Default = Library.CornerRadius or 10, Min = 0, Max = 20, Rounding = 0, Suffix = "px",
+				Callback = function(v)
+					if type(Window.SetCornerRadius) == "function" then pcall(Window.SetCornerRadius, Window, v) end
+				end,
+			})
+			gbMenu:AddCheckbox("KeybindMenuOpen", {
+				Text = "Show Keybind List", Default = Library.KeybindFrame and Library.KeybindFrame.Visible or false,
+				Callback = function(v)
+					if Library.KeybindFrame then Library.KeybindFrame.Visible = v end
+				end,
+			})
+			gbMenu:AddCheckbox("AlwaysOnTopToggle", {
+				Text = "Always On Top", Default = false,
+				Callback = function(v)
+					if type(Window.SetAlwaysOnTop) == "function" then pcall(Window.SetAlwaysOnTop, Window, v) end
+				end,
+			})
+			gbMenu:AddToggle("HideName", { Text = "Hide Name", Default = S.ui.hideName, Callback = function(v) applyHideName(v) end })
+			gbMenu:AddDivider("Controls")
+			gbMenu:AddLabel("Menu Keybind"):AddKeyPicker("MenuKeybind", {
+				Default = "RightShift", NoUI = true, Text = "Menu Keybind",
+			})
+			if Library.Options and Library.Options.MenuKeybind then
+				Library.ToggleKeybind = Library.Options.MenuKeybind
+			end
+			gbMenu:AddButton({
+				Text = "Unload Hub", Risky = true,
+				Tooltip = "Cleanly disconnects all loops, hooks and overlays",
+				Func = function()
+					if type(Window.AddDialog) == "function" then
+						Window:AddDialog("ConfirmUnloadHub", {
+							Title = "Unload Fluffy Hub?",
+							Description = "All active loops, ESP overlays, parry hooks and UI elements will be cleanly removed.",
+							AutoDismiss = false,
+							FooterButtons = {
+								Cancel = {
+									Title = "Cancel", Variant = "Ghost", Order = 1,
+									Callback = function(dlg) dlg:Dismiss() end,
+								},
+								Unload = {
+									Title = "Unload", Variant = "Destructive", Order = 2,
+									Callback = function(dlg)
+										dlg:Dismiss()
+										ClientCtx.Unload()
+									end,
+								},
+							},
+						})
+					else
+						ClientCtx.Unload()
+					end
+				end,
+			})
 
-			local gbPerf = tabCfg:AddLeftGroupbox("Multi-Account & Low-Power")
+			ui.lblAccount = gbInfo:AddLabel("Level: ? | Trait: ? | Weapon: None", true)
+			ui.lblStats   = gbInfo:AddLabel("Race: ? | SP: 0 | Col: 0 | Ping: 0ms", true)
+			gbInfo:AddDivider("Parry Catalog")
+			ui.lblCatalog = gbInfo:AddLabel("Catalog: 0 Anims | 0 MobAtks", true)
+		end
+
+		-- ====================================================================
+		-- 10B. SETTINGS -> PERFORMANCE (MULTI-ACCOUNT & LOW-POWER)
+		-- ====================================================================
+		do
+			local subPerf = modSettings:AddSubTab("Performance", "cpu", "Multi-account low-power & AFK presets")
+			local gbPerf  = subPerf:AddGroupbox({ Side = "Left",  Name = "Low-Power Multi-Account", IconName = "zap",    Description = "3D render pause, FPS cap & potato mode" })
+			local gbMulti = subPerf:AddGroupbox({ Side = "Right", Name = "Multi-Account Presets",   IconName = "layers", Description = "Shared autoload presets & live telemetry" })
+
 			local function touchPerf()
 				if type(ClientCtx.syncLowPower) == "function" then
 					ClientCtx.syncLowPower()
@@ -15960,7 +16100,7 @@ do (function()
 			local tgLp = gbPerf:AddToggle("PerfLowPower", {
 				Text = "Low-Power Multi-Account Mode", Default = S.perf.lowPower,
 				Tooltip = "Cuts GPU/CPU usage across 5+ windows via background 3D off, safe FPS cap & potato graphics",
-				Callback = function(v) S.perf.lowPower = v; touchPerf(); notifyToggle("Low-Power Mode", v) end,
+				Callback = function(v) S.perf.lowPower = v; touchPerf() end,
 			})
 			local depLp = gbPerf:AddDependencyBox()
 			depLp:SetupDependencies({ { tgLp, true } })
@@ -15999,11 +16139,11 @@ do (function()
 			})
 			gbPerf:AddToggle("PerfAutoMin", {
 				Text = "Auto-Minimize UI on Boot", Default = S.perf.autoMinimizeUi,
-				Tooltip = "Automatically collapses Fluffy into compact pill after launch/autoload (great for 5-account AFK)",
+				Tooltip = "Automatically collapses Fluffy into compact island pill after launch/autoload (great for 5-account AFK)",
 				Callback = function(v) S.perf.autoMinimizeUi = v end,
 			})
-			gbPerf:AddDivider()
-			gbPerf:AddButton({
+
+			gbMulti:AddButton({
 				Text = "Save 5-Acc Auto Fish (Autoload All)",
 				Tooltip = "Enables Auto Fish + Underground + Auto Cook + Auto Eat + Auto Parry + Low-Power + Auto-Min, then saves 'MultiFish' as Autoload for ALL accounts (preserves your Webhook URL)",
 				Func = function()
@@ -16053,7 +16193,9 @@ do (function()
 							return
 						end
 						local okA, errA = SaveManager:SaveAutoloadConfig("MultiFish", "All")
-						if O and O.SaveManager_ConfigList then
+						if SaveManager.RefreshConfigUI then
+							pcall(SaveManager.RefreshConfigUI)
+						elseif O and O.SaveManager_ConfigList then
 							pcall(function()
 								O.SaveManager_ConfigList:SetValues(SaveManager:RefreshConfigList())
 								O.SaveManager_ConfigList:SetValue("MultiFish")
@@ -16067,31 +16209,44 @@ do (function()
 					end)
 				end,
 			})
-			gbPerf:AddButton({
-				Text = "Clear All-Accounts Autoload",
+			gbMulti:AddButton({
+				Text = "Clear All-Accounts Autoload", Risky = true, DoubleClick = true,
 				Tooltip = "Removes shared autoload so new windows start Idle",
 				Func = function()
 					if SaveManager and type(SaveManager.DeleteAutoLoadConfig) == "function" then
 						local okD, errD = SaveManager:DeleteAutoLoadConfig("All")
+						if SaveManager.RefreshConfigUI then pcall(SaveManager.RefreshConfigUI) end
 						notify("Multi-Account", okD and "Cleared All-Accounts autoload." or tostring(errD), 3)
 					end
 				end,
 			})
-			ui.lblPerfStatus = gbPerf:AddLabel("Perf: Normal | 3D: ON | Focus: Yes | Cap: Off", true)
+			gbMulti:AddDivider("Live Status")
+			ui.lblPerfStatus = gbMulti:AddLabel("Perf: Normal | 3D: ON | Focus: Yes | Cap: Off", true)
 		end
 
+		-- ====================================================================
+		-- 10C. SETTINGS -> APPEARANCE & CONFIG (THEMEMANAGER + SAVEMANAGER)
+		-- ====================================================================
+		local subAppear = modSettings:AddSubTab("Themes & Configs", "palette", "Obsidian-Platinum themes, weather & saved configs")
+		if ThemeManager then
+			pcall(function()
+				ThemeManager:SetLibrary(Library)
+				ThemeManager:SetFolder("Fluffy")
+				ThemeManager:ApplyToTab(subAppear, "palette")
+			end)
+		end
 		if SaveManager then
 			pcall(function()
 				SaveManager:SetLibrary(Library)
 				SaveManager:IgnoreThemeSettings()
-				SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
+				SaveManager:SetIgnoreIndexes({ "MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect" })
 				SaveManager:SetFolder("Fluffy/LinkStart")
-				SaveManager:BuildConfigSection(tabCfg)
+				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
 			end)
 		end
+
 		applyHideName(S.ui.hideName)
-		uiReady = true
 
 		-- Optional auto-exec override table (getgenv().FLUFFY_CONFIG) & Auto-Minimize on boot
 		ClientCtx.regTask(task.spawn(function()
@@ -16152,86 +16307,123 @@ do (function()
 		end))
 
 		-- ====================================================================
-		-- LIVE HEARTBEAT & TELEMETRY REFRESH
+		-- LIVE HEARTBEAT & TELEMETRY REFRESH (ACTIVE-TAB & DIFF-THROTTLED)
 		-- ====================================================================
+		local lastFooterRight = ""
+		local lastPulseState = ""
+		local lastPulseDetail = ""
+		local lastBeatClock = 0
+		local function setLbl(lbl, txt)
+			if lbl and lbl.Text ~= txt then
+				lbl:SetText(txt)
+			end
+		end
+
 		ClientCtx.UIHeartbeatThread = spawnLoop("UIHeartbeat", function()
 			if not isAliveEpoch() then return end
-			local lv    = tostring(LocalPlayer:GetAttribute("Level") or 1)
-			local trait = tostring(LocalPlayer:GetAttribute("Trait") or "None")
-			local wp    = tostring(LocalPlayer:GetAttribute("WeaponKind") or LocalPlayer:GetAttribute("WeaponType") or "None")
-			local race  = tostring(LocalPlayer:GetAttribute("Race") or "Human")
-			local sp    = tostring(LocalPlayer:GetAttribute("SP") or 0)
-			local col   = tostring(LocalPlayer:GetAttribute("Col") or 0)
+			local uiOpen = Library and Library.Toggled == true
 			local pingMs = math.floor(getPingSec() * 1000)
+			local fpsInt = math.floor(curFps)
 
 			pcall(function()
-				if ui.lblAccount then ui.lblAccount:SetText(("Level: %s | Trait: %s | Weapon: %s"):format(lv, trait, wp)) end
-				if ui.lblStats then ui.lblStats:SetText(("Race: %s | SP: %s | Col: %s | Ping: %dms"):format(race, sp, col, pingMs)) end
-				if ui.lblCatalog then ui.lblCatalog:SetText(("Catalog: %d Anims | %d MobAtks | %d Clips"):format(PE.catalogCount, PE.mobAtkCount, PE.mobClipCount)) end
-				if ui.lblQuestStatus and ClientCtx.QuestRunner then
-					local q = ClientCtx.QuestRunner
-					ui.lblQuestStatus:SetText(("Status: %s | Active: %d | Ready: %d"):format(q.status, q.activeCount, q.readyCount))
-				end
-				if ui.lblQuestStep and ClientCtx.QuestRunner then
-					local q = ClientCtx.QuestRunner
-					ui.lblQuestStep:SetText(("Quest: %s | Step: %s"):format(q.currentQuest or "None", (q.currentStep ~= "" and q.currentStep) or "-"))
-				end
-				if ui.lblGatherStatus and ClientCtx.GatherState then
-					local g = ClientCtx.GatherState
-					ui.lblGatherStatus:SetText(("Gather: %s | Nodes: %d | Strikes: %d"):format(g.status, g.nodesCount, g.strikes))
-				end
-				if ui.lblFishStatus and ClientCtx.FishState then
-					local f = ClientCtx.FishState
-					local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
-					local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
-					ui.lblFishStatus:SetText(("Fish: %s | Catches: %d (%d/hr)"):format(f.status, f.catches, f.fishPerHour or 0))
-					if ui.lblFishStats then
-						ui.lblFishStats:SetText(("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Joe:%d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, f.joeTurnIns or 0, fProf, cProf))
+				if uiOpen then
+					local activeName = Library.ActiveTab and Library.ActiveTab.Name or ""
+					if activeName == "General" then
+						local lv    = tostring(LocalPlayer:GetAttribute("Level") or 1)
+						local trait = tostring(LocalPlayer:GetAttribute("Trait") or "None")
+						local wp    = tostring(LocalPlayer:GetAttribute("WeaponKind") or LocalPlayer:GetAttribute("WeaponType") or "None")
+						local race  = tostring(LocalPlayer:GetAttribute("Race") or "Human")
+						local sp    = tostring(LocalPlayer:GetAttribute("SP") or 0)
+						local col   = tostring(LocalPlayer:GetAttribute("Col") or 0)
+						setLbl(ui.lblAccount, ("Level: %s | Trait: %s | Weapon: %s"):format(lv, trait, wp))
+						setLbl(ui.lblStats, ("Race: %s | SP: %s | Col: %s | Ping: %dms"):format(race, sp, col, pingMs))
+						setLbl(ui.lblCatalog, ("Catalog: %d Anims | %d MobAtks | %d Clips"):format(PE.catalogCount, PE.mobAtkCount, PE.mobClipCount))
+					elseif activeName == "Quests" and ClientCtx.QuestRunner then
+						local q = ClientCtx.QuestRunner
+						setLbl(ui.lblQuestStatus, ("Status: %s | Active: %d | Ready: %d"):format(q.status, q.activeCount, q.readyCount))
+						setLbl(ui.lblQuestStep, ("Quest: %s | Step: %s"):format(q.currentQuest or "None", (q.currentStep ~= "" and q.currentStep) or "-"))
+					elseif activeName == "Gather & Fish" then
+						if ClientCtx.GatherState then
+							local g = ClientCtx.GatherState
+							setLbl(ui.lblGatherStatus, ("Gather: %s | Nodes: %d | Strikes: %d"):format(g.status, g.nodesCount, g.strikes))
+						end
+						if ClientCtx.FishState then
+							local f = ClientCtx.FishState
+							local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
+							local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
+							setLbl(ui.lblFishStatus, ("Fish: %s | Catches: %d (%d/hr)"):format(f.status, f.catches, f.fishPerHour or 0))
+							setLbl(ui.lblFishStats, ("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Joe:%d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, f.joeTurnIns or 0, fProf, cProf))
+						end
+					elseif activeName == "Taming" and ClientCtx.TameState then
+						local tm = ClientCtx.TameState
+						setLbl(ui.lblTameStatus, ("Tame: %s | Target: %s"):format(tostring(tm.status or "Idle"), tostring(tm.activeMob or "None")))
+						setLbl(ui.lblTameStats, ("Rolled: %d | Kill: %d | Friendly: %d | Tamed: %d | Food: %s"):format(tm.rolledCount or 0, tm.killedCount or 0, tm.friendlyFound or 0, tm.tamedCount or 0, tostring(tm.requiredFood or "-")))
+					elseif activeName == "Safety" and ClientCtx.MovementStatus then
+						local ms = ClientCtx.MovementStatus
+						setLbl(ui.lblGuardStatus, ("Anti-Detect: Safe | Speed: %d | Corrections: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0))
+					elseif activeName == "Performance" and ClientCtx.PerfState then
+						local ps = ClientCtx.PerfState
+						setLbl(ui.lblPerfStatus, ("Perf: %s | 3D: %s | Focus: %s | Cap: %s"):format(
+							S.perf.lowPower and "Low-Power" or "Normal",
+							ps.threeDOff and "OFF" or "ON",
+							ps.windowFocused and "Yes" or "Bg",
+							ps.fpsCap > 0 and (tostring(ps.fpsCap) .. "fps") or "Off"
+						))
+					elseif activeName == "Parry" and PE then
+						setLbl(ui.lblParryStats, ("Parry: %d | Dodge: %d | Hit: %d | Ping: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
+					elseif activeName == "Leveling" and ClientCtx.Leveler then
+						local lvState = ClientCtx.Leveler
+						local lv = tostring(LocalPlayer:GetAttribute("Level") or 1)
+						local curXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
+						local maxXp = math.max(1, tonumber(LocalPlayer:GetAttribute("XPToNext")) or 1)
+						local xpPct = math.floor((curXp / maxXp) * 100)
+						local statPts = tonumber(LocalPlayer:GetAttribute("StatPoints")) or 0
+						setLbl(ui.lblLevelStatus, "Status: " .. tostring(lvState.status or "Idle"))
+						setLbl(ui.lblLevelTarget, "Target: " .. tostring(lvState.targetText or "-"))
+						setLbl(ui.lblLevelXp, ("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
+						setLbl(ui.lblLevelRate, ("Rate: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
+						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
+					end
+
+					local footerStr = ("%s · %dfps"):format(editionBadge, fpsInt)
+					if footerStr ~= lastFooterRight then
+						lastFooterRight = footerStr
+						Window:SetFooterRight(footerStr)
 					end
 				end
-				if ui.lblTameStatus and ClientCtx.TameState then
-					local tm = ClientCtx.TameState
-					ui.lblTameStatus:SetText(("Tame: %s | Target: %s"):format(tostring(tm.status or "Idle"), tostring(tm.activeMob or "None")))
-					if ui.lblTameStats then
-						ui.lblTameStats:SetText(("Rolled: %d | Kill: %d | Friendly: %d | Tamed: %d | Food: %s"):format(tm.rolledCount or 0, tm.killedCount or 0, tm.friendlyFound or 0, tm.tamedCount or 0, tostring(tm.requiredFood or "-")))
+
+				local activeTags = {}
+				if S.level.enabled then activeTags[#activeTags + 1] = "Leveling" end
+				if S.farm.enabled then activeTags[#activeTags + 1] = "Farm" end
+				if S.quest.enabled then activeTags[#activeTags + 1] = "Quest" end
+				if S.parry.enabled then activeTags[#activeTags + 1] = "Parry" end
+				if S.gather.enabled then activeTags[#activeTags + 1] = "Gather" end
+				if S.fish.enabled then activeTags[#activeTags + 1] = "Fish" end
+				if S.tame.enabled then activeTags[#activeTags + 1] = "Tame" end
+
+				local now = os.clock()
+				if #activeTags > 0 then
+					local summary = table.concat(activeTags, " + ") .. (" · %dfps · %dms"):format(fpsInt, pingMs)
+					if lastPulseState ~= "Running" or summary ~= lastPulseDetail or (now - lastBeatClock) >= 1.8 then
+						lastPulseState = "Running"
+						lastPulseDetail = summary
+						lastBeatClock = now
+						if type(Window.ReportScriptHeartbeat) == "function" then
+							Window:ReportScriptHeartbeat(summary)
+						else
+							Window:SetScriptStatus("Running", summary)
+						end
+					end
+				else
+					local detail = ("%dfps · %dms"):format(fpsInt, pingMs)
+					if lastPulseState ~= "Idle" or detail ~= lastPulseDetail then
+						lastPulseState = "Idle"
+						lastPulseDetail = detail
+						Window:SetScriptStatus("Idle", detail)
 					end
 				end
-				if ui.lblGuardStatus and ClientCtx.MovementStatus then
-					local ms = ClientCtx.MovementStatus
-					ui.lblGuardStatus:SetText(("Anti-Detect: Safe | Speed: %d | Corrections: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0))
-				end
-				if ui.lblPerfStatus and ClientCtx.PerfState then
-					local ps = ClientCtx.PerfState
-					ui.lblPerfStatus:SetText(("Perf: %s | 3D: %s | Focus: %s | Cap: %s"):format(
-						S.perf.lowPower and "Low-Power" or "Normal",
-						ps.threeDOff and "OFF" or "ON",
-						ps.windowFocused and "Yes" or "Bg",
-						ps.fpsCap > 0 and (tostring(ps.fpsCap) .. "fps") or "Off"
-					))
-				end
-				if ui.lblParryStats and PE then
-					ui.lblParryStats:SetText(("Parry: %d | Dodge: %d | Hit: %d | Ping: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
-				end
-				if ui.lblLevelStatus and ClientCtx.Leveler then
-					local lvState = ClientCtx.Leveler
-					local curXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
-					local maxXp = math.max(1, tonumber(LocalPlayer:GetAttribute("XPToNext")) or 1)
-					local xpPct = math.floor((curXp / maxXp) * 100)
-					local statPts = tonumber(LocalPlayer:GetAttribute("StatPoints")) or 0
-					ui.lblLevelStatus:SetText("Status: " .. tostring(lvState.status or "Idle"))
-					ui.lblLevelTarget:SetText("Target: " .. tostring(lvState.targetText or "-"))
-					ui.lblLevelXp:SetText(("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
-					ui.lblLevelRate:SetText(("Rate: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
-					ui.lblLevelStats:SetText(("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
-				end
-				local anyActive = S.level.enabled or S.farm.enabled or S.quest.enabled or S.parry.enabled or S.gather.enabled or S.fish.enabled or S.tame.enabled
-				Window:SetScriptStatus(anyActive and "Running" or "Idle", ("FPS %d · %dms"):format(math.floor(curFps), pingMs))
-				if anyActive and type(Window.ReportScriptHeartbeat) == "function" then
-					Window:ReportScriptHeartbeat()
-				end
-				Window:SetFooterRight(("%s · %dfps"):format(editionBadge, math.floor(curFps)))
 			end)
-			task.wait(0.45)
+			task.wait(uiOpen and 0.5 or 1.0)
 		end)
 	end, function(err)
 		local tb = debug and debug.traceback and debug.traceback(tostring(err), 2) or tostring(err)

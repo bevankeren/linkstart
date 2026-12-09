@@ -872,9 +872,12 @@ do (function()
 		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
 		sg.Parent = parent
 
+		local scheme = type(ClientCtx.getSchemeColor) == "function" and ClientCtx.getSchemeColor
+			or function(_, fb) return fb end
+
 		local bg = Instance.new("Frame")
 		bg.Size = UDim2.fromScale(1, 1)
-		bg.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
+		bg.BackgroundColor3 = scheme("BackgroundColor", Color3.fromRGB(11, 11, 13))
 		bg.BorderSizePixel = 0
 		bg.Parent = sg
 
@@ -882,12 +885,12 @@ do (function()
 		card.Size = UDim2.fromOffset(420, 190)
 		card.AnchorPoint = Vector2.new(0.5, 0.5)
 		card.Position = UDim2.fromScale(0.5, 0.5)
-		card.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+		card.BackgroundColor3 = scheme("MainColor", Color3.fromRGB(20, 21, 24))
 		card.BorderSizePixel = 0
 		card.Parent = bg
 		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
 		local stroke = Instance.new("UIStroke", card)
-		stroke.Color = Color3.fromRGB(52, 58, 70)
+		stroke.Color = scheme("OutlineColor", Color3.fromRGB(40, 41, 47))
 
 		local title = Instance.new("TextLabel")
 		title.Size = UDim2.new(1, -24, 0, 28)
@@ -895,7 +898,7 @@ do (function()
 		title.BackgroundTransparency = 1
 		title.Font = Enum.Font.GothamBold
 		title.TextSize = 16
-		title.TextColor3 = Color3.fromRGB(163, 230, 53)
+		title.TextColor3 = scheme("AccentColor", Color3.fromRGB(224, 227, 235))
 		title.Text = "FLUFFY · LOW-POWER AFK"
 		title.Parent = card
 
@@ -905,7 +908,7 @@ do (function()
 		body.BackgroundTransparency = 1
 		body.Font = Enum.Font.GothamMedium
 		body.TextSize = 13
-		body.TextColor3 = Color3.fromRGB(235, 238, 244)
+		body.TextColor3 = scheme("FontColor", Color3.fromRGB(240, 241, 245))
 		body.TextWrapped = true
 		body.Text = "3D Rendering paused to save GPU & RAM."
 		body.Parent = card
@@ -916,7 +919,7 @@ do (function()
 		sub.BackgroundTransparency = 1
 		sub.Font = Enum.Font.Gotham
 		sub.TextSize = 12
-		sub.TextColor3 = Color3.fromRGB(154, 160, 174)
+		sub.TextColor3 = scheme("MutedFontColor", Color3.fromRGB(154, 158, 168))
 		sub.TextWrapped = true
 		sub.Text = "Press RightShift for Hub Menu"
 		sub.Parent = card
@@ -925,15 +928,17 @@ do (function()
 		btn.Size = UDim2.fromOffset(170, 30)
 		btn.AnchorPoint = Vector2.new(0.5, 1)
 		btn.Position = UDim2.new(0.5, 0, 1, -14)
-		btn.BackgroundColor3 = Color3.fromRGB(38, 44, 56)
+		btn.BackgroundColor3 = scheme("SurfaceColor", Color3.fromRGB(28, 29, 34))
 		btn.Font = Enum.Font.GothamBold
 		btn.TextSize = 12
-		btn.TextColor3 = Color3.fromRGB(240, 242, 246)
+		btn.TextColor3 = scheme("FontColor", Color3.fromRGB(240, 241, 245))
 		btn.Text = "Restore 3D View"
 		btn.AutoButtonColor = true
 		btn.BorderSizePixel = 0
 		btn.Parent = card
 		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+		local btnStroke = Instance.new("UIStroke", btn)
+		btnStroke.Color = scheme("OutlineColor", Color3.fromRGB(40, 41, 47))
 		btn.MouseButton1Click:Connect(function()
 			S.perf.disable3d = false
 			local lib = ClientCtx.Library

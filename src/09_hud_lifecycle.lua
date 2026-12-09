@@ -214,22 +214,25 @@ do
 		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
 		sg.Parent = parent
 
+		local scheme = type(ClientCtx.getSchemeColor) == "function" and ClientCtx.getSchemeColor
+			or function(_, fb) return fb end
+
 		local box = Instance.new("Frame")
 		box.Size = UDim2.fromOffset(164, 164)
 		box.Position = UDim2.new(1, -184, 0, 20)
-		box.BackgroundColor3 = Color3.fromRGB(16, 17, 20)
-		box.BackgroundTransparency = 0.15
+		box.BackgroundColor3 = scheme("BackgroundColor", Color3.fromRGB(11, 11, 13))
+		box.BackgroundTransparency = 0.14
 		box.BorderSizePixel = 0
 		box.Parent = sg
-		Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+		Instance.new("UICorner", box).CornerRadius = UDim.new(0, 10)
 		local st = Instance.new("UIStroke", box)
-		st.Color = Color3.fromRGB(48, 52, 62)
+		st.Color = scheme("OutlineColor", Color3.fromRGB(40, 41, 47))
 
 		local selfDot = Instance.new("Frame")
 		selfDot.Size = UDim2.fromOffset(6, 6)
 		selfDot.AnchorPoint = Vector2.new(0.5, 0.5)
 		selfDot.Position = UDim2.fromScale(0.5, 0.5)
-		selfDot.BackgroundColor3 = Color3.fromRGB(163, 230, 53)
+		selfDot.BackgroundColor3 = scheme("AccentColor", Color3.fromRGB(224, 227, 235))
 		selfDot.BorderSizePixel = 0
 		selfDot.ZIndex = 4
 		selfDot.Parent = box
@@ -328,6 +331,9 @@ do
 			pcall(function() ClientCtx.Library:Unload() end)
 		elseif ClientCtx.Library and ClientCtx.Library.ScreenGui then
 			pcall(function() ClientCtx.Library.ScreenGui:Destroy() end)
+			if ClientCtx.Library.OverlayScreenGui then
+				pcall(function() ClientCtx.Library.OverlayScreenGui:Destroy() end)
+			end
 		end
 	end
 end

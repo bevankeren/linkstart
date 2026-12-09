@@ -105,6 +105,8 @@ do
 					or ch:GetAttribute("FluffyOwner") == "Eldforge"
 					or ch.Name == "BeverlyLib"
 					or ch.Name == "Obsidian"
+					or ch.Name == "ObsidianOverlay"
+					or ch.Name == "ObsidianLoading"
 				) then
 					pcall(function() ch:Destroy() end)
 				end
@@ -113,37 +115,60 @@ do
 	end
 end
 
--- Load BeverlyLIB & SaveManager
-local Library, SaveManager
+-- Load BeverlyLIB (Obsidian-Platinum overhaul), ThemeManager & SaveManager
+local Library, ThemeManager, SaveManager
 do
-	local LIB_URL = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/main/Library.lua"
-	local SM_URL  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/main/addons/SaveManager.lua"
+	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
+	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/b2dc65c/"
+	local LIB_REV  = "b2dc65c"
+	local LIB_URL  = LIB_REPO .. "Library.lua?v=" .. LIB_REV
+	local TM_URL   = LIB_REPO .. "addons/ThemeManager.lua?v=" .. LIB_REV
+	local SM_URL   = LIB_REPO .. "addons/SaveManager.lua?v=" .. LIB_REV
 
-	local function safeFetchCode(url, fallbackPath, cacheKey)
-		if cacheKey and type(_G[cacheKey]) == "string" and #_G[cacheKey] > 200 then
-			return _G[cacheKey]
-		end
+	if type(_G.__ClientUISrcCacheByUrl) ~= "table" then
+		_G.__ClientUISrcCacheByUrl = {}
+	end
+	local urlCache = _G.__ClientUISrcCacheByUrl
+
+	local function safeFetchCode(url, fallbackPath)
 		local ok, src = pcall(function() return game:HttpGet(url) end)
 		if ok and type(src) == "string" and #src > 200 then
-			if cacheKey then _G[cacheKey] = src end
+			urlCache[url] = src
 			return src
+		end
+		if type(urlCache[url]) == "string" and #urlCache[url] > 200 then
+			return urlCache[url]
 		end
 		if type(isfile) == "function" and type(readfile) == "function" and fallbackPath and isfile(fallbackPath) then
 			local okF, fsrc = pcall(readfile, fallbackPath)
 			if okF and type(fsrc) == "string" and #fsrc > 200 then
-				if cacheKey then _G[cacheKey] = fsrc end
+				urlCache[url] = fsrc
 				return fsrc
 			end
 		end
 		return nil
 	end
 
-	local libSrc = safeFetchCode(LIB_URL, "ClientUI/Library.lua", "__ClientUISrcCache")
+	local libSrc = safeFetchCode(LIB_URL, "ClientUI/Library.lua")
+	if type(libSrc) == "string" and not libSrc:find("ObsidianOverlay", 1, true) then
+		local pinSrc = safeFetchCode(LIB_PIN .. "Library.lua", nil)
+		if type(pinSrc) == "string" and #pinSrc > 200 then
+			libSrc = pinSrc
+		end
+	end
 	assert(libSrc, "[Fluffy LinkStart] Failed to load UI Library.lua")
 	Library = loadstring(libSrc)()
 	assert(type(Library) == "table", "[Fluffy LinkStart] UI Library returned invalid table")
 
-	local smSrc = safeFetchCode(SM_URL, "ClientUI/addons/SaveManager.lua", "__ClientSMSrcCache")
+	local tmSrc = safeFetchCode(TM_URL, "ClientUI/addons/ThemeManager.lua")
+	if tmSrc then
+		local okTm, mod = pcall(function() return loadstring(tmSrc)() end)
+		if okTm and type(mod) == "table" then
+			ThemeManager = mod
+		end
+	end
+
+	local smSrc = safeFetchCode(SM_URL, "ClientUI/addons/SaveManager.lua")
 	if smSrc then
 		local okSm, mod = pcall(function() return loadstring(smSrc)() end)
 		if okSm and type(mod) == "table" then
@@ -168,6 +193,7 @@ local ClientCtx = {
 	Cleanups       = {},
 	Toggles        = {},
 	Library        = Library,
+	ThemeManager   = ThemeManager,
 	SaveManager    = SaveManager,
 	Window         = nil,
 }
@@ -463,7 +489,8 @@ local S = {
 	},
 
 	ui = {
-		theme             = "Fluffy",
+		theme             = "Default",
+		tabLayout         = "Top",
 		notifySide        = "Right",
 		hideName          = false,
 		glideSpeed        = 24,
@@ -484,81 +511,47 @@ local S = {
 ClientCtx.S = S
 
 -- ============================================================================
--- THEMES & NOTIFY
+-- THEME HELPERS & NOTIFY (BEVERLYLIB SCHEME + THEMEMANAGER)
 -- ============================================================================
-local THEMES = {
-	Fluffy = {
-		Background = Color3.fromRGB(16, 17, 20),
-		Surface    = Color3.fromRGB(23, 25, 30),
-		Elevated   = Color3.fromRGB(30, 32, 39),
-		Accent     = Color3.fromRGB(163, 230, 53),
-		AccentSoft = Color3.fromRGB(190, 242, 100),
-		Text       = Color3.fromRGB(240, 242, 246),
-		SubText    = Color3.fromRGB(154, 160, 174),
-		Border     = Color3.fromRGB(48, 52, 62),
-	},
-	Crimson = {
-		Background = Color3.fromRGB(18, 14, 16),
-		Surface    = Color3.fromRGB(26, 20, 23),
-		Elevated   = Color3.fromRGB(36, 27, 31),
-		Accent     = Color3.fromRGB(244, 63, 94),
-		AccentSoft = Color3.fromRGB(251, 113, 133),
-		Text       = Color3.fromRGB(244, 240, 242),
-		SubText    = Color3.fromRGB(168, 154, 160),
-		Border     = Color3.fromRGB(60, 44, 50),
-	},
-	Midnight = {
-		Background = Color3.fromRGB(13, 16, 24),
-		Surface    = Color3.fromRGB(20, 24, 35),
-		Elevated   = Color3.fromRGB(27, 33, 48),
-		Accent     = Color3.fromRGB(56, 189, 248),
-		AccentSoft = Color3.fromRGB(125, 211, 252),
-		Text       = Color3.fromRGB(238, 242, 248),
-		SubText    = Color3.fromRGB(148, 163, 184),
-		Border     = Color3.fromRGB(45, 55, 76),
-	},
-	Emerald = {
-		Background = Color3.fromRGB(13, 19, 17),
-		Surface    = Color3.fromRGB(19, 28, 24),
-		Elevated   = Color3.fromRGB(26, 38, 33),
-		Accent     = Color3.fromRGB(52, 211, 153),
-		AccentSoft = Color3.fromRGB(110, 231, 183),
-		Text       = Color3.fromRGB(238, 245, 242),
-		SubText    = Color3.fromRGB(150, 170, 162),
-		Border     = Color3.fromRGB(42, 62, 54),
-	},
-	Rose = {
-		Background = Color3.fromRGB(19, 15, 19),
-		Surface    = Color3.fromRGB(27, 21, 27),
-		Elevated   = Color3.fromRGB(36, 28, 36),
-		Accent     = Color3.fromRGB(236, 72, 153),
-		AccentSoft = Color3.fromRGB(244, 114, 182),
-		Text       = Color3.fromRGB(245, 240, 245),
-		SubText    = Color3.fromRGB(172, 156, 172),
-		Border     = Color3.fromRGB(62, 46, 62),
-	},
-}
-ClientCtx.THEMES = THEMES
+local function getSchemeColor(key, fallback)
+	if Library and type(Library.GetSchemeColor) == "function" then
+		local ok, col = pcall(Library.GetSchemeColor, Library, key)
+		if ok and typeof(col) == "Color3" then
+			return col
+		end
+	end
+	if Library and type(Library.Scheme) == "table" and typeof(Library.Scheme[key]) == "Color3" then
+		return Library.Scheme[key]
+	end
+	return fallback
+end
+ClientCtx.getSchemeColor = getSchemeColor
 
 local function applyTheme(themeName)
-	local t = THEMES[themeName] or THEMES.Fluffy
-	S.ui.theme = THEMES[themeName] and themeName or "Fluffy"
-	if Library and type(Library.SetTheme) == "function" then
-		pcall(function() Library:SetTheme(t) end)
-	elseif Library and type(Library.Theme) == "table" then
-		for k, v in pairs(t) do Library.Theme[k] = v end
+	local name = type(themeName) == "string" and themeName ~= "" and themeName or "Default"
+	S.ui.theme = name
+	if ThemeManager and type(ThemeManager.ApplyTheme) == "function" then
+		pcall(ThemeManager.ApplyTheme, ThemeManager, name)
+	elseif Library and type(Library.UpdateColorsUsingRegistry) == "function" then
+		pcall(Library.UpdateColorsUsingRegistry, Library)
 	end
 end
 ClientCtx.applyTheme = applyTheme
 
-local function notify(title, text, dur)
+local function notify(title, text, dur, opts)
 	if not isAliveEpoch() then return end
 	pcall(function()
-		Library:Notify({
+		local payload = {
 			Title = tostring(title or "Fluffy"),
 			Description = tostring(text or ""),
-			Duration = tonumber(dur) or 3,
-		})
+			Time = tonumber(dur) or 3,
+		}
+		if type(opts) == "table" then
+			if opts.Icon ~= nil then payload.Icon = opts.Icon end
+			if opts.IconColor ~= nil then payload.IconColor = opts.IconColor end
+			if opts.Closable ~= nil then payload.Closable = opts.Closable end
+		end
+		Library:Notify(payload)
 	end)
 end
 ClientCtx.notify = notify

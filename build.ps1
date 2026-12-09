@@ -269,13 +269,15 @@ if ($BundleRes -ne "OK") {
 }
 
 $UiPath = Join-Path $SrcDir "10_ui_builder.lua"
+$ModuleCount = 0
 $TabCount = 0
 $ToggleCount = 0
 $DepBoxCount = 0
 if (Test-Path $UiPath) {
     $UiText = [System.IO.File]::ReadAllText($UiPath, $Utf8NoBom)
-    $TabCount = ([regex]::Matches($UiText, '\bcat\w+:AddTab\(')).Count
-    $ToggleCount = ([regex]::Matches($UiText, ':AddToggle\(')).Count
+    $ModuleCount = ([regex]::Matches($UiText, 'Window:AddTab\(')).Count
+    $TabCount = ([regex]::Matches($UiText, ':AddSubTab\(|\bcat\w+:AddTab\(')).Count
+    $ToggleCount = ([regex]::Matches($UiText, ':AddToggle\(|:AddCheckbox\(')).Count
     $DepBoxCount = ([regex]::Matches($UiText, ':AddDependencyBox\(')).Count
 }
 
@@ -283,5 +285,5 @@ if (-not $Quiet) {
     $TotalLines = ($Bundle -split "`n").Count
     $Kb = [Math]::Round($Bundle.Length / 1024.0, 1)
     Write-Host "[Fluffy LinkStart] Built main.lua: $TotalLines lines ($Kb KB) | Block check: OK"
-    Write-Host "[Fluffy LinkStart] UI metrics: $TabCount tabs | $ToggleCount toggles | $DepBoxCount dependency boxes"
+    Write-Host "[Fluffy LinkStart] UI metrics: $ModuleCount modules | $TabCount sub-tabs | $ToggleCount toggles/checkboxes | $DepBoxCount dependency boxes"
 }
