@@ -74,6 +74,235 @@ do (function()
 	end)
 
 	-- ========================================================================
+	-- 1B. TAMPERWATCH & CLIENTERROR TELEMETRY BYPASS
+	-- ========================================================================
+	-- Game builds >= PlaceVersion 3854 (F1) / 2504 (F2) monitor:
+	--   1) Torso/Head CanCollide=false held >=3s while onFeet OR toggled 20+ times in 5s (TamperWatch)
+	--   2) LocalPlayer.Idled connection cut (TamperWatch - NEVER touch LocalPlayer.Idled!)
+	--   3) Humanoid.WalkSpeed deviation (CombatClient)
+	-- Layer 1: Single-install zero-reentrancy __namecall guard blocking "[tamper]" on Remotes.ClientError.
+	-- Layer 2: Disable ONLY TamperWatch's watchNoclip listeners via getconnections (keep Idled intact).
+	local getCharBaseParts = ClientCtx.getCharBaseParts
+	local function restoreSolidTorsoAndHead(ch, partsOpt)
+		local parts = partsOpt or (type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants())
+		for _, p in ipairs(parts) do
+			if p.Parent and p:IsA("BasePart") and (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
+				p.CanCollide = true
+			end
+		end
+	end
+
+	local tamperBypassState = {
+		namecallInstalled = false,
+		connsDisarmed = 0,
+		ceRefReady = false,
+		suppressedCount = function()
+			local genv = (type(getgenv) == "function" and getgenv()) or _G
+			local tg = genv._FluffyTamperGuard
+			return tg and tg.suppressed or 0
+		end,
+	}
+	ClientCtx.TamperBypass = tamperBypassState
+
+	pcall(function()
+		local genv = (type(getgenv) == "function" and getgenv()) or _G
+		genv._FluffyTamperGuard = genv._FluffyTamperGuard or {}
+		local tg = genv._FluffyTamperGuard
+		tg.active = true
+		tg.suppressed = tg.suppressed or 0
+
+		local remotesWatched = setmetatable({}, { __mode = "k" })
+		local function watchRemotesFolder(rf)
+			if not rf or remotesWatched[rf] then return end
+			remotesWatched[rf] = true
+			regConn(rf.ChildAdded:Connect(function(child)
+				if not isAliveEpoch() then return end
+				if child and child.Name == "ClientError" and child:IsA("RemoteEvent") then
+					tg.ceRef = child
+					tamperBypassState.ceRefReady = true
+				end
+			end))
+		end
+
+		local function refreshClientErrorRef()
+			local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+			if remotes then
+				watchRemotesFolder(remotes)
+			end
+			local ce = remotes and remotes:FindFirstChild("ClientError")
+			if ce and ce:IsA("RemoteEvent") then
+				tg.ceRef = ce
+				tamperBypassState.ceRefReady = true
+				return ce
+			end
+			tamperBypassState.ceRefReady = (tg.ceRef ~= nil and tg.ceRef.Parent ~= nil)
+			return tg.ceRef
+		end
+		tamperBypassState.refreshCeRef = refreshClientErrorRef
+		refreshClientErrorRef()
+
+		-- Keep ceRef updated outside __namecall so the hook never invokes Instance methods.
+		regConn(ReplicatedStorage.ChildAdded:Connect(function(child)
+			if not isAliveEpoch() then return end
+			if child and child.Name == "Remotes" then
+				refreshClientErrorRef()
+			end
+		end))
+
+		tg.shouldSuppress = function(msg)
+			if type(msg) ~= "string" then return false end
+			local low = string.lower(msg)
+			return string.find(low, "[tamper]", 1, true) ~= nil
+				or string.find(low, "over the anticheat's top", 1, true) ~= nil
+		end
+
+		if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+			if (not tg.namecallHooked) or (tg.hookVer ~= 2) then
+				local checkCallerFn = checkcaller
+				if type(checkCallerFn) ~= "function" then
+					checkCallerFn = function()
+						return false
+					end
+				end
+				local wrapClosure = newcclosure
+				if type(wrapClosure) ~= "function" then
+					wrapClosure = function(f)
+						return f
+					end
+				end
+				local getMethodFn = getnamecallmethod
+				local rawEqFn = rawequal
+				local origNamecall
+				local function namecallFilter(self, ...)
+					if tg.active then
+						local method = getMethodFn()
+						if method == "FireServer" and not checkCallerFn() then
+							local ce = tg.ceRef
+							if ce ~= nil and rawEqFn(self, ce) then
+								local msg = select(1, ...)
+								local pred = tg.shouldSuppress
+								if type(pred) == "function" and pred(msg) then
+									tg.suppressed = (tg.suppressed or 0) + 1
+									tg.lastMsg = msg
+									tg.lastAt = os.clock()
+									return
+								end
+							end
+						end
+					end
+					return origNamecall(self, ...)
+				end
+				origNamecall = hookmetamethod(game, "__namecall", wrapClosure(namecallFilter))
+				tg.origNamecall = origNamecall
+				tg.namecallHooked = true
+				tg.hookVer = 2
+			end
+			tamperBypassState.namecallInstalled = true
+		end
+
+		regCleanup(function()
+			-- Restore solid Torso/Head collision before disabling the tamper hook so Unload cannot strand non-solid parts.
+			S.player.noclip = false
+			if type(ClientCtx.clearNoclipOwners) == "function" then
+				pcall(ClientCtx.clearNoclipOwners)
+			elseif type(ClientCtx.setNoclipOwner) == "function" then
+				for _, owner in ipairs({ "Glide", "Combat", "FishUG" }) do
+					pcall(ClientCtx.setNoclipOwner, owner, false)
+				end
+			end
+			ClientCtx._noclipDirty = false
+			local chNow = getChar()
+			local overlapping = chNow and type(ClientCtx.isCharOverlappingSolid) == "function"
+				and ClientCtx.isCharOverlappingSolid(chNow)
+			if chNow and not overlapping then
+				restoreSolidTorsoAndHead(chNow)
+			end
+			tg.active = false
+		end)
+	end)
+
+	local function readConnProp(conn, prop)
+		local ok, val = pcall(function()
+			return conn[prop]
+		end)
+		if ok then
+			return val
+		end
+		return nil
+	end
+
+	local function isTamperWatchConn(conn)
+		if readConnProp(conn, "ForeignState") == true then return false end
+		local fn = readConnProp(conn, "Function")
+		if type(fn) ~= "function" then return false end
+		if type(debug) ~= "table" or type(debug.info) ~= "function" then return false end
+		local okInfo, src = pcall(debug.info, fn, "s")
+		if not okInfo or type(src) ~= "string" then return false end
+		return string.find(src, "TamperWatch", 1, true) ~= nil
+	end
+
+	local function disarmSignalTamperWatch(sig)
+		if type(getconnections) ~= "function" or not sig then return 0 end
+		local disabled = 0
+		local okList, list = pcall(getconnections, sig)
+		if not okList or type(list) ~= "table" then return 0 end
+		for _, conn in ipairs(list) do
+			if readConnProp(conn, "Enabled") ~= false and isTamperWatchConn(conn) then
+				local okDis = pcall(function()
+					conn:Disable()
+				end)
+				if okDis then
+					disabled = disabled + 1
+				end
+			end
+		end
+		return disabled
+	end
+
+	local function disarmTamperWatch(ch)
+		if not isAliveEpoch() or type(getconnections) ~= "function" then return end
+		-- Never touch LocalPlayer.Idled! Only disable watchNoclip CharacterAdded & CanCollide listeners.
+		local count = disarmSignalTamperWatch(LocalPlayer.CharacterAdded)
+		local targetChar = ch or getChar()
+		if targetChar then
+			for _, partName in ipairs({ "Torso", "Head", "UpperTorso", "LowerTorso" }) do
+				local part = targetChar:FindFirstChild(partName)
+				if part and part:IsA("BasePart") then
+					local okSig, sig = pcall(part.GetPropertyChangedSignal, part, "CanCollide")
+					if okSig and sig then
+						count = count + disarmSignalTamperWatch(sig)
+					end
+				end
+			end
+		end
+		if count > 0 then
+			tamperBypassState.connsDisarmed = tamperBypassState.connsDisarmed + count
+		end
+	end
+
+	disarmTamperWatch(getChar())
+	regConn(LocalPlayer.CharacterAdded:Connect(function(newCh)
+		if not isAliveEpoch() then return end
+		disarmTamperWatch(newCh)
+		task.delay(0.35, function()
+			if isAliveEpoch() and getChar() == newCh then
+				disarmTamperWatch(newCh)
+			end
+		end)
+	end))
+	spawnLoop("TamperWatchDisarmSync", function()
+		if type(tamperBypassState.refreshCeRef) == "function" then
+			local genv = (type(getgenv) == "function" and getgenv()) or _G
+			local tg = genv._FluffyTamperGuard
+			if not tg or not tg.ceRef or not tg.ceRef.Parent then
+				tamperBypassState.refreshCeRef()
+			end
+		end
+		disarmTamperWatch(getChar())
+		task.wait(2.5)
+	end)
+
+	-- ========================================================================
 	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Admins, GameMaster, CmdrModerator, Invisible)
 	-- ========================================================================
 	local function getStaffReason(pl)
@@ -431,7 +660,6 @@ do (function()
 	end)
 
 	-- Zero-Fling Safe Noclip loop (Stepped) — never restores CanCollide=true while overlapping solid parts
-	local getCharBaseParts = ClientCtx.getCharBaseParts
 	local wasNoclipOn = false
 	local postRestoreClampUntil = 0
 	regConn(RunService.Stepped:Connect(function()
@@ -440,6 +668,7 @@ do (function()
 		local ch = getChar()
 		if not ch then
 			wasNoclipOn = false
+			ClientCtx._noclipDirty = false
 			return
 		end
 		local hrp = getHRP(ch)
@@ -449,6 +678,7 @@ do (function()
 		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
 		if active then
 			wasNoclipOn = true
+			ClientCtx._noclipDirty = false
 			local parts = type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants()
 			for _, p in ipairs(parts) do
 				if p.Parent and p:IsA("BasePart") and p.CanCollide then
@@ -461,7 +691,7 @@ do (function()
 					hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 10, vel.Z)
 				end
 			end
-		elseif wasNoclipOn then
+		elseif wasNoclipOn or ClientCtx._noclipDirty then
 			local overlapping = type(ClientCtx.isCharOverlappingSolid) == "function"
 				and ClientCtx.isCharOverlappingSolid(ch)
 			local parts = type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants()
@@ -474,11 +704,8 @@ do (function()
 				return
 			end
 			wasNoclipOn = false
-			for _, p in ipairs(parts) do
-				if p.Parent and p:IsA("BasePart") and (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
-					p.CanCollide = true
-				end
-			end
+			ClientCtx._noclipDirty = false
+			restoreSolidTorsoAndHead(ch, parts)
 			postRestoreClampUntil = now + 0.35
 		end
 		if hrp and now < postRestoreClampUntil and not apJumping then

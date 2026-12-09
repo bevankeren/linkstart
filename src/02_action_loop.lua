@@ -654,7 +654,7 @@ do (function()
 				end)
 			elseif horizDist > 0.55 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 16, 48)
+				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 				local step = math.min(horizDist, followSpd * dt, tonumber(S.travel.safeStepMax) or 1.4)
 				local flatDir = flatToGoal.Unit
 				local nextX = hrp.Position.X + flatDir.X * step

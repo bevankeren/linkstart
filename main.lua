@@ -1151,6 +1151,7 @@ local function setNoclipOwner(owner, on)
 	end
 	_noclipOwners[owner] = want
 	if want then
+		ClientCtx._noclipDirty = true
 		local ch = getChar()
 		if ch then
 			for _, p in ipairs(getCharBaseParts(ch)) do
@@ -1160,6 +1161,10 @@ local function setNoclipOwner(owner, on)
 			end
 		end
 	end
+end
+
+local function clearNoclipOwners()
+	table.clear(_noclipOwners)
 end
 
 local function isNoclipActive()
@@ -1325,8 +1330,8 @@ task.spawn(function()
 			ms.lastCorrectionDist = disp
 			ms.lastClassification = "server-correction"
 			if S.guard.serverMoveBackoff then
-				local curCap = ms.speedCap or tonumber(S.travel.glideSpeed) or 42
-				local nextCap = math.max(22, math.floor(curCap * 0.80))
+				local curCap = math.min(24, ms.speedCap or tonumber(S.travel.glideSpeed) or 24)
+				local nextCap = math.max(14, math.floor(curCap * 0.80))
 				ms.speedCap = nextCap
 				ms.effectiveSpeed = nextCap
 			end
@@ -1618,7 +1623,7 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	if type(cap) == "number" and cap > 0 then
 		baseSpeed = math.min(baseSpeed, cap)
 	end
-	baseSpeed = math.clamp(baseSpeed, 14, 65)
+	baseSpeed = math.clamp(baseSpeed, 14, 24)
 	ms.effectiveSpeed = baseSpeed
 
 	setPhysicsHold("Glide", true)
@@ -1727,7 +1732,7 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			-- Gently recover ServerMove speedCap after 8s clean
 			if type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) >= 8 and (now - lastRecoverAt) >= 6 then
 				lastRecoverAt = now
-				local targetCap = tonumber(S.travel.glideSpeed) or 24
+				local targetCap = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 				if ms.speedCap < targetCap then
 					ms.speedCap = math.min(targetCap, ms.speedCap + 2)
 					ms.effectiveSpeed = ms.speedCap
@@ -2041,6 +2046,7 @@ ClientCtx.getSpawnZoneCFrame= getSpawnZoneCFrame
 ClientCtx.getSpawnZoneForMob= getSpawnZoneForMob
 ClientCtx.getCharBaseParts  = getCharBaseParts
 ClientCtx.setNoclipOwner    = setNoclipOwner
+ClientCtx.clearNoclipOwners = clearNoclipOwners
 ClientCtx.isNoclipActive    = isNoclipActive
 ClientCtx.isCharOverlappingSolid = isCharOverlappingSolid
 ClientCtx.setPhysicsHold    = setPhysicsHold
@@ -2228,7 +2234,7 @@ local function glideDirectGroundedNoclip(mySeq, targetPos, speedOpt, faceTargetP
 	ClientCtx.MovementStatus.quarantineState = "GLIDE"
 	ClientCtx.MovementStatus.lastMode = "NOCLIP_PASS"
 
-	local spd = math.clamp(tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 44, 20, 46)
+	local spd = math.clamp(tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24, 14, 24)
 	local startPos = hrp.Position
 	local totalFlat = Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z).Magnitude
 	local lastT = os.clock()
@@ -2310,7 +2316,7 @@ end
 
 -- Safe 2-step travel to Floor 1 BossDoor (Illfang):
 -- Step 1: 100% grounded glide to Aldric at BaseCamp (reaches Labyrinth elevation Y~47 without triggering anti-fly).
--- Step 2: Noclip along Labyrinth floor (Y=48.5, <=46 st/s) directly to BossDoor (0, 48.5, -2152).
+-- Step 2: Noclip along Labyrinth floor (Y=48.5, <=24 st/s) directly to BossDoor (0, 48.5, -2152).
 function ClientCtx.travelToF1BossDoor(mySeq)
 	if not mySeq then
 		cancelMove()
@@ -2344,7 +2350,7 @@ function ClientCtx.travelToF1BossDoor(mySeq)
 		-- Step 2: Labyrinth floor Noclip along Y = 48.5 straight to BossDoor (0, 48.5, -2152)
 		notify("Travel", "Step 2/2: Labyrinth floor -> F1 BossDoor...", 3.0)
 		local targetPos = Vector3.new(0, 48.5, -2152)
-		local speed = math.clamp(tonumber(S.travel.glideSpeed) or 44, 24, 46)
+		local speed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 		setNoclipOwner("Glide", true)
 		_moveActive = true
 		ClientCtx.MovementStatus.active = true
@@ -3372,7 +3378,7 @@ do (function()
 				end)
 			elseif horizDist > 0.55 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 16, 48)
+				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 				local step = math.min(horizDist, followSpd * dt, tonumber(S.travel.safeStepMax) or 1.4)
 				local flatDir = flatToGoal.Unit
 				local nextX = hrp.Position.X + flatDir.X * step
@@ -14161,6 +14167,235 @@ do (function()
 	end)
 
 	-- ========================================================================
+	-- 1B. TAMPERWATCH & CLIENTERROR TELEMETRY BYPASS
+	-- ========================================================================
+	-- Game builds >= PlaceVersion 3854 (F1) / 2504 (F2) monitor:
+	--   1) Torso/Head CanCollide=false held >=3s while onFeet OR toggled 20+ times in 5s (TamperWatch)
+	--   2) LocalPlayer.Idled connection cut (TamperWatch - NEVER touch LocalPlayer.Idled!)
+	--   3) Humanoid.WalkSpeed deviation (CombatClient)
+	-- Layer 1: Single-install zero-reentrancy __namecall guard blocking "[tamper]" on Remotes.ClientError.
+	-- Layer 2: Disable ONLY TamperWatch's watchNoclip listeners via getconnections (keep Idled intact).
+	local getCharBaseParts = ClientCtx.getCharBaseParts
+	local function restoreSolidTorsoAndHead(ch, partsOpt)
+		local parts = partsOpt or (type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants())
+		for _, p in ipairs(parts) do
+			if p.Parent and p:IsA("BasePart") and (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
+				p.CanCollide = true
+			end
+		end
+	end
+
+	local tamperBypassState = {
+		namecallInstalled = false,
+		connsDisarmed = 0,
+		ceRefReady = false,
+		suppressedCount = function()
+			local genv = (type(getgenv) == "function" and getgenv()) or _G
+			local tg = genv._FluffyTamperGuard
+			return tg and tg.suppressed or 0
+		end,
+	}
+	ClientCtx.TamperBypass = tamperBypassState
+
+	pcall(function()
+		local genv = (type(getgenv) == "function" and getgenv()) or _G
+		genv._FluffyTamperGuard = genv._FluffyTamperGuard or {}
+		local tg = genv._FluffyTamperGuard
+		tg.active = true
+		tg.suppressed = tg.suppressed or 0
+
+		local remotesWatched = setmetatable({}, { __mode = "k" })
+		local function watchRemotesFolder(rf)
+			if not rf or remotesWatched[rf] then return end
+			remotesWatched[rf] = true
+			regConn(rf.ChildAdded:Connect(function(child)
+				if not isAliveEpoch() then return end
+				if child and child.Name == "ClientError" and child:IsA("RemoteEvent") then
+					tg.ceRef = child
+					tamperBypassState.ceRefReady = true
+				end
+			end))
+		end
+
+		local function refreshClientErrorRef()
+			local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+			if remotes then
+				watchRemotesFolder(remotes)
+			end
+			local ce = remotes and remotes:FindFirstChild("ClientError")
+			if ce and ce:IsA("RemoteEvent") then
+				tg.ceRef = ce
+				tamperBypassState.ceRefReady = true
+				return ce
+			end
+			tamperBypassState.ceRefReady = (tg.ceRef ~= nil and tg.ceRef.Parent ~= nil)
+			return tg.ceRef
+		end
+		tamperBypassState.refreshCeRef = refreshClientErrorRef
+		refreshClientErrorRef()
+
+		-- Keep ceRef updated outside __namecall so the hook never invokes Instance methods.
+		regConn(ReplicatedStorage.ChildAdded:Connect(function(child)
+			if not isAliveEpoch() then return end
+			if child and child.Name == "Remotes" then
+				refreshClientErrorRef()
+			end
+		end))
+
+		tg.shouldSuppress = function(msg)
+			if type(msg) ~= "string" then return false end
+			local low = string.lower(msg)
+			return string.find(low, "[tamper]", 1, true) ~= nil
+				or string.find(low, "over the anticheat's top", 1, true) ~= nil
+		end
+
+		if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+			if (not tg.namecallHooked) or (tg.hookVer ~= 2) then
+				local checkCallerFn = checkcaller
+				if type(checkCallerFn) ~= "function" then
+					checkCallerFn = function()
+						return false
+					end
+				end
+				local wrapClosure = newcclosure
+				if type(wrapClosure) ~= "function" then
+					wrapClosure = function(f)
+						return f
+					end
+				end
+				local getMethodFn = getnamecallmethod
+				local rawEqFn = rawequal
+				local origNamecall
+				local function namecallFilter(self, ...)
+					if tg.active then
+						local method = getMethodFn()
+						if method == "FireServer" and not checkCallerFn() then
+							local ce = tg.ceRef
+							if ce ~= nil and rawEqFn(self, ce) then
+								local msg = select(1, ...)
+								local pred = tg.shouldSuppress
+								if type(pred) == "function" and pred(msg) then
+									tg.suppressed = (tg.suppressed or 0) + 1
+									tg.lastMsg = msg
+									tg.lastAt = os.clock()
+									return
+								end
+							end
+						end
+					end
+					return origNamecall(self, ...)
+				end
+				origNamecall = hookmetamethod(game, "__namecall", wrapClosure(namecallFilter))
+				tg.origNamecall = origNamecall
+				tg.namecallHooked = true
+				tg.hookVer = 2
+			end
+			tamperBypassState.namecallInstalled = true
+		end
+
+		regCleanup(function()
+			-- Restore solid Torso/Head collision before disabling the tamper hook so Unload cannot strand non-solid parts.
+			S.player.noclip = false
+			if type(ClientCtx.clearNoclipOwners) == "function" then
+				pcall(ClientCtx.clearNoclipOwners)
+			elseif type(ClientCtx.setNoclipOwner) == "function" then
+				for _, owner in ipairs({ "Glide", "Combat", "FishUG" }) do
+					pcall(ClientCtx.setNoclipOwner, owner, false)
+				end
+			end
+			ClientCtx._noclipDirty = false
+			local chNow = getChar()
+			local overlapping = chNow and type(ClientCtx.isCharOverlappingSolid) == "function"
+				and ClientCtx.isCharOverlappingSolid(chNow)
+			if chNow and not overlapping then
+				restoreSolidTorsoAndHead(chNow)
+			end
+			tg.active = false
+		end)
+	end)
+
+	local function readConnProp(conn, prop)
+		local ok, val = pcall(function()
+			return conn[prop]
+		end)
+		if ok then
+			return val
+		end
+		return nil
+	end
+
+	local function isTamperWatchConn(conn)
+		if readConnProp(conn, "ForeignState") == true then return false end
+		local fn = readConnProp(conn, "Function")
+		if type(fn) ~= "function" then return false end
+		if type(debug) ~= "table" or type(debug.info) ~= "function" then return false end
+		local okInfo, src = pcall(debug.info, fn, "s")
+		if not okInfo or type(src) ~= "string" then return false end
+		return string.find(src, "TamperWatch", 1, true) ~= nil
+	end
+
+	local function disarmSignalTamperWatch(sig)
+		if type(getconnections) ~= "function" or not sig then return 0 end
+		local disabled = 0
+		local okList, list = pcall(getconnections, sig)
+		if not okList or type(list) ~= "table" then return 0 end
+		for _, conn in ipairs(list) do
+			if readConnProp(conn, "Enabled") ~= false and isTamperWatchConn(conn) then
+				local okDis = pcall(function()
+					conn:Disable()
+				end)
+				if okDis then
+					disabled = disabled + 1
+				end
+			end
+		end
+		return disabled
+	end
+
+	local function disarmTamperWatch(ch)
+		if not isAliveEpoch() or type(getconnections) ~= "function" then return end
+		-- Never touch LocalPlayer.Idled! Only disable watchNoclip CharacterAdded & CanCollide listeners.
+		local count = disarmSignalTamperWatch(LocalPlayer.CharacterAdded)
+		local targetChar = ch or getChar()
+		if targetChar then
+			for _, partName in ipairs({ "Torso", "Head", "UpperTorso", "LowerTorso" }) do
+				local part = targetChar:FindFirstChild(partName)
+				if part and part:IsA("BasePart") then
+					local okSig, sig = pcall(part.GetPropertyChangedSignal, part, "CanCollide")
+					if okSig and sig then
+						count = count + disarmSignalTamperWatch(sig)
+					end
+				end
+			end
+		end
+		if count > 0 then
+			tamperBypassState.connsDisarmed = tamperBypassState.connsDisarmed + count
+		end
+	end
+
+	disarmTamperWatch(getChar())
+	regConn(LocalPlayer.CharacterAdded:Connect(function(newCh)
+		if not isAliveEpoch() then return end
+		disarmTamperWatch(newCh)
+		task.delay(0.35, function()
+			if isAliveEpoch() and getChar() == newCh then
+				disarmTamperWatch(newCh)
+			end
+		end)
+	end))
+	spawnLoop("TamperWatchDisarmSync", function()
+		if type(tamperBypassState.refreshCeRef) == "function" then
+			local genv = (type(getgenv) == "function" and getgenv()) or _G
+			local tg = genv._FluffyTamperGuard
+			if not tg or not tg.ceRef or not tg.ceRef.Parent then
+				tamperBypassState.refreshCeRef()
+			end
+		end
+		disarmTamperWatch(getChar())
+		task.wait(2.5)
+	end)
+
+	-- ========================================================================
 	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Admins, GameMaster, CmdrModerator, Invisible)
 	-- ========================================================================
 	local function getStaffReason(pl)
@@ -14518,7 +14753,6 @@ do (function()
 	end)
 
 	-- Zero-Fling Safe Noclip loop (Stepped) — never restores CanCollide=true while overlapping solid parts
-	local getCharBaseParts = ClientCtx.getCharBaseParts
 	local wasNoclipOn = false
 	local postRestoreClampUntil = 0
 	regConn(RunService.Stepped:Connect(function()
@@ -14527,6 +14761,7 @@ do (function()
 		local ch = getChar()
 		if not ch then
 			wasNoclipOn = false
+			ClientCtx._noclipDirty = false
 			return
 		end
 		local hrp = getHRP(ch)
@@ -14536,6 +14771,7 @@ do (function()
 		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
 		if active then
 			wasNoclipOn = true
+			ClientCtx._noclipDirty = false
 			local parts = type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants()
 			for _, p in ipairs(parts) do
 				if p.Parent and p:IsA("BasePart") and p.CanCollide then
@@ -14548,7 +14784,7 @@ do (function()
 					hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 10, vel.Z)
 				end
 			end
-		elseif wasNoclipOn then
+		elseif wasNoclipOn or ClientCtx._noclipDirty then
 			local overlapping = type(ClientCtx.isCharOverlappingSolid) == "function"
 				and ClientCtx.isCharOverlappingSolid(ch)
 			local parts = type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants()
@@ -14561,11 +14797,8 @@ do (function()
 				return
 			end
 			wasNoclipOn = false
-			for _, p in ipairs(parts) do
-				if p.Parent and p:IsA("BasePart") and (p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
-					p.CanCollide = true
-				end
-			end
+			ClientCtx._noclipDirty = false
+			restoreSolidTorsoAndHead(ch, parts)
 			postRestoreClampUntil = now + 0.35
 		end
 		if hrp and now < postRestoreClampUntil and not apJumping then
@@ -16459,9 +16692,13 @@ do (function()
 			end })
 
 			gbR:AddSlider("GlideSpeed", {
-				Text = "Glide Speed", Default = S.travel.glideSpeed, Min = 20, Max = 85, Rounding = 0, Suffix = " st/s",
-				Tooltip = "Terrain-hugging safe glide (keep <= 48 st/s to avoid ServerMove)",
-				Callback = function(v) S.travel.glideSpeed = v; S.ui.glideSpeed = v end,
+				Text = "Glide Speed", Default = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24), Min = 14, Max = 24, Rounding = 0, Suffix = " st/s",
+				Tooltip = "Terrain-hugging safe glide (hard-capped <= 24 st/s)",
+				Callback = function(v)
+					local spd = math.clamp(tonumber(v) or 24, 14, 24)
+					S.travel.glideSpeed = spd
+					S.ui.glideSpeed = spd
+				end,
 			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
 			gbR:AddDivider("Server")
@@ -16514,7 +16751,7 @@ do (function()
 			depProx:SetupDependencies({ { tgProx, true } })
 			depProx:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
 			gbL:AddDivider("Telemetry")
-			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 48 | Corrections: 0", true)
+			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 24 | Corrections: 0", true)
 
 			local tgWh = gbR:AddToggle("WebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
 			local depWh = gbR:AddDependencyBox()
@@ -16811,6 +17048,8 @@ do (function()
 				SaveManager:SetFolder("Fluffy/LinkStart")
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
+				S.travel.glideSpeed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
+				S.ui.glideSpeed = S.travel.glideSpeed
 			end)
 		end
 

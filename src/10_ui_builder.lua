@@ -814,9 +814,13 @@ do (function()
 			end })
 
 			gbR:AddSlider("GlideSpeed", {
-				Text = "Glide Speed", Default = S.travel.glideSpeed, Min = 20, Max = 85, Rounding = 0, Suffix = " st/s",
-				Tooltip = "Terrain-hugging safe glide (keep <= 48 st/s to avoid ServerMove)",
-				Callback = function(v) S.travel.glideSpeed = v; S.ui.glideSpeed = v end,
+				Text = "Glide Speed", Default = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24), Min = 14, Max = 24, Rounding = 0, Suffix = " st/s",
+				Tooltip = "Terrain-hugging safe glide (hard-capped <= 24 st/s)",
+				Callback = function(v)
+					local spd = math.clamp(tonumber(v) or 24, 14, 24)
+					S.travel.glideSpeed = spd
+					S.ui.glideSpeed = spd
+				end,
 			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
 			gbR:AddDivider("Server")
@@ -869,7 +873,7 @@ do (function()
 			depProx:SetupDependencies({ { tgProx, true } })
 			depProx:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
 			gbL:AddDivider("Telemetry")
-			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 48 | Corrections: 0", true)
+			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 24 | Corrections: 0", true)
 
 			local tgWh = gbR:AddToggle("WebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
 			local depWh = gbR:AddDependencyBox()
@@ -1166,6 +1170,8 @@ do (function()
 				SaveManager:SetFolder("Fluffy/LinkStart")
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
+				S.travel.glideSpeed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
+				S.ui.glideSpeed = S.travel.glideSpeed
 			end)
 		end
 

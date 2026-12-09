@@ -1151,6 +1151,7 @@ local function setNoclipOwner(owner, on)
 	end
 	_noclipOwners[owner] = want
 	if want then
+		ClientCtx._noclipDirty = true
 		local ch = getChar()
 		if ch then
 			for _, p in ipairs(getCharBaseParts(ch)) do
@@ -1160,6 +1161,10 @@ local function setNoclipOwner(owner, on)
 			end
 		end
 	end
+end
+
+local function clearNoclipOwners()
+	table.clear(_noclipOwners)
 end
 
 local function isNoclipActive()
@@ -1325,8 +1330,8 @@ task.spawn(function()
 			ms.lastCorrectionDist = disp
 			ms.lastClassification = "server-correction"
 			if S.guard.serverMoveBackoff then
-				local curCap = ms.speedCap or tonumber(S.travel.glideSpeed) or 42
-				local nextCap = math.max(22, math.floor(curCap * 0.80))
+				local curCap = math.min(24, ms.speedCap or tonumber(S.travel.glideSpeed) or 24)
+				local nextCap = math.max(14, math.floor(curCap * 0.80))
 				ms.speedCap = nextCap
 				ms.effectiveSpeed = nextCap
 			end
@@ -1618,7 +1623,7 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	if type(cap) == "number" and cap > 0 then
 		baseSpeed = math.min(baseSpeed, cap)
 	end
-	baseSpeed = math.clamp(baseSpeed, 14, 65)
+	baseSpeed = math.clamp(baseSpeed, 14, 24)
 	ms.effectiveSpeed = baseSpeed
 
 	setPhysicsHold("Glide", true)
@@ -1727,7 +1732,7 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			-- Gently recover ServerMove speedCap after 8s clean
 			if type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) >= 8 and (now - lastRecoverAt) >= 6 then
 				lastRecoverAt = now
-				local targetCap = tonumber(S.travel.glideSpeed) or 24
+				local targetCap = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 				if ms.speedCap < targetCap then
 					ms.speedCap = math.min(targetCap, ms.speedCap + 2)
 					ms.effectiveSpeed = ms.speedCap
@@ -2041,6 +2046,7 @@ ClientCtx.getSpawnZoneCFrame= getSpawnZoneCFrame
 ClientCtx.getSpawnZoneForMob= getSpawnZoneForMob
 ClientCtx.getCharBaseParts  = getCharBaseParts
 ClientCtx.setNoclipOwner    = setNoclipOwner
+ClientCtx.clearNoclipOwners = clearNoclipOwners
 ClientCtx.isNoclipActive    = isNoclipActive
 ClientCtx.isCharOverlappingSolid = isCharOverlappingSolid
 ClientCtx.setPhysicsHold    = setPhysicsHold
@@ -2228,7 +2234,7 @@ local function glideDirectGroundedNoclip(mySeq, targetPos, speedOpt, faceTargetP
 	ClientCtx.MovementStatus.quarantineState = "GLIDE"
 	ClientCtx.MovementStatus.lastMode = "NOCLIP_PASS"
 
-	local spd = math.clamp(tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 44, 20, 46)
+	local spd = math.clamp(tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24, 14, 24)
 	local startPos = hrp.Position
 	local totalFlat = Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z).Magnitude
 	local lastT = os.clock()
@@ -2310,7 +2316,7 @@ end
 
 -- Safe 2-step travel to Floor 1 BossDoor (Illfang):
 -- Step 1: 100% grounded glide to Aldric at BaseCamp (reaches Labyrinth elevation Y~47 without triggering anti-fly).
--- Step 2: Noclip along Labyrinth floor (Y=48.5, <=46 st/s) directly to BossDoor (0, 48.5, -2152).
+-- Step 2: Noclip along Labyrinth floor (Y=48.5, <=24 st/s) directly to BossDoor (0, 48.5, -2152).
 function ClientCtx.travelToF1BossDoor(mySeq)
 	if not mySeq then
 		cancelMove()
@@ -2344,7 +2350,7 @@ function ClientCtx.travelToF1BossDoor(mySeq)
 		-- Step 2: Labyrinth floor Noclip along Y = 48.5 straight to BossDoor (0, 48.5, -2152)
 		notify("Travel", "Step 2/2: Labyrinth floor -> F1 BossDoor...", 3.0)
 		local targetPos = Vector3.new(0, 48.5, -2152)
-		local speed = math.clamp(tonumber(S.travel.glideSpeed) or 44, 24, 46)
+		local speed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 		setNoclipOwner("Glide", true)
 		_moveActive = true
 		ClientCtx.MovementStatus.active = true
