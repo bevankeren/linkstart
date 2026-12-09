@@ -1444,6 +1444,24 @@ local function isInsideF1Town(p)
 	return math.abs(p.X) <= 252 and p.Z >= -186 and p.Z <= 302
 end
 
+-- Verified Floor 2 Urbus boundary & gates (measured on PlaceVersion 2485 from
+-- Workspace.Floor2Parts.Urbus.Rim: minX=-237, maxX=236, minZ=-235, maxZ=234; 4 UrbusGatehouse arches at +-230).
+local F2_URBUS_GATES = {
+	{ mid = Vector3.new(0, 1.0, -230),   outP = Vector3.new(0, 1.0, -264),    inP = Vector3.new(0, 1.0, -192) },
+	{ mid = Vector3.new(0, 1.0, 230),    outP = Vector3.new(0, 1.0, 264),     inP = Vector3.new(0, 1.0, 192) },
+	{ mid = Vector3.new(230, 1.0, 0),    outP = Vector3.new(264, 1.0, 0),     inP = Vector3.new(192, 1.0, 0) },
+	{ mid = Vector3.new(-230, 1.0, 0),   outP = Vector3.new(-264, 1.0, 0),    inP = Vector3.new(-192, 1.0, 0) },
+}
+
+local function isInsideF2Urbus(p)
+	return math.abs(p.X) <= 228 and math.abs(p.Z) <= 226
+end
+
+local TOWN_WALL_ROUTERS = {
+	[1] = { isInside = isInsideF1Town, gates = F1_TOWN_GATES },
+	[2] = { isInside = isInsideF2Urbus, gates = F2_URBUS_GATES },
+}
+
 -- Compute smart NavMesh waypoints via PathfindingService:
 -- * Direct path up to 480 studs (automatically routes around Town Walls, through Gates, around Windmills & Hollow Mountains!)
 -- * 8-direction radial goal/start snap so indoor NPCs (Blacksmith, Tailor, FoodShop) ALWAYS resolve PathStatus.Success
@@ -1491,12 +1509,13 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 		return nil
 	end
 
-	-- 0) Mandatory F1 Town Gate router when crossing Town.Wall (prevents Roblox NavMesh phantom seam tunneling through TownWall.Stone)
+	-- 0) Mandatory Town Gate router when crossing F1 Town.Wall or F2 Urbus.Rim (prevents NavMesh wall/seam tunneling)
 	local curFloorNum = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
-	if curFloorNum == 1 and (isInsideF1Town(fromPos) ~= isInsideF1Town(goalPos)) then
-		local sIn = isInsideF1Town(fromPos)
+	local wallRouter = TOWN_WALL_ROUTERS[curFloorNum]
+	if wallRouter and (wallRouter.isInside(fromPos) ~= wallRouter.isInside(goalPos)) then
+		local sIn = wallRouter.isInside(fromPos)
 		local bestGate, bestScore = nil, math.huge
-		for _, g in ipairs(F1_TOWN_GATES) do
+		for _, g in ipairs(wallRouter.gates) do
 			local sc = Vector3.new(fromPos.X - g.mid.X, 0, fromPos.Z - g.mid.Z).Magnitude
 				+ Vector3.new(goalPos.X - g.mid.X, 0, goalPos.Z - g.mid.Z).Magnitude
 			if sc < bestScore then bestScore = sc; bestGate = g end
@@ -1504,7 +1523,9 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 		if bestGate then
 			local gateTarget = sIn and bestGate.outP or bestGate.inP
 			if Vector3.new(gateTarget.X - fromPos.X, 0, gateTarget.Z - fromPos.Z).Magnitude > 10 then
-				local ggy = findGroundY(gateTarget.X, gateTarget.Z, gateTarget.Y + 8, true)
+				-- Probe below gatehouse arches first so overhead stone roofs are never snapped as ground
+				local ggy = findGroundY(gateTarget.X, gateTarget.Z, gateTarget.Y + 8, false)
+					or findGroundY(gateTarget.X, gateTarget.Z, gateTarget.Y + 8, true)
 				local gPt = ggy and Vector3.new(gateTarget.X, ggy + 0.5, gateTarget.Z) or gateTarget
 				local gwps = tryPath(gPt)
 				if gwps and #gwps > 0 then
@@ -2063,14 +2084,219 @@ cancelMove = function()
 end
 ClientCtx.cancelMove = cancelMove
 
+local function getLabyrinthEntry(floorNum, levelNum)
+	local lm = LS.shared("LabyrinthMaps")
+	if type(lm) ~= "table" or type(lm.list) ~= "table" then return nil, nil end
+	for _, entry in ipairs(lm.list) do
+		if type(entry) == "table" and entry.floor == floorNum then
+			if levelNum == nil or entry.level == levelNum then
+				return entry, lm
+			end
+		end
+	end
+	return nil, lm
+end
+
+local function labCellWorldPos(entry, c, r, yOffset)
+	if not (entry and entry.origin and entry.cell) then return nil end
+	return Vector3.new(
+		entry.origin.X + (c + 0.5) * entry.cell,
+		entry.origin.Y + (yOffset or 2.5),
+		entry.origin.Z + (r + 0.5) * entry.cell
+	)
+end
+
+local function labApproachPos(entry, outset)
+	if not (entry and entry.origin and entry.cell and entry.entrance) then return nil end
+	local ent = entry.entrance
+	local cx = entry.origin.X + (ent.c + 0.5) * entry.cell
+	local cz = entry.origin.Z + (ent.r + 0.5) * entry.cell
+	local d = (entry.cell * 0.5) + (outset or 20)
+	if ent.side == "N" then
+		cz = cz - d
+	elseif ent.side == "S" then
+		cz = cz + d
+	elseif ent.side == "W" then
+		cx = cx - d
+	elseif ent.side == "E" then
+		cx = cx + d
+	end
+	return Vector3.new(cx, entry.origin.Y + 2.5, cz)
+end
+
+local function findLiveBossDoorTarget(floorNum)
+	for _, bd in ipairs(CollectionService:GetTagged("BossDoor")) do
+		if bd:IsA("Model") or bd:IsA("BasePart") then
+			local attrFloor = bd:GetAttribute("Floor")
+			if attrFloor == nil or tonumber(attrFloor) == floorNum then
+				local anchor = bd:FindFirstChild("PromptAnchor", true)
+				if anchor and anchor:IsA("Attachment") then
+					local look = bd:GetPivot().LookVector
+					local flatLook = Vector3.new(look.X, 0, look.Z)
+					local offset = flatLook.Magnitude > 0.1 and (flatLook.Unit * 7.0) or Vector3.new(0, 0, -7.0)
+					return anchor.WorldPosition + offset, bd
+				end
+				local trim = bd:FindFirstChild("Trim") or bd:FindFirstChild("Stone") or bd:FindFirstChildWhichIsA("BasePart")
+				if trim and trim:IsA("BasePart") then
+					return trim.Position, bd
+				end
+				local okP, cf = pcall(function() return bd:GetPivot() end)
+				if okP and typeof(cf) == "CFrame" then
+					return cf.Position, bd
+				end
+			end
+		end
+	end
+	local floorParts = Workspace:FindFirstChild("Floor" .. tostring(floorNum) .. "Parts")
+	local markers = floorParts and floorParts:FindFirstChild("Markers")
+	local mDoor = markers and markers:FindFirstChild("bossDoor")
+	if mDoor and mDoor:IsA("BasePart") then
+		return mDoor.Position, mDoor
+	end
+	return nil, nil
+end
+
+local function findWorldMapLabelPos(floorNum, labelName, yHint)
+	local wm = LS.shared("WorldMaps")
+	if type(wm) ~= "table" or type(wm.list) ~= "table" then return nil end
+	local targetLower = tostring(labelName):lower()
+	for _, m in ipairs(wm.list) do
+		if type(m) == "table" and m.floor == floorNum and type(m.labels) == "table" then
+			for _, lbl in ipairs(m.labels) do
+				if type(lbl) == "table" and type(lbl.name) == "string" and lbl.name:lower() == targetLower then
+					return Vector3.new(tonumber(lbl.x) or 0, tonumber(yHint) or 4, tonumber(lbl.z) or 0)
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function triggerNearestPrompt(nearPos, maxDist, preferredNames)
+	if type(fireproximityprompt) ~= "function" then return false end
+	local bestPrompt, bestScore = nil, math.huge
+	for _, inst in ipairs(Workspace:GetDescendants()) do
+		if inst:IsA("ProximityPrompt") and inst.Enabled then
+			local pPos = nil
+			local p = inst.Parent
+			if p and p:IsA("Attachment") then
+				pPos = p.WorldPosition
+			elseif p and p:IsA("BasePart") then
+				pPos = p.Position
+			elseif p and p:IsA("Model") then
+				local okP, cf = pcall(function() return p:GetPivot() end)
+				if okP and typeof(cf) == "CFrame" then pPos = cf.Position end
+			end
+			if pPos then
+				local d = (pPos - nearPos).Magnitude
+				if d <= (maxDist or 24) then
+					local bonus = 0
+					if type(preferredNames) == "table" then
+						for idx, nm in ipairs(preferredNames) do
+							if inst.Name == nm or inst.ObjectText == nm then
+								bonus = -100 + idx
+								break
+							end
+						end
+					end
+					local sc = d + bonus
+					if sc < bestScore then
+						bestScore = sc
+						bestPrompt = inst
+					end
+				end
+			end
+		end
+	end
+	if bestPrompt then
+		local okF = pcall(fireproximityprompt, bestPrompt)
+		return okF
+	end
+	return false
+end
+
+local function glideDirectGroundedNoclip(mySeq, targetPos, speedOpt, faceTargetPos)
+	local ch = getChar()
+	local hrp = getHRP(ch)
+	local hum = getHum(ch)
+	if not (ch and hrp and hum and hum.Health > 0) then return false end
+
+	setPhysicsHold("Glide", true)
+	setNoclipOwner("Glide", true)
+	_moveActive = true
+	ClientCtx.MovementStatus.active = true
+	ClientCtx.MovementStatus.quarantineState = "GLIDE"
+	ClientCtx.MovementStatus.lastMode = "NOCLIP_PASS"
+
+	local spd = math.clamp(tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 44, 20, 46)
+	local startPos = hrp.Position
+	local totalFlat = Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z).Magnitude
+	local lastT = os.clock()
+	local deadline = lastT + math.max(12, totalFlat / spd + 8)
+	local arrived = false
+
+	while isAliveEpoch() and _bossTravelSeq == mySeq and os.clock() < deadline do
+		ch = getChar()
+		hrp = getHRP(ch)
+		hum = getHum(ch)
+		if not (ch and hrp and hum and hum.Health > 0) then break end
+		if os.clock() < _movePausedUntil then break end
+
+		local dt = math.clamp(os.clock() - lastT, 0.005, 0.06)
+		lastT = os.clock()
+		local cur = hrp.Position
+		local delta = Vector3.new(targetPos.X - cur.X, 0, targetPos.Z - cur.Z)
+		local dist = delta.Magnitude
+		if dist <= 3.0 then
+			local lookPt = faceTargetPos or (cur + Vector3.new(0, 0, 1))
+			local lookFlat = Vector3.new(lookPt.X - targetPos.X, 0, lookPt.Z - targetPos.Z)
+			local arrGy = findGroundY(targetPos.X, targetPos.Z, cur.Y + 3.5, false)
+			local arrY = arrGy and (arrGy + getStandHeight(ch)) or targetPos.Y
+			local arrPos = Vector3.new(targetPos.X, arrY, targetPos.Z)
+			if lookFlat.Magnitude > 0.05 then
+				hrp.CFrame = CFrame.lookAt(arrPos, arrPos + lookFlat.Unit)
+			else
+				hrp.CFrame = CFrame.new(arrPos)
+			end
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			arrived = true
+			break
+		end
+
+		local step = math.min(spd * dt, dist)
+		local dir = delta.Unit
+		local nx = cur.X + dir.X * step
+		local nz = cur.Z + dir.Z * step
+		local gy = findGroundY(nx, nz, cur.Y + 3.0, false)
+		local standH = getStandHeight(ch)
+		local frac = totalFlat > 1 and math.clamp(1 - dist / totalFlat, 0, 1) or 1
+		local interpY = startPos.Y + (targetPos.Y - startPos.Y) * frac
+		local tgtY = gy and (gy + standH) or interpY
+		local dy = math.clamp(tgtY - cur.Y, -2.5, 2.2)
+		local nextPos = Vector3.new(nx, cur.Y + dy, nz)
+		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		RunService.Heartbeat:Wait()
+	end
+
+	_moveActive = false
+	ClientCtx.MovementStatus.active = false
+	setNoclipOwner("Glide", false)
+	setPhysicsHold("Glide", false)
+	return arrived and isAliveEpoch() and _bossTravelSeq == mySeq
+end
+
 -- Safe grounded travel to Floor 1 Labyrinth BaseCamp (Aldric, outside Labyrinth entrance)
-function ClientCtx.travelToF1Labyrinth()
-	cancelMove()
-	local mySeq = _bossTravelSeq
+function ClientCtx.travelToF1Labyrinth(mySeq)
+	if not mySeq then
+		cancelMove()
+		mySeq = _bossTravelSeq
+	end
 	task.spawn(function()
 		notify("Travel", "Gliding grounded to F1 Labyrinth (BaseCamp)...", 3.0)
 		if type(ClientCtx.talkToNPC) == "function" then
-			ClientCtx.talkToNPC("Aldric")
+			ClientCtx.talkToNPC("Aldric", function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end)
 		end
 		if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
 		task.wait(0.3)
@@ -2085,9 +2311,11 @@ end
 -- Safe 2-step travel to Floor 1 BossDoor (Illfang):
 -- Step 1: 100% grounded glide to Aldric at BaseCamp (reaches Labyrinth elevation Y~47 without triggering anti-fly).
 -- Step 2: Noclip along Labyrinth floor (Y=48.5, <=46 st/s) directly to BossDoor (0, 48.5, -2152).
-function ClientCtx.travelToF1BossDoor()
-	cancelMove()
-	local mySeq = _bossTravelSeq
+function ClientCtx.travelToF1BossDoor(mySeq)
+	if not mySeq then
+		cancelMove()
+		mySeq = _bossTravelSeq
+	end
 	task.spawn(function()
 		local ch = getChar()
 		local hrp = getHRP(ch)
@@ -2098,7 +2326,7 @@ function ClientCtx.travelToF1BossDoor()
 		if hrp.Position.Y < 42 or hrp.Position.Z > -1450 then
 			notify("Travel", "Step 1/2: Grounded glide -> BaseCamp (Aldric)...", 3.0)
 			if type(ClientCtx.talkToNPC) == "function" then
-				ClientCtx.talkToNPC("Aldric")
+				ClientCtx.talkToNPC("Aldric", function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end)
 			end
 			if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
 			task.wait(0.35)
@@ -2114,7 +2342,7 @@ function ClientCtx.travelToF1BossDoor()
 		if not (isAliveEpoch() and _bossTravelSeq == mySeq and hrp and hum and hum.Health > 0) then return end
 
 		-- Step 2: Labyrinth floor Noclip along Y = 48.5 straight to BossDoor (0, 48.5, -2152)
-		notify("Travel", "Step 2/2: Labyrinth floor -> BossDoor...", 3.0)
+		notify("Travel", "Step 2/2: Labyrinth floor -> F1 BossDoor...", 3.0)
 		local targetPos = Vector3.new(0, 48.5, -2152)
 		local speed = math.clamp(tonumber(S.travel.glideSpeed) or 44, 24, 46)
 		setNoclipOwner("Glide", true)
@@ -2154,4 +2382,336 @@ function ClientCtx.travelToF1BossDoor()
 			notify("Travel", "Arrived at F1 BossDoor!", 3.5)
 		end
 	end)
+end
+
+-- Safe grounded travel to Floor 2 Labyrinth entrance (LabyrinthMaps.Floor2, verified on PlaceVersion 2485)
+function ClientCtx.travelToF2Labyrinth(mySeq)
+	if not mySeq then
+		cancelMove()
+		mySeq = _bossTravelSeq
+	end
+	task.spawn(function()
+		local entry = getLabyrinthEntry(2)
+		local target = labApproachPos(entry, 18) or Vector3.new(124, 2.5, 2093.3)
+		notify("Travel", "Gliding grounded to F2 Labyrinth entrance...", 3.0)
+		local ok = moveToCFrame(CFrame.new(target), nil, function()
+			return not isAliveEpoch() or _bossTravelSeq ~= mySeq
+		end)
+		if ok and isAliveEpoch() and _bossTravelSeq == mySeq then
+			notify("Travel", "Arrived at F2 Labyrinth entrance!", 3.5)
+		elseif isAliveEpoch() and _bossTravelSeq == mySeq then
+			notify("Travel", "F2 Labyrinth glide stopped before arrival.", 3.0)
+		end
+	end)
+end
+
+-- Safe 2-step travel to Floor 2 BossDoor (Asterius / Nato / Baran):
+-- Step 1: Grounded glide to F2 Labyrinth entrance (124, ~0, 2093.3 -> 2151.3) via Urbus gates.
+-- Step 2: Direct grounded noclip straight through Labyrinth to BossDoor PromptAnchor (123.9, 4.6, 3034.6).
+function ClientCtx.travelToF2BossDoor(mySeq)
+	if not mySeq then
+		cancelMove()
+		mySeq = _bossTravelSeq
+	end
+	task.spawn(function()
+		local ch = getChar()
+		local hrp = getHRP(ch)
+		local hum = getHum(ch)
+		if not (hrp and hum and hum.Health > 0) then return end
+
+		local entry, lm = getLabyrinthEntry(2)
+		local insideLab = (hrp.Position.Z >= 2090 and hrp.Position.X >= -640 and hrp.Position.X <= 885)
+			or (entry and lm and type(lm.at) == "function" and select(1, lm.at(2, hrp.Position)) == entry)
+
+		if not insideLab then
+			local approach = labApproachPos(entry, 16) or Vector3.new(124, 2.5, 2095.3)
+			local entMouth = entry and labCellWorldPos(entry, entry.entrance.c, entry.entrance.r, 2.5) or Vector3.new(124, 2.5, 2151.3)
+			notify("Travel", "Step 1/2: Gliding grounded -> F2 Labyrinth entrance...", 3.0)
+			if Vector3.new(approach.X - hrp.Position.X, 0, approach.Z - hrp.Position.Z).Magnitude > 14 then
+				local ok1 = moveToCFrame(CFrame.new(approach), nil, function()
+					return not isAliveEpoch() or _bossTravelSeq ~= mySeq
+				end)
+				if not ok1 or not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+			end
+			local okMouth = moveToCFrame(CFrame.new(entMouth), nil, function()
+				return not isAliveEpoch() or _bossTravelSeq ~= mySeq
+			end)
+			if not okMouth or not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+		end
+
+		ch = getChar()
+		hrp = getHRP(ch)
+		if not (isAliveEpoch() and _bossTravelSeq == mySeq and hrp) then return end
+
+		notify("Travel", "Step 2/2: Noclip straight -> F2 BossDoor...", 3.0)
+		local doorTarget, doorModel = findLiveBossDoorTarget(2)
+		doorTarget = doorTarget or Vector3.new(123.9, 4.6, 3034.6)
+		local facePos = Vector3.new(123.9, 4.6, 3044.1)
+		if doorModel then
+			local okP, cf = pcall(function() return doorModel:GetPivot() end)
+			if okP and typeof(cf) == "CFrame" then facePos = cf.Position end
+		end
+		local okDoor = glideDirectGroundedNoclip(mySeq, doorTarget, nil, facePos)
+		if okDoor and isAliveEpoch() and _bossTravelSeq == mySeq then
+			notify("Travel", "Arrived at F2 BossDoor!", 3.5)
+		end
+	end)
+end
+
+-- Safe grounded travel to Floor 3 Labyrinth (overworld labyrinthDoor or HeartwoodLabyrinth entry)
+function ClientCtx.travelToF3Labyrinth(mySeq)
+	if not mySeq then
+		cancelMove()
+		mySeq = _bossTravelSeq
+	end
+	task.spawn(function()
+		local ch = getChar()
+		local hrp = getHRP(ch)
+		if not hrp then return end
+		local hd = LS.shared("HeartwoodData")
+		local okHw, resHw = pcall(function()
+			return type(hd) == "table" and type(hd.inLabyrinth) == "function" and hd.inLabyrinth(hrp.Position)
+		end)
+		local inHeartwood = okHw and resHw == true
+		if inHeartwood then
+			local entryPos = (hd.Origin or Vector3.new(-4000, 200, -1300)) + Vector3.new(0, 3.4, 60)
+			notify("Travel", "Inside HeartwoodLabyrinth — gliding to Entry...", 3.0)
+			local ok = moveToCFrame(CFrame.new(entryPos), nil, function()
+				return not isAliveEpoch() or _bossTravelSeq ~= mySeq
+			end)
+			if ok and isAliveEpoch() and _bossTravelSeq == mySeq then
+				notify("Travel", "Arrived at F3 Heartwood Entry.", 3.0)
+			end
+			return
+		end
+
+		local f3Parts = Workspace:FindFirstChild("Floor3Parts")
+		local markers = f3Parts and f3Parts:FindFirstChild("Markers")
+		local labMarker = markers and (markers:FindFirstChild("labyrinthDoor") or markers:FindFirstChild("labyrinthEntrance"))
+		local target = (labMarker and labMarker:IsA("BasePart") and labMarker.Position)
+			or findWorldMapLabelPos(3, "Labyrinth", 4)
+			or Vector3.new(0, 4, -960)
+		notify("Travel", "Gliding grounded to F3 Labyrinth entrance...", 3.0)
+		local ok = moveToCFrame(CFrame.new(target), nil, function()
+			return not isAliveEpoch() or _bossTravelSeq ~= mySeq
+		end)
+		if ok and isAliveEpoch() and _bossTravelSeq == mySeq then
+			-- Re-snap if streamed labyrinthDoor marker appeared
+			local f3p2 = Workspace:FindFirstChild("Floor3Parts")
+			local mk2 = f3p2 and f3p2:FindFirstChild("Markers")
+			local lm2 = mk2 and (mk2:FindFirstChild("labyrinthDoor") or mk2:FindFirstChild("labyrinthEntrance"))
+			if lm2 and lm2:IsA("BasePart") then
+				local h2 = getHRP()
+				if h2 and (lm2.Position - h2.Position).Magnitude > 10 then
+					moveToCFrame(CFrame.new(lm2.Position), nil, function()
+						return not isAliveEpoch() or _bossTravelSeq ~= mySeq
+					end)
+				end
+			end
+			notify("Travel", "Arrived at F3 Labyrinth entrance!", 3.5)
+		end
+	end)
+end
+
+-- Safe multi-tier travel to Floor 3 BossDoor (HeartwoodLabyrinth: Roots -> Heartwood -> Crown -> Summit):
+-- Coordinates verified from ReplicatedStorage.Shared.HeartwoodData, LabyrinthMaps & Cmdr.Destinations.
+function ClientCtx.travelToF3BossDoor(mySeq)
+	if not mySeq then
+		cancelMove()
+		mySeq = _bossTravelSeq
+	end
+	task.spawn(function()
+		local ch = getChar()
+		local hrp = getHRP(ch)
+		local hum = getHum(ch)
+		if not (hrp and hum and hum.Health > 0) then return end
+
+		local hd = LS.shared("HeartwoodData")
+		local lm = LS.shared("LabyrinthMaps")
+		local function isPosInHeartwood(p)
+			if not p or type(hd) ~= "table" or type(hd.inLabyrinth) ~= "function" then return false end
+			local okH, rH = pcall(hd.inLabyrinth, p)
+			return okH and rH == true
+		end
+		local inHeartwood = isPosInHeartwood(hrp.Position)
+
+		-- Check if already at Summit / overworld BossDoor
+		local liveDoor, liveObj = findLiveBossDoorTarget(3)
+		if liveDoor and (not inHeartwood) and (hrp.Position.Y >= 480 or (liveDoor - hrp.Position).Magnitude <= 350) then
+			notify("Travel", "Gliding to F3 BossDoor...", 3.0)
+			if moveToCFrame(CFrame.new(liveDoor), nil, function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end) then
+				notify("Travel", "Arrived at F3 BossDoor!", 3.5)
+			end
+			return
+		end
+
+		-- Step 1: Enter HeartwoodLabyrinth from F3 overworld if outside
+		if not inHeartwood then
+			local f3Parts = Workspace:FindFirstChild("Floor3Parts")
+			local markers = f3Parts and f3Parts:FindFirstChild("Markers")
+			local labMarker = markers and (markers:FindFirstChild("labyrinthDoor") or markers:FindFirstChild("labyrinthEntrance"))
+			local target = (labMarker and labMarker:IsA("BasePart") and labMarker.Position)
+				or findWorldMapLabelPos(3, "Labyrinth", 4)
+				or Vector3.new(0, 4, -960)
+			notify("Travel", "Step 1: Gliding -> F3 Labyrinth Door...", 3.0)
+			local ok = moveToCFrame(CFrame.new(target), nil, function()
+				return not isAliveEpoch() or _bossTravelSeq ~= mySeq
+			end)
+			if not ok or not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+			local f3p2 = Workspace:FindFirstChild("Floor3Parts")
+			local mk2 = f3p2 and f3p2:FindFirstChild("Markers")
+			local lm2 = mk2 and (mk2:FindFirstChild("labyrinthDoor") or mk2:FindFirstChild("labyrinthEntrance"))
+			local promptPos = (lm2 and lm2:IsA("BasePart") and lm2.Position) or getHRP() and getHRP().Position or target
+			if lm2 and lm2:IsA("BasePart") and getHRP() and (lm2.Position - getHRP().Position).Magnitude > 10 then
+				moveToCFrame(CFrame.new(lm2.Position), nil, function()
+					return not isAliveEpoch() or _bossTravelSeq ~= mySeq
+				end)
+			end
+			triggerNearestPrompt(promptPos, 28)
+			local waitEnd = os.clock() + 5.0
+			while os.clock() < waitEnd and isAliveEpoch() and _bossTravelSeq == mySeq do
+				local h = getHRP()
+				if h and isPosInHeartwood(h.Position) then
+					inHeartwood = true
+					break
+				end
+				task.wait(0.2)
+			end
+			if not inHeartwood then
+				notify("Travel", "At F3 Labyrinth Door — enter manually to continue through Heartwood.", 4.0)
+				return
+			end
+		end
+
+		if type(hd) ~= "table" or type(lm) ~= "table" then return end
+		local stairAnchors = {
+			Vector3.new(-3872, 248.3, -152.4),
+			Vector3.new(-4000, 340.4, -1231.7),
+			Vector3.new(-3872, 429.6, -280.3),
+		}
+
+		local function isHallOutGateSealed(hallIdx)
+			local hall = type(hd.Halls) == "table" and hd.Halls[hallIdx]
+			if not (hall and hall.outGate and hall.outGate.p and hd.Origin) then return false end
+			local gatePos = hd.Origin + hall.outGate.p
+			for _, fname in ipairs({ "ClientTreeGates", hd.Folder or "HeartwoodLabyrinth" }) do
+				local folder = Workspace:FindFirstChild(fname)
+				if folder then
+					for _, g in ipairs(folder:GetChildren()) do
+						local okP, cf = pcall(function() return g:GetPivot() end)
+						if okP and typeof(cf) == "CFrame" and (cf.Position - gatePos).Magnitude < 25 then
+							if g:GetAttribute("Sealed") == true then return true end
+						end
+					end
+				end
+			end
+			return false
+		end
+
+		-- Step 2: Traverse remaining Heartwood levels (1=Roots -> 2=Heartwood -> 3=Crown)
+		local startLvl = (type(hd.levelAt) == "function" and getHRP() and hd.levelAt(getHRP().Position)) or 1
+		if type(startLvl) ~= "number" or startLvl < 1 or startLvl > 3 then
+			local curY = getHRP() and getHRP().Position.Y or 200
+			startLvl = (curY >= 370) and 3 or ((curY >= 280) and 2 or 1)
+		end
+
+		for lvl = startLvl, 3 do
+			if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+			local curH = getHRP()
+			if not curH then return end
+			local entry = getLabyrinthEntry(3, lvl)
+			local levelDef = type(hd.Levels) == "table" and hd.Levels[lvl]
+			local tierExit = (levelDef and levelDef.exit and hd.Origin) and (hd.Origin + levelDef.exit)
+				or (entry and entry.door and labCellWorldPos(entry, entry.door.c, entry.door.r, 2.5))
+			if tierExit then
+				notify("Travel", ("F3 Tier %d/3 (%s) -> noclip to stair..."):format(lvl, tostring(entry and entry.levelName or lvl)), 3.0)
+				if not glideDirectGroundedNoclip(mySeq, tierExit) then return end
+			end
+
+			local hall = type(hd.Halls) == "table" and hd.Halls[lvl]
+			if hall and hd.Origin then
+				local stairPos = stairAnchors[lvl]
+				local landPos = hall.landing and (hd.Origin + hall.landing) or nil
+				local doorPos = hall.door and (hd.Origin + hall.door) or nil
+				if stairPos then
+					if not moveToCFrame(CFrame.new(stairPos), nil, function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end) then
+						if not glideDirectGroundedNoclip(mySeq, stairPos) then return end
+					end
+				end
+				if isHallOutGateSealed(lvl) then
+					notify("Travel", ("Hall %d roots sealed — waiting for hall wave clear..."):format(lvl), 4.0)
+					while isAliveEpoch() and _bossTravelSeq == mySeq and isHallOutGateSealed(lvl) do
+						task.wait(0.4)
+					end
+					if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+				end
+				if landPos then
+					if not moveToCFrame(CFrame.new(landPos), nil, function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end) then
+						if not glideDirectGroundedNoclip(mySeq, landPos) then return end
+					end
+				end
+				if lvl == 3 and doorPos then
+					if not moveToCFrame(CFrame.new(doorPos), nil, function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end) then
+						if not glideDirectGroundedNoclip(mySeq, doorPos) then return end
+					end
+					triggerNearestPrompt(doorPos, 24)
+					local waitSum = os.clock() + 5.0
+					while os.clock() < waitSum and isAliveEpoch() and _bossTravelSeq == mySeq do
+						local h = getHRP()
+						if h and not isPosInHeartwood(h.Position) then break end
+						task.wait(0.2)
+					end
+				end
+			end
+		end
+
+		if not isAliveEpoch() or _bossTravelSeq ~= mySeq then return end
+		local finalDoor = findLiveBossDoorTarget(3)
+		if finalDoor then
+			notify("Travel", "Gliding to F3 BossDoor...", 3.0)
+			if moveToCFrame(CFrame.new(finalDoor), nil, function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end) then
+				notify("Travel", "Arrived at F3 BossDoor!", 3.5)
+			end
+		else
+			notify("Travel", "Reached top of F3 Heartwood Crown!", 3.5)
+		end
+	end)
+end
+
+function ClientCtx.travelToLabyrinth(floorOpt)
+	cancelMove()
+	local mySeq = _bossTravelSeq
+	local fl = tonumber(floorOpt) or (type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor()) or 1
+	if fl == 1 then
+		return ClientCtx.travelToF1Labyrinth(mySeq)
+	elseif fl == 2 then
+		return ClientCtx.travelToF2Labyrinth(mySeq)
+	elseif fl == 3 then
+		return ClientCtx.travelToF3Labyrinth(mySeq)
+	end
+	notify("Travel", ("Labyrinth travel is not mapped for Floor %d yet."):format(fl), 3.5)
+end
+
+function ClientCtx.travelToBossDoor(floorOpt)
+	cancelMove()
+	local mySeq = _bossTravelSeq
+	local fl = tonumber(floorOpt) or (type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor()) or 1
+	if fl == 1 then
+		return ClientCtx.travelToF1BossDoor(mySeq)
+	elseif fl == 2 then
+		return ClientCtx.travelToF2BossDoor(mySeq)
+	elseif fl == 3 then
+		return ClientCtx.travelToF3BossDoor(mySeq)
+	end
+	local liveDoor = findLiveBossDoorTarget(fl)
+	if liveDoor then
+		task.spawn(function()
+			notify("Travel", ("Gliding to F%d BossDoor..."):format(fl), 3.0)
+			if moveToCFrame(CFrame.new(liveDoor), nil, function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end) then
+				notify("Travel", ("Arrived at F%d BossDoor!"):format(fl), 3.5)
+			end
+		end)
+		return
+	end
+	notify("Travel", ("BossDoor travel is not mapped for Floor %d yet."):format(fl), 3.5)
 end

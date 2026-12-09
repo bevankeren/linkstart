@@ -230,6 +230,12 @@ do (function()
 
 		-- Dynamic Mob & Zone lists from live game
 		local zoneNames = ClientCtx.getSpawnZoneNames()
+		if not table.find(zoneNames, S.travel.selectedZone) then
+			S.travel.selectedZone = zoneNames[1]
+		end
+		if type(ClientCtx.getCurrentFloor) == "function" then
+			S.travel.selectedFloor = ClientCtx.getCurrentFloor()
+		end
 		local mobNames = {}
 		do
 			local md = LS.shared("MobData")
@@ -787,6 +793,8 @@ do (function()
 			gbL:AddSlider("TravelFloor", { Text = "Floor", Default = S.travel.selectedFloor, Min = 1, Max = 10, Rounding = 0, Callback = function(v) S.travel.selectedFloor = v end })
 			gbL:AddButton({ Text = "Gate Travel Floor", Func = function() ClientCtx.travelFloor(S.travel.selectedFloor) end })
 			gbL:AddDivider("Landmarks")
+			local curFloorNum = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
+			gbL:AddLabel(("Detected Floor: F%d (F1-F3 Supported)"):format(curFloorNum))
 			gbL:AddButton({ Text = "Glide to Daily Board", Func = function()
 				local cs = game:GetService("CollectionService")
 				local b = cs:GetTagged("DailyBoard")[1]
@@ -795,13 +803,13 @@ do (function()
 					notify("Travel", "Gliding to Daily Board...", 2.5)
 				end
 			end })
-			gbL:AddButton({ Text = "F1 Labyrinth", Tooltip = "Glide grounded to F1 Labyrinth BaseCamp (Aldric)", Func = function()
-				if type(ClientCtx.travelToF1Labyrinth) == "function" then
-					ClientCtx.travelToF1Labyrinth()
+			gbL:AddButton({ Text = ("F%d Labyrinth"):format(curFloorNum), Tooltip = "Glide grounded to current floor Labyrinth entrance (supports F1, F2 & F3)", Func = function()
+				if type(ClientCtx.travelToLabyrinth) == "function" then
+					ClientCtx.travelToLabyrinth()
 				end
-			end }):AddButton({ Text = "F1 BossDoor", Tooltip = "Safe two-stage glide to F1 BossDoor", Func = function()
-				if type(ClientCtx.travelToF1BossDoor) == "function" then
-					ClientCtx.travelToF1BossDoor()
+			end }):AddButton({ Text = ("F%d BossDoor"):format(curFloorNum), Tooltip = "Travel safely through Labyrinth to current floor BossDoor (supports F1, F2 & F3)", Func = function()
+				if type(ClientCtx.travelToBossDoor) == "function" then
+					ClientCtx.travelToBossDoor()
 				end
 			end })
 
