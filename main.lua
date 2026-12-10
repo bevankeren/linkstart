@@ -85,6 +85,7 @@ do
 		ClientHitbox3D = true,
 		ClientParryHud = true,
 		ClientLowPowerOverlay = true,
+		FluffyVersionWarning = true,
 	}
 	local roots = {}
 	if type(gethui) == "function" then
@@ -111,6 +112,160 @@ do
 					pcall(function() ch:Destroy() end)
 				end
 			end
+		end
+	end
+end
+
+-- ============================================================================
+-- VERSION GUARD (ANTI-CHEAT / GAME UPDATE SAFETY)
+-- Checks current game.PlaceVersion against the last verified build per PlaceId
+-- before loading BeverlyLIB, hooks, or any automation.
+-- ============================================================================
+do
+	local SUPPORTED_PLACE_VERSIONS = {
+		[126607615038559] = { floor = "Floor 1", version = 3854 }, -- Verified live on Link Start [BETA]
+		[79696697291467]  = { floor = "Floor 2", version = 2504 }, -- Recorded in 08_overlay_guards.lua
+		[95274786237968]  = { floor = "Floor 3", version = nil },  -- Unverified PlaceVersion
+		[79592993776638]  = { floor = "Floor 4", version = nil },  -- Unverified PlaceVersion
+	}
+
+	local curPlaceId = game.PlaceId
+	local curVersion = game.PlaceVersion
+	local entry = SUPPORTED_PLACE_VERSIONS[curPlaceId]
+	local versionOk = (entry ~= nil and entry.version ~= nil and curVersion == entry.version)
+
+	if not versionOk then
+		local targetStr, expStr, detStr, reasonStr
+		if entry == nil then
+			targetStr = ("Unknown (%s)"):format(tostring(curPlaceId))
+			expStr = "126607615038559 / 79696697291467"
+			detStr = "v" .. tostring(curVersion)
+			reasonStr = "Unrecognized PlaceId — hooks not verified"
+		elseif entry.version == nil then
+			targetStr = ("%s (%s)"):format(entry.floor, tostring(curPlaceId))
+			expStr = "UNVERIFIED"
+			detStr = "v" .. tostring(curVersion)
+			reasonStr = "No verified build recorded — anti-cheat may differ"
+		else
+			targetStr = ("%s (%s)"):format(entry.floor, tostring(curPlaceId))
+			expStr = "v" .. tostring(entry.version)
+			detStr = "v" .. tostring(curVersion)
+			reasonStr = "Game build changed — anti-cheat/remotes unverified"
+		end
+
+		warn(("[Fluffy LinkStart] EXECUTION HALTED | %s | expected %s, got %s | %s"):format(targetStr, expStr, detStr, reasonStr))
+
+		local guiParent = CoreGui
+		if type(gethui) == "function" then
+			local okH, hui = pcall(gethui)
+			if okH and hui then guiParent = hui end
+		elseif LocalPlayer:FindFirstChild("PlayerGui") then
+			guiParent = LocalPlayer:FindFirstChild("PlayerGui")
+		end
+
+		local sg = Instance.new("ScreenGui")
+		sg.Name = "FluffyVersionWarning"
+		sg.DisplayOrder = 999
+		sg.ResetOnSpawn = false
+		sg.IgnoreGuiInset = true
+		sg:SetAttribute("FluffyOwner", "LinkStart")
+
+		local card = Instance.new("Frame")
+		card.Size = UDim2.fromOffset(390, 158)
+		card.Position = UDim2.fromScale(0.5, 0.5)
+		card.AnchorPoint = Vector2.new(0.5, 0.5)
+		card.BackgroundColor3 = Color3.fromRGB(10, 11, 14)
+		card.BorderSizePixel = 0
+		card.Parent = sg
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(165, 32, 38)
+		stroke.Thickness = 1.5
+		stroke.Parent = card
+
+		local header = Instance.new("Frame")
+		header.Size = UDim2.new(1, 0, 0, 26)
+		header.BackgroundColor3 = Color3.fromRGB(150, 24, 30)
+		header.BorderSizePixel = 0
+		header.Parent = card
+
+		local hTitle = Instance.new("TextLabel")
+		hTitle.Size = UDim2.new(1, -16, 1, 0)
+		hTitle.Position = UDim2.fromOffset(10, 0)
+		hTitle.BackgroundTransparency = 1
+		hTitle.Font = Enum.Font.Code
+		hTitle.TextSize = 12
+		hTitle.TextXAlignment = Enum.TextXAlignment.Left
+		hTitle.TextColor3 = Color3.fromRGB(255, 245, 245)
+		hTitle.Text = "EXECUTION HALTED // VERSION MISMATCH"
+		hTitle.Parent = header
+
+		local logBox = Instance.new("TextLabel")
+		logBox.Size = UDim2.new(1, -20, 0, 68)
+		logBox.Position = UDim2.fromOffset(10, 36)
+		logBox.BackgroundTransparency = 1
+		logBox.Font = Enum.Font.Code
+		logBox.TextSize = 12
+		logBox.TextWrapped = true
+		logBox.TextXAlignment = Enum.TextXAlignment.Left
+		logBox.TextYAlignment = Enum.TextYAlignment.Top
+		logBox.TextColor3 = Color3.fromRGB(214, 218, 226)
+		logBox.Text = ("TARGET    %s\nEXPECTED  %s  |  DETECTED  %s\nREASON    %s"):format(targetStr, expStr, detStr, reasonStr)
+		logBox.Parent = card
+
+		local sep = Instance.new("Frame")
+		sep.Size = UDim2.new(1, -20, 0, 1)
+		sep.Position = UDim2.fromOffset(10, 110)
+		sep.BackgroundColor3 = Color3.fromRGB(36, 38, 46)
+		sep.BorderSizePixel = 0
+		sep.Parent = card
+
+		local btnAbort = Instance.new("TextButton")
+		btnAbort.Size = UDim2.fromOffset(150, 28)
+		btnAbort.Position = UDim2.fromOffset(10, 120)
+		btnAbort.BackgroundColor3 = Color3.fromRGB(175, 28, 35)
+		btnAbort.BorderSizePixel = 0
+		btnAbort.Font = Enum.Font.Code
+		btnAbort.TextSize = 12
+		btnAbort.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btnAbort.Text = "[ ABORT ]"
+		btnAbort.AutoButtonColor = true
+		btnAbort.Parent = card
+
+		local btnProceed = Instance.new("TextButton")
+		btnProceed.Size = UDim2.fromOffset(160, 28)
+		btnProceed.Position = UDim2.new(1, -170, 0, 120)
+		btnProceed.BackgroundTransparency = 1
+		btnProceed.BorderSizePixel = 0
+		btnProceed.Font = Enum.Font.Code
+		btnProceed.TextSize = 11
+		btnProceed.TextXAlignment = Enum.TextXAlignment.Right
+		btnProceed.TextColor3 = Color3.fromRGB(130, 136, 148)
+		btnProceed.Text = "force load anyway >"
+		btnProceed.AutoButtonColor = true
+		btnProceed.Parent = card
+
+		sg.Parent = guiParent
+
+		local decision = nil
+		local doneEv = Instance.new("BindableEvent")
+		btnAbort.MouseButton1Click:Connect(function()
+			if decision ~= nil then return end
+			decision = false
+			doneEv:Fire()
+		end)
+		btnProceed.MouseButton1Click:Connect(function()
+			if decision ~= nil then return end
+			decision = true
+			doneEv:Fire()
+		end)
+		doneEv.Event:Wait()
+		pcall(function() doneEv:Destroy() end)
+		pcall(function() sg:Destroy() end)
+
+		if decision ~= true then
+			warn("[Fluffy LinkStart] Aborted by user due to version mismatch.")
+			return
 		end
 	end
 end
