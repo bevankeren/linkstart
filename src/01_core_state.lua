@@ -557,6 +557,7 @@ local S = {
 		mineMode          = "Smart Ores (Auto Train)", -- "Smart Ores (Auto Train)" | "Target Ores Only" | "All Gathering"
 		priorityMode      = "High-Value Ores", -- "High-Value Ores" | "Best Mining XP" | "Nearest Node"
 		autoSmeltMode     = "Off",             -- "Off" | "Craft Steel Pickaxe" | "Smelt Ores -> Ingots" | "Smelt Profitable Only"
+		forgeTriggerCnt   = 15,                -- Minimum primary ore/ingot stack (10..100) before Auto Forge triggers
 		maxRange          = 800,
 		autoBuyTool       = true,              -- Built-in: auto-buy Pickaxe (200 Col) / Axe when missing
 		autoDismount      = true,              -- Built-in: dismount non-mining mounts cleanly

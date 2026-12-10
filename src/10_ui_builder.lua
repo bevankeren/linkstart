@@ -651,6 +651,11 @@ do (function()
 				Tooltip = "Off = max Col (raw ores sell higher); Craft Steel Pickaxe forges Pickaxe at Smithing Lv.35; Smelt Ores raises Smithing Lv",
 				Callback = function(v) S.gather.autoSmeltMode = v end,
 			})
+			gbL:AddSlider("ForgeTriggerCount", {
+				Text = "Forge at Stack", Default = math.clamp(tonumber(S.gather.forgeTriggerCnt) or 15, 10, 100), Min = 10, Max = 100, Rounding = 0, Suffix = " ores",
+				Tooltip = "Minimum ores/ingots in bag before Auto Forge returns to Furnace (Forge / Smelt Now ignores minimum)",
+				Callback = function(v) S.gather.forgeTriggerCnt = v end,
+			})
 			gbL:AddButton({ Text = "Forge / Smelt Now", Tooltip = "Smelts ores / crafts Steel Pickaxe using current mode (defaults to Smelt Ores if Off)", Func = function()
 				if type(ClientCtx.runAutoSmelt) == "function" then
 					task.spawn(function()
@@ -682,12 +687,13 @@ do (function()
 				Tooltip = "Automatically glides to nearest Bazaar Broker & lists checked ores when stack reaches threshold",
 				Callback = function(v) S.gather.autoBazaarSell = v end,
 			})
-			local depBaz = gbR:AddDependencyBox()
-			depBaz:SetupDependencies({ { tgBaz, true } })
-			depBaz:AddSlider("BazaarTriggerCount", {
-				Text = "Sell at Stack", Default = S.gather.bazaarTriggerCnt or 15, Min = 5, Max = 99, Rounding = 0, Suffix = " ores",
+			gbR:AddSlider("BazaarTriggerCount", {
+				Text = "Sell at Stack", Default = math.clamp(tonumber(S.gather.bazaarTriggerCnt) or 15, 10, 100), Min = 10, Max = 100, Rounding = 0, Suffix = " ores",
+				Tooltip = "Minimum per-ore/ingot bag count (10-100) before Auto Sell goes to Bazaar (Sell Ores Now ignores minimum)",
 				Callback = function(v) S.gather.bazaarTriggerCnt = v end,
 			})
+			local depBaz = gbR:AddDependencyBox()
+			depBaz:SetupDependencies({ { tgBaz, true } })
 			depBaz:AddSlider("BazaarUndercut", {
 				Text = "Undercut Market", Default = S.gather.bazaarUndercut or 1, Min = 0, Max = 25, Rounding = 0, Suffix = " Col",
 				Tooltip = "Lists each ore at (lowest Bazaar unit price - undercut), guarded by safe anti-dump floor",

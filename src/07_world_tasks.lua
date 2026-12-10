@@ -1252,7 +1252,7 @@ do (function()
 			end
 		end
 		if forceAll then return eligible end
-		local minStack = math.max(1, math.floor(tonumber(S.gather.bazaarTriggerCnt) or 15))
+		local minStack = math.clamp(math.floor(tonumber(S.gather.bazaarTriggerCnt) or 15), 10, 100)
 		local hasReadyItem = false
 		for _, totalCnt in pairs(byItem) do
 			if totalCnt >= minStack then hasReadyItem = true; break end
@@ -1390,7 +1390,7 @@ do (function()
 		"SmeltIronOre",
 	}
 
-	local function getForgeRecipePlan(mode, manual)
+	local function getForgeRecipePlan(mode, manual, ignoreThreshold)
 		local inv = LS.ps("InventoryState")
 		local lsd = LS.shared("LifeSkillData")
 		if not (inv and type(inv.items) == "table" and lsd and type(lsd.recipesFor) == "function") then
@@ -1422,6 +1422,9 @@ do (function()
 		local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items or {}
 		local fuelCfg = type(lsd.Fuel) == "table" and lsd.Fuel or {}
 		local perMake = tonumber(fuelCfg.perMake) or 5
+		local maxFuelCap = tonumber(fuelCfg.max) or 100
+		local maxBatch = math.max(1, math.min(math.floor(maxFuelCap / perMake), tonumber(lsd.MaxBatch) or 10))
+		local forgeMinStack = math.clamp(math.floor(tonumber(S.gather.forgeTriggerCnt) or 15), 10, 100)
 		local furnace = ReplicatedStorage:FindFirstChild("Furnace")
 		local curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or 0
 
@@ -1464,29 +1467,45 @@ do (function()
 							if not profitOk then profitDenyReason = "No profitable smelt vs raw ores" end
 						end
 						if profitOk then
-							local maxQty = 12
+							local maxQty = maxBatch
 							if rId == "ForgeSteelPickaxe" then
 								maxQty = 1
 							elseif mode == "Craft Steel Pickaxe" and rId == "SmeltSteel" then
-								maxQty = math.max(1, 3 - (bagCnt.SteelIngot or 0))
+								maxQty = math.min(maxBatch, math.max(1, 3 - (bagCnt.SteelIngot or 0)))
 							elseif mode == "Craft Steel Pickaxe" and rId == "SmeltIronOre" then
 								local needSteel = math.max(0, 3 - (bagCnt.SteelIngot or 0))
 								local needIronIngot = math.max(0, needSteel * 2 - (bagCnt.IronIngot or 0))
-								maxQty = math.max(needIronIngot, 1)
-								-- If Smithing < 35, smelt all available IronOre to raise Smithing skill too
-								if mySmith < 35 then maxQty = 12 end
+								maxQty = math.min(maxBatch, math.max(needIronIngot, 1))
+								-- While Smithing < 35, batch-smelt full stack to level Smithing toward Lv.35 too
+								if mySmith < 35 then maxQty = maxBatch end
 							end
-							local coalReqPerCraft = 0
-							local craftable = maxQty
-							local firstMissStr = nil
-							for _, inp in ipairs(r.inputs) do
-								local req = math.max(1, tonumber(inp.count) or 1)
-								local have = bagCnt[inp.item] or 0
-								if inp.item == "Coal" then coalReqPerCraft = req end
-								if have < req and not firstMissStr then
-									firstMissStr = ("Need %dx %s for %s (have %d)"):format(req, tostring(inp.item), tostring(r.item), have)
+
+							local thresholdOk = true
+							if (not manual) and (not ignoreThreshold) and rId ~= "ForgeSteelPickaxe" then
+								local bypassForReadyPick = (mode == "Craft Steel Pickaxe" and mySmith >= 35)
+								if not bypassForReadyPick then
+									local pInp = r.inputs[1]
+									local pHave = pInp and (bagCnt[pInp.item] or 0) or 0
+									if pInp and pHave < forgeMinStack then
+										thresholdOk = false
+										shortageReason = ("Waiting %d/%d %s for Forge"):format(pHave, forgeMinStack, tostring(pInp.item))
+									end
 								end
-								craftable = math.min(craftable, math.floor(have / req))
+							end
+
+							local coalReqPerCraft = 0
+							local craftable = thresholdOk and maxQty or 0
+							local firstMissStr = nil
+							if thresholdOk then
+								for _, inp in ipairs(r.inputs) do
+									local req = math.max(1, tonumber(inp.count) or 1)
+									local have = bagCnt[inp.item] or 0
+									if inp.item == "Coal" then coalReqPerCraft = req end
+									if have < req and not firstMissStr then
+										firstMissStr = ("Need %dx %s for %s (have %d)"):format(req, tostring(inp.item), tostring(r.item), have)
+									end
+									craftable = math.min(craftable, math.floor(have / req))
+								end
 							end
 							if craftable >= 1 then
 								-- Ensure enough non-ingredient logs or leftover Coal exist to cover furnace fuel
@@ -1513,6 +1532,7 @@ do (function()
 		end
 		return nil, 0, shortageReason or profitDenyReason or lockOrLevelReason or "Need more ores/ingots"
 	end
+	ClientCtx.getForgeRecipePlan = getForgeRecipePlan
 
 	local function runAutoSmelt(manual)
 		if bazaarBusy then return false, "Busy with Bazaar" end
@@ -1520,7 +1540,7 @@ do (function()
 		if (not manual) and mode == "Off" then return false, "Off" end
 		if manual and mode == "Off" then mode = "Smelt Ores -> Ingots" end
 
-		local recipe, qty, errReason, coalReservedPer = getForgeRecipePlan(mode, manual)
+		local recipe, qty, errReason, coalReservedPer = getForgeRecipePlan(mode, manual, false)
 		if not recipe or qty < 1 then
 			return false, errReason or "Nothing to smelt"
 		end
@@ -1572,45 +1592,6 @@ do (function()
 			end
 		end
 
-		-- Refuel Furnace cleanly without burning Coal reserved as recipe ingredient
-		local furnace = ReplicatedStorage:FindFirstChild("Furnace")
-		local fuelCfg = type(lsd.Fuel) == "table" and lsd.Fuel or {}
-		local perMake = tonumber(fuelCfg.perMake) or 5
-		local needFuel = qty * perMake
-		local curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or 0
-		if curFuel < needFuel then
-			local fuelItems = type(fuelCfg.items) == "table" and fuelCfg.items or { Coal = 10, PineLog = 5, OakLog = 5, BirchLog = 5, AcaciaLog = 5 }
-			local logFirstOrder = { "PineLog", "OakLog", "BirchLog", "AcaciaLog", "Coal" }
-			local invCounts = {}
-			for _, it in ipairs(inv.items or {}) do
-				if type(it) == "table" and type(it.id) == "string" and not it.locked then
-					invCounts[it.id] = (invCounts[it.id] or 0) + (tonumber(it.count) or 1)
-				end
-			end
-			for _, fId in ipairs(logFirstOrder) do
-				curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or curFuel
-				if curFuel >= needFuel then break end
-				local avail = invCounts[fId] or 0
-				if fId == "Coal" then
-					avail = math.max(0, avail - (coalReservedPer or 0) * qty)
-				end
-				local val = tonumber(fuelItems[fId]) or 5
-				if avail > 0 and val > 0 then
-					local cnt = math.min(avail, math.ceil((needFuel - curFuel) / val))
-					if cnt > 0 then
-						pcall(lsr.FireServer, lsr, "AddFuel", fId, cnt)
-						curFuel = curFuel + cnt * val
-						task.wait(0.28)
-					end
-				end
-			end
-		end
-
-		local barCF = nil
-		if fdata and type(fdata.barFor) == "function" and hrp then
-			local okB, b = pcall(fdata.barFor, forge, hrp.Position)
-			if okB then barCF = b end
-		end
 		local function countItem(id)
 			local c = 0
 			for _, it in ipairs(inv.items or {}) do
@@ -1619,18 +1600,93 @@ do (function()
 			return c
 		end
 
-		local beforeCnt = countItem(recipe.item)
-		GS.status = ("Forging %dx %s"):format(qty, tostring(recipe.item))
-		pcall(lsr.FireServer, lsr, "Craft", recipe.id, qty, barCF)
-		local dl = os.clock() + 9.0
-		while os.clock() < dl and isAliveEpoch() and not abortFn() do
-			if countItem(recipe.item) > beforeCnt then break end
-			task.wait(0.25)
+		local furnace = ReplicatedStorage:FindFirstChild("Furnace")
+		local fuelCfg = type(lsd.Fuel) == "table" and lsd.Fuel or {}
+		local perMake = tonumber(fuelCfg.perMake) or 5
+		local fuelItems = type(fuelCfg.items) == "table" and fuelCfg.items or { Coal = 10, PineLog = 5, OakLog = 5, BirchLog = 5, AcaciaLog = 5 }
+		local logFirstOrder = { "PineLog", "OakLog", "BirchLog", "AcaciaLog", "Coal" }
+		local batchWaitSec = (fdata and tonumber(fdata.Length) or 6.5) + 0.35
+
+		local totalGained, gainedOrder = {}, {}
+		local lastCraftSentAt = 0
+
+		for batch = 1, 12 do
+			if abortFn() then break end
+			if batch > 1 then
+				while (os.clock() - lastCraftSentAt) < batchWaitSec and isAliveEpoch() and not abortFn() do
+					task.wait(0.2)
+				end
+				if abortFn() then break end
+				recipe, qty, errReason, coalReservedPer = getForgeRecipePlan(mode, manual, true)
+				if not recipe or qty < 1 then break end
+			end
+
+			-- Refuel Furnace cleanly without burning Coal reserved as recipe ingredient
+			local needFuel = qty * perMake
+			local curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or 0
+			if curFuel < needFuel then
+				local invCounts = {}
+				for _, it in ipairs(inv.items or {}) do
+					if type(it) == "table" and type(it.id) == "string" and not it.locked then
+						invCounts[it.id] = (invCounts[it.id] or 0) + (tonumber(it.count) or 1)
+					end
+				end
+				local sentFuel = false
+				for _, fId in ipairs(logFirstOrder) do
+					curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or curFuel
+					if curFuel >= needFuel then break end
+					local avail = invCounts[fId] or 0
+					if fId == "Coal" then
+						avail = math.max(0, avail - (coalReservedPer or 0) * qty)
+					end
+					local val = tonumber(fuelItems[fId]) or 5
+					if avail > 0 and val > 0 then
+						local cnt = math.min(avail, math.ceil((needFuel - curFuel) / val))
+						if cnt > 0 then
+							pcall(lsr.FireServer, lsr, "AddFuel", fId, cnt)
+							curFuel = curFuel + cnt * val
+							sentFuel = true
+							task.wait(0.25)
+						end
+					end
+				end
+				if sentFuel and furnace then
+					local fDl = os.clock() + 1.5
+					while os.clock() < fDl and ((tonumber(furnace:GetAttribute("Fuel")) or 0) < needFuel) and isAliveEpoch() do
+						task.wait(0.12)
+					end
+				end
+			end
+
+			hrp = getHRP()
+			local barCF = nil
+			if fdata and type(fdata.barFor) == "function" and hrp then
+				local okB, b = pcall(fdata.barFor, forge, hrp.Position)
+				if okB then barCF = b end
+			end
+
+			local beforeCnt = countItem(recipe.item)
+			GS.status = ("Forging %dx %s"):format(qty, tostring(recipe.item))
+			lastCraftSentAt = os.clock()
+			pcall(lsr.FireServer, lsr, "Craft", recipe.id, qty, barCF)
+			local dl = os.clock() + 9.0
+			while os.clock() < dl and isAliveEpoch() and not abortFn() do
+				if countItem(recipe.item) > beforeCnt then break end
+				task.wait(0.25)
+			end
+			local gained = countItem(recipe.item) - beforeCnt
+			if gained <= 0 then break end
+			if not totalGained[recipe.item] then gainedOrder[#gainedOrder + 1] = recipe.item end
+			totalGained[recipe.item] = (totalGained[recipe.item] or 0) + gained
 		end
-		local gained = countItem(recipe.item) - beforeCnt
+
 		lastAutoSmeltAt = os.clock()
-		if gained > 0 then
-			local msg = ("Forged %dx %s!"):format(gained, tostring(recipe.item))
+		if #gainedOrder > 0 then
+			local parts = {}
+			for _, id in ipairs(gainedOrder) do
+				parts[#parts + 1] = ("%dx %s"):format(totalGained[id], tostring(id))
+			end
+			local msg = "Forged " .. table.concat(parts, ", ") .. "!"
 			GS.status = msg
 			notify("Auto Forge", msg, 3.5)
 			return true, msg
