@@ -1118,6 +1118,31 @@ local function getPingSec()
 	return best > 0 and best or 0.06
 end
 
+local _livePingEma = nil
+local function getLivePingSec()
+	local raw = nil
+	local ok2, statPing = pcall(function()
+		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() / 1000
+	end)
+	if ok2 and type(statPing) == "number" and statPing > 0.005 and statPing < 2 then
+		raw = statPing
+	end
+	local ok, np = pcall(function() return LocalPlayer:GetNetworkPing() end)
+	if ok and type(np) == "number" and np > 0.005 and np < 2 then
+		-- Blend Data Ping and GetNetworkPing without 4s peak inflation so tight Dodge iFrames (0.12s cancel / 0.15s perfect) never fire 100ms early
+		raw = raw and ((raw + np) * 0.5) or np
+	end
+	if not raw then
+		return _livePingEma or 0.06
+	end
+	if not _livePingEma then
+		_livePingEma = raw
+	else
+		_livePingEma = _livePingEma * 0.65 + raw * 0.35
+	end
+	return _livePingEma
+end
+
 local function getMobCF(handleOrModel)
 	if not handleOrModel then return nil end
 	-- Prefer real-time CFrameValue.Value over MobState.cframeOf (which reads os.clock() - 0.16 -> 160ms lag on charging bosses)
@@ -2417,6 +2442,7 @@ ClientCtx.getHRP            = getHRP
 ClientCtx.getHum            = getHum
 ClientCtx.isLocalAlive      = isLocalAlive
 ClientCtx.getPingSec        = getPingSec
+ClientCtx.getLivePingSec    = getLivePingSec
 ClientCtx.getMobCF          = getMobCF
 ClientCtx.getModelPos       = getModelPos
 ClientCtx.resolveMobHandle  = resolveMobHandle
@@ -3563,7 +3589,9 @@ do (function()
 		end
 		if pe and S.parry and S.parry.enabled then
 			if type(pe.getSoonestIncomingEta) == "function" then
-				if pe.getSoonestIncomingEta(0.62) ~= nil then
+				-- Scale M1 swing hold with ping so Auto Farm doesn't start a swing right before Dodge (preserving full 0.30s iFrames over 0.12s cancel iFrames)
+				local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * 0.65, 0, 0.35)) or 0
+				if pe.getSoonestIncomingEta(0.62 + pingPad) ~= nil then
 					return
 				end
 			elseif type(pe.nextIncomingThreatEta) == "function" then
@@ -4892,6 +4920,7 @@ do (function()
 	local getHum            = ClientCtx.getHum
 	local isLocalAlive      = ClientCtx.isLocalAlive
 	local getPingSec        = ClientCtx.getPingSec
+	local getLivePingSec    = ClientCtx.getLivePingSec or getPingSec
 	local getMobCF          = ClientCtx.getMobCF
 	local resolveMobHandle  = ClientCtx.resolveMobHandle
 	local resolveMobModel   = ClientCtx.resolveMobModel
@@ -5162,6 +5191,14 @@ do (function()
 		return math.clamp(p * weight, 0, 0.70)
 	end
 	PE.getPingCompSec = effectivePingComp
+
+	-- Smoothed RTT without 4s peak-hold so Dodge (0.12s cancel iFrames / 0.15s perfect) never fires 100ms too early after a transient ping spike
+	local function effectiveDodgePingComp()
+		local p = getLivePingSec()
+		if not S.parry.pingComp then return 0 end
+		local weight = tonumber(S.parry.pingWeight) or 0.88
+		return math.clamp(p * weight, 0, 0.65)
+	end
 
 	-- Apply MobData at={left, ahead} offset in attacker's local space (-X = Left, -Z = Ahead)
 	local function applyGeoOffsetCF(originCF, geo)
@@ -5598,7 +5635,7 @@ do (function()
 
 		if action == "Dodge" then
 			releaseBlock()
-			tryFeintCancelBeforeParry(char, cr, now)
+			-- Do NOT fire Feint right before Dodge: Dodge cancels swings natively, whereas Feint adds recovery/desync
 			local isCircleAoe = item.geo and (item.geo.shape == "circle" or item.geo.shape == "ring")
 			local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF, isCircleAoe)
 			local ok = pcall(cr.FireServer, cr, "Dodge", dDir)
@@ -5643,7 +5680,6 @@ do (function()
 						if dot < 0.45 then
 							if (not isDeathblow) and canDodgeNow(char, now) then
 								releaseBlock()
-								tryFeintCancelBeforeParry(char, cr, now)
 								local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF)
 								local okD = pcall(cr.FireServer, cr, "Dodge", dDir)
 								if okD then
@@ -8045,14 +8081,17 @@ do (function()
 		if not hrp then return end
 
 		local pingComp = effectivePingComp()
+		local dodgePingComp = effectiveDodgePingComp()
 		local leadSec = (tonumber(S.parry.leadMs) or 10) / 1000
 		local cc = getCombatConsts()
 		-- Client-arrival events (Telegraph/AoE): full RTT compensation (downlink + uplink)
 		local parryOpenWindow    = math.clamp((cc.parryWindow * 0.52) + leadSec + pingComp, 0.10, pingComp + cc.parryWindow * 0.88)
-		local dodgeOpenWindow    = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp, 0.08, pingComp + cc.dodgeIFrames)
+		local parryOpenWindowAoe = math.clamp((cc.parryWindow * 0.48) + leadSec + dodgePingComp, 0.10, dodgePingComp + cc.parryWindow * 0.85)
+		-- Calibrated to 54ms target lead (dodgePerfect * 0.36) + smoothed RTT so Dodge lands inside both 0.12s cancel iFrames and 0.15s perfect window
+		local dodgeOpenWindow    = math.clamp((cc.dodgePerfect * 0.36) + leadSec + dodgePingComp, 0.06, dodgePingComp + cc.dodgeIFrames * 0.80)
 		-- Server-timestamped events (GetServerTimeNow): uplink-only compensation (pingComp * 0.50) to prevent 0.4*RTT double-comp!
 		local parryOpenWindowSrv = math.clamp((cc.parryWindow * 0.52) + leadSec + pingComp * 0.50, 0.10, pingComp * 0.50 + cc.parryWindow * 0.88)
-		local dodgeOpenWindowSrv = math.clamp((cc.dodgePerfect * 0.55) + leadSec + pingComp * 0.50, 0.08, pingComp * 0.50 + cc.dodgeIFrames)
+		local dodgeOpenWindowSrv = math.clamp((cc.dodgePerfect * 0.36) + leadSec + dodgePingComp * 0.50, 0.06, dodgePingComp * 0.50 + cc.dodgeIFrames * 0.80)
 
 		-- 2D XZ Swept-capsule TTC for active charging mobs (zero-lag raw handle.Value, handles tall bosses like Illfang/Asterius!)
 		for handle, ch in pairs(activeCharges) do
@@ -8207,7 +8246,7 @@ do (function()
 		for _, item in ipairs(queue) do
 			if (not nonJumpFired) or item.jumpOnly == true then
 				local eta = item.hitAt - now
-				local pWin = item.serverSynced and parryOpenWindowSrv or parryOpenWindow
+				local pWin = item.serverSynced and parryOpenWindowSrv or (item.geoSource == "SERVER_AOE" and parryOpenWindowAoe or parryOpenWindow)
 				local dWin = item.serverSynced and dodgeOpenWindowSrv or dodgeOpenWindow
 				local triggerWin = item.jumpOnly and math.clamp(0.20 + pingComp * 0.35, 0.18, 0.45)
 					or ((item.unparryable or item.forceDodge or (item.preferDodge and S.parry.dodgeUnblockables)) and dWin or pWin)

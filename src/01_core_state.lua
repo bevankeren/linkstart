@@ -1118,6 +1118,31 @@ local function getPingSec()
 	return best > 0 and best or 0.06
 end
 
+local _livePingEma = nil
+local function getLivePingSec()
+	local raw = nil
+	local ok2, statPing = pcall(function()
+		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() / 1000
+	end)
+	if ok2 and type(statPing) == "number" and statPing > 0.005 and statPing < 2 then
+		raw = statPing
+	end
+	local ok, np = pcall(function() return LocalPlayer:GetNetworkPing() end)
+	if ok and type(np) == "number" and np > 0.005 and np < 2 then
+		-- Blend Data Ping and GetNetworkPing without 4s peak inflation so tight Dodge iFrames (0.12s cancel / 0.15s perfect) never fire 100ms early
+		raw = raw and ((raw + np) * 0.5) or np
+	end
+	if not raw then
+		return _livePingEma or 0.06
+	end
+	if not _livePingEma then
+		_livePingEma = raw
+	else
+		_livePingEma = _livePingEma * 0.65 + raw * 0.35
+	end
+	return _livePingEma
+end
+
 local function getMobCF(handleOrModel)
 	if not handleOrModel then return nil end
 	-- Prefer real-time CFrameValue.Value over MobState.cframeOf (which reads os.clock() - 0.16 -> 160ms lag on charging bosses)
@@ -2417,6 +2442,7 @@ ClientCtx.getHRP            = getHRP
 ClientCtx.getHum            = getHum
 ClientCtx.isLocalAlive      = isLocalAlive
 ClientCtx.getPingSec        = getPingSec
+ClientCtx.getLivePingSec    = getLivePingSec
 ClientCtx.getMobCF          = getMobCF
 ClientCtx.getModelPos       = getModelPos
 ClientCtx.resolveMobHandle  = resolveMobHandle

@@ -407,7 +407,9 @@ do (function()
 		end
 		if pe and S.parry and S.parry.enabled then
 			if type(pe.getSoonestIncomingEta) == "function" then
-				if pe.getSoonestIncomingEta(0.62) ~= nil then
+				-- Scale M1 swing hold with ping so Auto Farm doesn't start a swing right before Dodge (preserving full 0.30s iFrames over 0.12s cancel iFrames)
+				local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * 0.65, 0, 0.35)) or 0
+				if pe.getSoonestIncomingEta(0.62 + pingPad) ~= nil then
 					return
 				end
 			elseif type(pe.nextIncomingThreatEta) == "function" then
