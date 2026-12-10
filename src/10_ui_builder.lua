@@ -40,7 +40,15 @@ do (function()
 		S.quest.autoTurnIn        = true
 		S.quest.autoDialogue      = false
 		S.gather.autoStrike       = true
+		S.gather.perfectBiasMs    = 0
 		S.gather.autoMoveToNode   = true
+		S.gather.maxRange         = 800
+		S.gather.autoBuyTool      = true
+		S.gather.autoDismount     = true
+		S.gather.patrolSpots      = true
+		S.gather.bazaarMinFloor   = 0
+		S.esp.oreShowPrice        = true
+		S.esp.oreShowChams        = true
 		S.fish.autoCast           = true
 		S.fish.autoHook           = true
 		S.fish.autoReel           = true
@@ -362,6 +370,10 @@ do (function()
 							ClientCtx.resetLevelSession()
 						end
 					else
+						if ClientCtx.GatherState then
+							ClientCtx.GatherState.status = "Idle"
+							ClientCtx.GatherState.targetLabel = "-"
+						end
 						ClientCtx.cancelMove()
 					end
 				end,
@@ -569,63 +581,186 @@ do (function()
 			ui.lblQuestStep   = gbR:AddLabel("Quest: None | Step: -", true)
 		end
 
+		local syncingOreEsp = false
+		local function setOreEspEnabled(val)
+			if syncingOreEsp then return end
+			syncingOreEsp = true
+			S.esp.ores = val and true or false
+			local T = Library and Library.Toggles
+			if T then
+				if T.EspOres and T.EspOres.Value ~= S.esp.ores then
+					pcall(T.EspOres.SetValue, T.EspOres, S.esp.ores)
+				end
+				if T.QuickOreEsp and T.QuickOreEsp.Value ~= S.esp.ores then
+					pcall(T.QuickOreEsp.SetValue, T.QuickOreEsp, S.esp.ores)
+				end
+			end
+			syncingOreEsp = false
+		end
+
 		-- ====================================================================
-		-- 5. WORLD -> GATHER & FISH (STRIKE / CAST / HOOK / REEL BUILT IN)
+		-- 5. WORLD -> MINING & MARKET (CLEAN AUTO MINE, ORE ESP & BAZAAR)
 		-- ====================================================================
 		do
-			local tab = modWorld:AddSubTab("Gather & Fish", "pickaxe", "Auto gathering & fishing")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Gathering", IconName = "pickaxe", Description = "Smooth glide to nodes & perfect strikes" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Fishing",   IconName = "fish",    Description = "100% Perfect Catch, cooking & webhook" })
+			local tab = modWorld:AddSubTab("Mining & Market", "pickaxe", "Danger-aware Auto Mine, Ore ESP & Bazaar selling")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Mine",    IconName = "pickaxe", Description = "Smart vein priority, aggro evasion & built-in tool/patrol" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "ESP & Market", IconName = "coins",   Description = "Red Iron / Iron Ore ESP & automated Bazaar selling" })
 
-			gbL:AddToggle("GatherEnabled", {
-				Text = "Auto Gather", Default = S.gather.enabled,
-				Tooltip = "Built-in: smooth glide to nodes & perfect server-beat strike timing",
-				Callback = function(v) S.gather.enabled = v end,
+			local tgGather = gbL:AddToggle("GatherEnabled", {
+				Text = "Auto Mine", Default = S.gather.enabled,
+				Tooltip = "Built-in: auto-buy Pickaxe, dismount, map patrol, raycast approach & perfect strikes",
+				Callback = function(v)
+					S.gather.enabled = v
+					if v then
+						local T = ClientCtx.Toggles
+						if S.fish.enabled and T.FishEnabled then pcall(T.FishEnabled.SetValue, T.FishEnabled, false) end
+						if S.farm.enabled and T.FarmEnabled then pcall(T.FarmEnabled.SetValue, T.FarmEnabled, false) end
+						if S.level.enabled and T.LevelEnabled then pcall(T.LevelEnabled.SetValue, T.LevelEnabled, false) end
+						if S.quest.enabled and T.QuestEnabled then pcall(T.QuestEnabled.SetValue, T.QuestEnabled, false) end
+					else
+						if ClientCtx.GatherState then
+							ClientCtx.GatherState.status = "Idle"
+							ClientCtx.GatherState.targetLabel = "-"
+						end
+						ClientCtx.cancelMove()
+					end
+				end,
 			})
-			bindMulti(gbL, "GatherSkills", "Skills", S.gather, "selectedSkills", { "Mining", "Lumbering", "Alchemy", "Looting" })
-			gbL:AddSlider("GatherRange", { Text = "Scan Range", Default = S.gather.maxRange, Min = 40, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.gather.maxRange = v end })
-			gbL:AddSlider("GatherBiasMs", { Text = "Strike Bias", Default = S.gather.perfectBiasMs, Min = -80, Max = 80, Rounding = 0, Suffix = "ms", Callback = function(v) S.gather.perfectBiasMs = v end })
-			gbL:AddDivider("Status")
-			ui.lblGatherStatus = gbL:AddLabel("Gather: Idle | Nodes: 0 | Strikes: 0", true)
+			ClientCtx.Toggles.GatherEnabled = tgGather
+			tgGather:AddKeyPicker("GatherKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Mine" })
 
-			gbR:AddToggle("FishEnabled", {
+			local ddMineMode = gbL:AddDropdown("MineMode", {
+				Text = "Mine Mode", Default = S.gather.mineMode or "Smart Ores (Auto Train)",
+				Values = { "Smart Ores (Auto Train)", "Target Ores Only", "All Gathering" },
+				Tooltip = "Smart Ores mines Stone/Coal until Mining Lv unlocks target ores; Target Ores skips training; All Gathering adds wood/herbs/chests",
+				Callback = function(v) S.gather.mineMode = v end,
+			})
+			local depSkills = gbL:AddDependencyBox()
+			depSkills:SetupDependencies({ { ddMineMode, "All Gathering" } })
+			bindMulti(depSkills, "GatherSkills", "All Gather Skills", S.gather, "selectedSkills", { "Mining", "Lumbering", "Alchemy", "Looting" })
+
+			bindMulti(gbL, "MineOresFilter", "Target Ores", S.gather, "selectedOres", ClientCtx.ORE_KEYS_ORDER, "Select which veins Auto Mine targets")
+			gbL:AddDropdown("MinePriority", {
+				Text = "Priority", Default = S.gather.priorityMode or "High-Value Ores",
+				Values = { "High-Value Ores", "Best Mining XP", "Nearest Node" },
+				Callback = function(v) S.gather.priorityMode = v end,
+			})
+			gbL:AddDropdown("MineSmeltMode", {
+				Text = "Auto Forge / Smelt", Default = S.gather.autoSmeltMode or "Off",
+				Values = { "Off", "Craft Steel Pickaxe", "Smelt Ores -> Ingots", "Smelt Profitable Only" },
+				Tooltip = "Off = max Col (raw ores sell higher); Craft Steel Pickaxe forges Pickaxe at Smithing Lv.35; Smelt Ores raises Smithing Lv",
+				Callback = function(v) S.gather.autoSmeltMode = v end,
+			})
+			gbL:AddButton({ Text = "Forge / Smelt Now", Tooltip = "Smelts ores / crafts Steel Pickaxe using current mode (defaults to Smelt Ores if Off)", Func = function()
+				if type(ClientCtx.runAutoSmelt) == "function" then
+					task.spawn(function()
+						local ok, msg = ClientCtx.runAutoSmelt(true)
+						notify("Auto Forge", tostring(msg or (ok and "Crafted!" or "Nothing crafted")), 3.5)
+					end)
+				end
+			end })
+			gbL:AddToggle("MineAvoidDanger", {
+				Text = "Avoid Danger Areas (Mobs)", Default = S.gather.avoidDanger ~= false,
+				Tooltip = "Skips veins inside mob aggro circles / high-level SpawnZones and retreats if ambushed",
+				Callback = function(v) S.gather.avoidDanger = v end,
+			})
+
+			gbL:AddDivider("Session")
+			ui.lblGatherStatus = gbL:AddLabel("Idle · Mining Lv.0", true)
+			ui.lblMineBag      = gbL:AddLabel("Sell Queue: Empty", true)
+
+			-- Right Groupbox: Quick Ore ESP & Clean Bazaar Seller
+			gbR:AddToggle("QuickOreEsp", {
+				Text = "Ore ESP (Red Iron & Iron)", Default = S.esp.ores,
+				Tooltip = "Color-coded 3D Chams, live Bazaar prices & danger tags (synced with Player -> Visuals)",
+				Callback = function(v) setOreEspEnabled(v) end,
+			})
+
+			gbR:AddDivider("Bazaar Auto Seller")
+			local tgBaz = gbR:AddToggle("BazaarAutoSell", {
+				Text = "Auto Sell at Bazaar", Default = S.gather.autoBazaarSell,
+				Tooltip = "Automatically glides to nearest Bazaar Broker & lists checked ores when stack reaches threshold",
+				Callback = function(v) S.gather.autoBazaarSell = v end,
+			})
+			local depBaz = gbR:AddDependencyBox()
+			depBaz:SetupDependencies({ { tgBaz, true } })
+			depBaz:AddSlider("BazaarTriggerCount", {
+				Text = "Sell at Stack", Default = S.gather.bazaarTriggerCnt or 15, Min = 5, Max = 99, Rounding = 0, Suffix = " ores",
+				Callback = function(v) S.gather.bazaarTriggerCnt = v end,
+			})
+			depBaz:AddSlider("BazaarUndercut", {
+				Text = "Undercut Market", Default = S.gather.bazaarUndercut or 1, Min = 0, Max = 25, Rounding = 0, Suffix = " Col",
+				Tooltip = "Lists each ore at (lowest Bazaar unit price - undercut), guarded by safe anti-dump floor",
+				Callback = function(v) S.gather.bazaarUndercut = v end,
+			})
+			bindMulti(gbR, "BazaarSellItems", "Market Ores", S.gather, "bazaarItems", ClientCtx.BAZAAR_ORE_KEYS, "Whitelisted ores to list on Bazaar")
+			gbR:AddButton({ Text = "Sell Ores Now", Func = function()
+				if type(ClientCtx.runBazaarOreSell) == "function" then
+					task.spawn(function()
+						local ok, msg = ClientCtx.runBazaarOreSell(true)
+						notify("Bazaar", tostring(msg or (ok and "Listed ores!" or "Nothing listed")), 3.5)
+					end)
+				end
+			end })
+
+			gbR:AddDivider("Market")
+			ui.lblBazaarPrices = gbR:AddLabel("Lowest: Syncing...", true)
+			ui.lblBazaarStatus = gbR:AddLabel("Bazaar: Syncing · Slots 0/10", true)
+		end
+
+		-- ====================================================================
+		-- 5A. WORLD -> FISHING (100% PERFECT CATCH, COOKING & DISCORD WEBHOOK)
+		-- ====================================================================
+		do
+			local tab = modWorld:AddSubTab("Fishing", "fish", "100% Perfect Catch, underground safe fish, cooking & webhook")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Fish & Prep",    IconName = "fish", Description = "Cast, hook, perfect reel, underground & cooking" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Webhook & Telemetry", IconName = "bell", Description = "Discord catch alerts, water travel & session" })
+
+			local tgFish = gbL:AddToggle("FishEnabled", {
 				Text = "Auto Fish", Default = S.fish.enabled,
 				Tooltip = "Auto-buy/hold Fishing Rod, glide to water, instant hook & 100% Perfect Catch (1.5x XP + 25% 2x drop)",
-				Callback = function(v) S.fish.enabled = v end,
+				Callback = function(v)
+					S.fish.enabled = v
+					if v then
+						local T = ClientCtx.Toggles
+						if S.gather.enabled and T.GatherEnabled then pcall(T.GatherEnabled.SetValue, T.GatherEnabled, false) end
+					end
+				end,
 			})
-			gbR:AddDropdown("FishWaterFilter", {
+			ClientCtx.Toggles.FishEnabled = tgFish
+			gbL:AddDropdown("FishWaterFilter", {
 				Text = "Water Spot", Default = S.fish.waterFilter,
 				Values = { "Any", "Lake / Pond", "River / Stream" },
 				Tooltip = "Lake/Pond = Lake Perch; River/Stream = River Trout; Any = closest water (Blue Carp & Cardinal Heart everywhere)",
 				Callback = function(v) S.fish.waterFilter = v end,
 			})
-			local tgFishUG = gbR:AddToggle("FishUnderground", {
+			local tgFishUG = gbL:AddToggle("FishUnderground", {
 				Text = "Underground Safe Fish", Default = S.fish.underground,
 				Tooltip = "Tucks beneath solid shoreline while fishing so mobs/players can't hit you (auto-surfaces on ServerMove)",
 				Callback = function(v) S.fish.underground = v end,
 			})
-			local depFishUG = gbR:AddDependencyBox()
+			local depFishUG = gbL:AddDependencyBox()
 			depFishUG:SetupDependencies({ { tgFishUG, true } })
 			depFishUG:AddSlider("FishUndergroundDepth", {
 				Text = "Underground Depth", Default = S.fish.undergroundDepth, Min = 4.5, Max = 9.5, Rounding = 1, Suffix = "m",
 				Callback = function(v) S.fish.undergroundDepth = v end,
 			})
-			gbR:AddToggle("FishAutoBuyRod", {
+			gbL:AddToggle("FishAutoBuyRod", {
 				Text = "Auto Buy Rod (0-Col Ready)", Default = S.fish.autoBuyRod,
 				Tooltip = "Auto-earns 160 Col on fresh Lv.1 accounts (Lost by the Lake) and buys Fishing Rod (150 Col)",
 				Callback = function(v) S.fish.autoBuyRod = v end,
 			})
-			gbR:AddToggle("FishAutoCook", {
+			gbL:AddToggle("FishAutoCook", {
 				Text = "Auto Cook Fish (To 40 + Carp)", Default = S.fish.autoCookFish,
 				Tooltip = "Auto-visits nearest Campfire to batch-cook fish to Cooking 40, then cooks Blue Carp -> Grilled Blue Carp",
 				Callback = function(v) S.fish.autoCookFish = v end,
 			})
-			gbR:AddToggle("FishAutoEatLuck", {
+			gbL:AddToggle("FishAutoEatLuck", {
 				Text = "Auto Eat Grilled Carp (+8 Luck)", Default = S.fish.autoEatLuckFood,
 				Tooltip = "Automatically eats Grilled Blue Carp every 15m for +8 Fishing Luck if in inventory",
 				Callback = function(v) S.fish.autoEatLuckFood = v end,
 			})
-			gbR:AddToggle("FishAutoFreshBait", {
+			gbL:AddToggle("FishAutoFreshBait", {
 				Text = "Auto Turn-In Fresh Bait (XP+Col)", Default = S.fish.autoFreshBait,
 				Tooltip = "Unlocks Supper for Joe (3 Perch) & turns in repeatable Fresh Bait (5 Minnows -> +50 XP & +16 Col) at Fisherman Joe next to Lake Campfire",
 				Callback = function(v) S.fish.autoFreshBait = v end,
@@ -897,9 +1032,18 @@ do (function()
 				{ "Mobs", "mobs" },
 				{ "Bosses", "bosses" },
 				{ "Players", "players" },
-				{ "Gathering Nodes", "gathering" },
+				{ "Other Gather Nodes", "gathering" },
 				{ "Ground Drops", "drops" },
 			})
+			local tgOreEsp = gbL:AddToggle("EspOres", {
+				Text = "Ore ESP (Red Iron & Iron)", Default = S.esp.ores,
+				Tooltip = "Highlights veins with 3D Chams, live Bazaar prices & danger zone warnings",
+				Callback = function(v) setOreEspEnabled(v) end,
+			})
+			local depOreEsp = gbL:AddDependencyBox()
+			depOreEsp:SetupDependencies({ { tgOreEsp, true } })
+			bindMulti(depOreEsp, "EspOreTargets", "Ore Types", S.esp, "oreTargets", ClientCtx.ORE_KEYS_ORDER, "Defaults to Red Iron Ore, Iron Ore & Silver Ore")
+
 			bindFlags(gbL, "EspStyle", "ESP Elements", S.esp, {
 				{ "2D Boxes", "boxes" },
 				{ "Names", "names" },
@@ -1166,7 +1310,7 @@ do (function()
 			pcall(function()
 				SaveManager:SetLibrary(Library)
 				SaveManager:IgnoreThemeSettings()
-				SaveManager:SetIgnoreIndexes({ "MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect" })
+				SaveManager:SetIgnoreIndexes({ "MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect", "QuickOreEsp" })
 				SaveManager:SetFolder("Fluffy/LinkStart")
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
@@ -1271,11 +1415,63 @@ do (function()
 						local q = ClientCtx.QuestRunner
 						setLbl(ui.lblQuestStatus, ("Status: %s | Active: %d | Ready: %d"):format(q.status, q.activeCount, q.readyCount))
 						setLbl(ui.lblQuestStep, ("Quest: %s | Step: %s"):format(q.currentQuest or "None", (q.currentStep ~= "" and q.currentStep) or "-"))
-					elseif activeName == "Gather & Fish" then
+					elseif activeName == "Mining & Market" then
+						local function fmtCol(n)
+							local s = tostring(math.floor(tonumber(n) or 0))
+							local k
+							repeat s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2") until k == 0
+							return s
+						end
 						if ClientCtx.GatherState then
 							local g = ClientCtx.GatherState
-							setLbl(ui.lblGatherStatus, ("Gather: %s | Nodes: %d | Strikes: %d"):format(g.status, g.nodesCount, g.strikes))
+							local mLv = tonumber(LocalPlayer:GetAttribute("MiningSkill")) or 0
+							local totS = (g.perfects or 0) + (g.misses or 0)
+							local st = tostring(g.status or "Idle")
+							local base = ("%s · Mining Lv.%d · %d mined"):format(st, mLv, g.gathered or 0)
+							if totS > 0 then
+								base = base .. (" (%d%% perf)"):format(math.floor(((g.perfects or 0) / totS) * 100))
+							end
+							setLbl(ui.lblGatherStatus, base)
 						end
+						if type(ClientCtx.getBagOreSummary) == "function" then
+							local _, sellEstCol, sellCounts = ClientCtx.getBagOreSummary()
+							local shortNames = {
+								RedIronOre = "RedIron", IronOre = "Iron", SilverOre = "Silver",
+								Coal = "Coal", Stone = "Stone", Thunderstone = "Thunder", LesserCrystalFragment = "Crystal",
+								IronIngot = "IronBar", SteelIngot = "SteelBar", RedsteelIngot = "RedBar",
+								SilverIngot = "SilverBar", StormsteelIngot = "StormBar",
+							}
+							local parts = {}
+							for _, k in ipairs(ClientCtx.BAZAAR_ORE_KEYS or {}) do
+								local q = sellCounts and sellCounts[k] or 0
+								if q > 0 then
+									parts[#parts + 1] = ("%d %s"):format(q, shortNames[k] or k)
+								end
+							end
+							if #parts > 0 then
+								local estTxt = sellEstCol > 0 and (" (~" .. fmtCol(sellEstCol) .. " Col)") or ""
+								setLbl(ui.lblMineBag, "Sell Queue: " .. table.concat(parts, ", ") .. estTxt)
+							else
+								setLbl(ui.lblMineBag, "Sell Queue: Empty (0 Col)")
+							end
+						end
+						local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items or {}
+						local function pStr(id)
+							local e = mp[id]
+							return (e and tonumber(e.lowest) and e.lowest > 0) and (fmtCol(e.lowest) .. "c") or "-"
+						end
+						if ClientCtx.MarketPrices and (ClientCtx.MarketPrices.updatedAt or 0) > 0 then
+							setLbl(ui.lblBazaarPrices, ("Lowest: RedIron %s · Iron %s · Coal %s · Silver %s"):format(pStr("RedIronOre"), pStr("IronOre"), pStr("Coal"), pStr("SilverOre")))
+						else
+							setLbl(ui.lblBazaarPrices, "Lowest: Syncing live Bazaar...")
+						end
+						if ClientCtx.BazaarState then
+							local b = ClientCtx.BazaarState
+							local st = tostring(b.status or "Syncing")
+							local listedTxt = (b.totalListedCol or 0) > 0 and (" · Listed " .. fmtCol(b.totalListedCol) .. " Col") or ""
+							setLbl(ui.lblBazaarStatus, ("Bazaar: %s · Slots %d/%d%s"):format(st, b.activeListings or 0, b.maxListings or 10, listedTxt))
+						end
+					elseif activeName == "Fishing" then
 						if ClientCtx.FishState then
 							local f = ClientCtx.FishState
 							local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
@@ -1326,7 +1522,7 @@ do (function()
 				if S.farm.enabled then activeTags[#activeTags + 1] = "Farm" end
 				if S.quest.enabled then activeTags[#activeTags + 1] = "Quest" end
 				if S.parry.enabled then activeTags[#activeTags + 1] = "Parry" end
-				if S.gather.enabled then activeTags[#activeTags + 1] = "Gather" end
+				if S.gather.enabled then activeTags[#activeTags + 1] = (tostring(S.gather.mineMode or "") == "All Gathering") and "Gather" or "Mine" end
 				if S.fish.enabled then activeTags[#activeTags + 1] = "Fish" end
 				if S.tame.enabled then activeTags[#activeTags + 1] = "Tame" end
 

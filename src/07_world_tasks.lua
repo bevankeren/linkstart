@@ -6,6 +6,8 @@ do (function()
 	local RunService        = game:GetService("RunService")
 	local Workspace         = game:GetService("Workspace")
 	local CollectionService = game:GetService("CollectionService")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local HttpService       = game:GetService("HttpService")
 	local LocalPlayer       = Players.LocalPlayer
 
 	local S, LS         = ClientCtx.S, ClientCtx.LS
@@ -20,10 +22,15 @@ do (function()
 	local notify        = ClientCtx.notify
 
 	ClientCtx.GatherState = {
-		status     = "Idle",
-		nodesCount = 0,
-		strikes    = 0,
-		gathered   = 0,
+		status      = "Idle",
+		nodesCount  = 0,
+		strikes     = 0,
+		perfects    = 0,
+		misses      = 0,
+		gathered    = 0,
+		targetLabel = "-",
+		training    = false,
+		sessionOres = {},
 	}
 	ClientCtx.FishState = {
 		status            = "Idle",
@@ -51,6 +58,17 @@ do (function()
 	end
 
 	local activeGatherNode = nil
+	local activeGatherSince = 0
+	local lastGatherBeatAt = 0
+	local lastTriedGatherNode = nil
+	local nodeCooldownUntil = setmetatable({}, { __mode = "k" })
+	local toolBuyCooldownUntil = 0
+	local lastPatrolIdx = 0
+	local patrolVisitedAt = {}
+	local bazaarBusy = false
+	local lastAutoBazaarAt = 0
+	local lastAutoSmeltAt = 0
+	local bazaarFullCooldownUntil = 0
 	local fishPhase = "idle"
 	local fishPhaseAt = 0
 	local fishHookedFight = 3.5
@@ -292,13 +310,19 @@ do (function()
 			if not isAliveEpoch() then return end
 			local myChar = getChar()
 
-			-- Gathering events: ("GatherStart"|"Beat"|"Struck"|"Gathered"|"GatherStop", char, node, beatTime)
+			-- Gathering events: ("GatherStart"|"Beat"|"Struck"|"Gathered"|"GatherStop", char, node, beatTime/outcome)
 			if arg1 == myChar then
 				if evName == "GatherStart" then
 					activeGatherNode = arg2
-					GS.status = "Working"
+					activeGatherSince = os.clock()
+					lastGatherBeatAt = activeGatherSince
+					local nId = arg2 and arg2:GetAttribute("Node")
+					local spec = nId and ClientCtx.ORE_SPECS and ClientCtx.ORE_SPECS[nId]
+					GS.targetLabel = (spec and spec.label) or tostring(nId or (arg2 and arg2.Name) or "-")
+					GS.status = "Mining " .. GS.targetLabel
 				elseif evName == "Beat" and type(arg3) == "number" and ((S.gather.enabled and S.gather.autoStrike) or S.level.enabled or S.quest.enabled) then
 					-- Perfect strike right at server beat timestamp + optional user bias (works for Auto Gather AND Main Quest mining!)
+					lastGatherBeatAt = os.clock()
 					local srvNow = Workspace:GetServerTimeNow()
 					local bias = (tonumber(S.gather.perfectBiasMs) or 0) / 1000
 					local delaySec = math.max((arg3 - srvNow) + bias, 0)
@@ -308,12 +332,24 @@ do (function()
 							GS.strikes = GS.strikes + 1
 						end
 					end)
+				elseif evName == "Struck" and type(arg3) == "string" then
+					lastGatherBeatAt = os.clock()
+					if arg3 == "perfect" then
+						GS.perfects = (GS.perfects or 0) + 1
+					elseif arg3 == "miss" then
+						GS.misses = (GS.misses or 0) + 1
+					end
 				elseif evName == "Gathered" then
 					activeGatherNode = nil
+					activeGatherSince = 0
 					GS.gathered = GS.gathered + 1
 					GS.status = "Gathered"
 				elseif evName == "GatherStop" then
+					if tostring(arg2 or "") == "walked" and lastTriedGatherNode then
+						nodeCooldownUntil[lastTriedGatherNode] = os.clock() + 5
+					end
 					activeGatherNode = nil
+					activeGatherSince = 0
 					GS.status = "Idle"
 				end
 
@@ -448,6 +484,9 @@ do (function()
 				for _, dr in ipairs(arg1.drops) do
 					if type(dr) == "table" and type(dr.id) == "string" then
 						local cnt = tonumber(dr.count) or 1
+						if ClientCtx.BAZAAR_ORE_WHITELIST and ClientCtx.BAZAAR_ORE_WHITELIST[dr.id] then
+							GS.sessionOres[dr.id] = (GS.sessionOres[dr.id] or 0) + cnt
+						end
 						if recentFish and dr.id == lastCaughtMeta.itemId then
 							lastCaughtMeta.count = cnt
 							if cnt >= 2 then
@@ -486,7 +525,11 @@ do (function()
 					end
 				end
 			elseif evName == "GatherRefused" and S.gather.enabled then
+				if lastTriedGatherNode then
+					nodeCooldownUntil[lastTriedGatherNode] = os.clock() + 14
+				end
 				activeGatherNode = nil
+				activeGatherSince = 0
 				GS.status = tostring(arg1 or "Refused")
 			elseif evName == "Refused" and S.fish.enabled then
 				fishPhase = "idle"
@@ -510,35 +553,1125 @@ do (function()
 		return nil
 	end
 
-	local function pickNearestGatherNode()
-		local hrp = getHRP()
-		if not hrp then return nil end
-		local maxR = tonumber(S.gather.maxRange) or 220
-		local best, bestD, bestReach = nil, maxR, 7
+	local function flatDist(a, b)
+		return Vector2.new(a.X - b.X, a.Z - b.Z).Magnitude
+	end
 
-		for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
-			if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true then
-				local kind = resolveNodeKind(node)
-				local skill = (kind and kind.skill) or tostring(node:GetAttribute("Skill") or "")
-				local skillOk = (skill == "") or (S.gather.selectedSkills[skill] ~= false)
-				local profOk = true
-				if kind and type(kind.proficiency) == "number" and skill ~= "" then
-					local myProf = tonumber(LocalPlayer:GetAttribute(skill .. "Skill")) or 0
-					profOk = myProf >= kind.proficiency
-				end
-				if skillOk and profOk then
-					local pv = node:GetPivot()
-					local d = (pv.Position - hrp.Position).Magnitude
-					if d < bestD then
-						best = node
-						bestD = d
-						bestReach = tonumber(node:GetAttribute("Reach")) or (kind and tonumber(kind.reach)) or 7
+	local function hasMiningTool(skill)
+		skill = skill or "Mining"
+		local lsd = LS.shared("LifeSkillData")
+		local inv = LS.ps("InventoryState")
+		if not (lsd and inv and type(inv.items) == "table") then return false end
+		local needTool = lsd.Tools and lsd.Tools[skill]
+		if not needTool then return true end
+		local function hasItem(id)
+			for _, it in ipairs(inv.items) do
+				if type(it) == "table" and it.id == id then return true end
+			end
+			return false
+		end
+		if type(lsd.bestTool) == "function" then
+			local ok, res = pcall(lsd.bestTool, skill, hasItem)
+			if ok then return res ~= nil end
+		end
+		return hasItem(needTool)
+	end
+
+	local function ensureGatherTool(skill, abortFn)
+		skill = skill or "Mining"
+		if hasMiningTool(skill) then return true end
+		local lsd = LS.shared("LifeSkillData")
+		local idata = LS.shared("ItemData")
+		local sdata = LS.shared("ShopData")
+		local rem = LS.getRemotes()
+		local toolId = (lsd and lsd.Tools and lsd.Tools[skill]) or "Pickaxe"
+		local toolDef = idata and type(idata.Items) == "table" and idata.Items[toolId]
+		local price = (toolDef and (tonumber(toolDef.price) or tonumber(toolDef.cost))) or 200
+		if S.gather.autoBuyTool == false then
+			GS.status = "Missing " .. toolId
+			return false
+		end
+		if os.clock() < toolBuyCooldownUntil then
+			GS.status = "Need " .. toolId
+			return false
+		end
+		local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
+		if col < price then
+			GS.status = ("Need %d Col (%s)"):format(price, toolId)
+			return false
+		end
+		if not (rem and rem.InventoryRequest and type(sdata) == "table" and type(ClientCtx.findNearestFloorNPC) == "function" and type(ClientCtx.glideToNPC) == "function") then
+			return false
+		end
+		local npcId, _, npcDef = ClientCtx.findNearestFloorNPC(function(_, nDef)
+			local sh = type(nDef.shop) == "string" and sdata[nDef.shop]
+			if type(sh) ~= "table" or type(sh.stock) ~= "table" then return false end
+			for _, ent in ipairs(sh.stock) do
+				local eid = type(ent) == "table" and (ent.id or ent.itemId) or ent
+				if eid == toolId then return true end
+			end
+			return false
+		end)
+		if not (npcId and npcDef and npcDef.shop) then
+			toolBuyCooldownUntil = os.clock() + 30
+			return false
+		end
+		GS.status = "Buying " .. toolId
+		if not ClientCtx.glideToNPC(npcId, abortFn) then
+			toolBuyCooldownUntil = os.clock() + 20
+			return false
+		end
+		pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", npcDef.shop, toolId)
+		local dl = os.clock() + 1.8
+		while os.clock() < dl and isAliveEpoch() do
+			if hasMiningTool(skill) then break end
+			task.wait(0.15)
+		end
+		if not hasMiningTool(skill) and rem.QuestRequest then
+			if ClientCtx.QuestRunner then ClientCtx.QuestRunner.desiredAction = "OpenShop" end
+			pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
+			task.wait(0.6)
+			if ClientCtx.QuestRunner then ClientCtx.QuestRunner.desiredAction = nil end
+			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", npcDef.shop, toolId)
+			local d2 = os.clock() + 1.8
+			while os.clock() < d2 and isAliveEpoch() do
+				if hasMiningTool(skill) then break end
+				task.wait(0.15)
+			end
+			pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+		end
+		if hasMiningTool(skill) then
+			notify("Auto Mine", ("Bought %s (%d Col)!"):format(tostring(toolDef and toolDef.name or toolId), price), 3.5)
+			return true
+		end
+		toolBuyCooldownUntil = os.clock() + 25
+		return false
+	end
+
+	local function ensureGatherMountReady(skill)
+		if LocalPlayer:GetAttribute("Riding") == nil then return true end
+		local md = LS.shared("MountData")
+		local ch = getChar()
+		if md and type(md.abilityOf) == "function" and ch then
+			local ok, ab = pcall(md.abilityOf, ch)
+			if ok and type(ab) == "table" and ab.skill == skill then
+				return true
+			end
+		end
+		if S.gather.autoDismount == false then return false end
+		local rem = LS.getRemotes()
+		if rem and rem.MountRequest then
+			pcall(rem.MountRequest.FireServer, rem.MountRequest, "Ride")
+			local dl = os.clock() + 1.2
+			while os.clock() < dl and isAliveEpoch() do
+				if LocalPlayer:GetAttribute("Riding") == nil then break end
+				task.wait(0.08)
+			end
+		end
+		return LocalPlayer:GetAttribute("Riding") == nil
+	end
+
+	local dangerEspCache = setmetatable({}, { __mode = "k" }) -- [node] = { tag = string?, updatedAt = number }
+
+	local function parseZoneLvRange(levelsAttr, fb)
+		if type(ClientCtx.parseZoneLevelRange) == "function" then
+			return ClientCtx.parseZoneLevelRange(levelsAttr, fb)
+		end
+		local n = tonumber(levelsAttr) or tonumber(fb) or 1
+		return n, n
+	end
+
+	local function buildThreatSnapshot()
+		local md = LS.shared("MobData") or {}
+		local mobs = {}
+		if type(ClientCtx.getAllMobs) == "function" then
+			for _, m in ipairs(ClientCtx.getAllMobs(nil)) do
+				if ClientCtx.isMobAlive(m) and not (ClientCtx.isInertMob and ClientCtx.isInertMob(m)) then
+					local mcf = ClientCtx.getMobCF(m)
+					if mcf then
+						local mobId = ClientCtx.getMobId and ClientCtx.getMobId(m)
+						local def = mobId and md[mobId]
+						local isBoss = (m:GetAttribute("Miniboss") == true) or (m:GetAttribute("Boss") == true) or (type(def) == "table" and (def.miniboss or def.boss) == true)
+						local isAggro = isBoss or (type(def) ~= "table") or (def.aggressive ~= false)
+						if isAggro then
+							local aggroR = (type(def) == "table" and tonumber(def.aggroRange)) or 24
+							local lv = tonumber(m:GetAttribute("Level") or (type(def) == "table" and def.level)) or 1
+							local name = ClientCtx.getMobDisplayName and ClientCtx.getMobDisplayName(m) or tostring(mobId or "Mob")
+							mobs[#mobs + 1] = { pos = mcf.Position, aggroR = aggroR, level = lv, isBoss = isBoss, name = name }
+						end
 					end
 				end
 			end
 		end
-		return best, bestReach
+		local zones = {}
+		local sz = Workspace:FindFirstChild("SpawnZones")
+		if sz then
+			for _, z in ipairs(sz:GetChildren()) do
+				if z:IsA("BasePart") then
+					local zMob = z:GetAttribute("Mob")
+					local def = zMob and md[zMob]
+					local isBoss = type(def) == "table" and (def.miniboss or def.boss) == true
+					local isAggro = isBoss or (type(def) ~= "table") or (def.aggressive ~= false)
+					if isAggro then
+						local aggroR = (type(def) == "table" and tonumber(def.aggroRange)) or 24
+						local lo, hi = parseZoneLvRange(z:GetAttribute("Levels"), type(def) == "table" and def.level or 1)
+						local rad = math.max(z.Size.X, z.Size.Z) * 0.5 + math.min(aggroR, 34)
+						zones[#zones + 1] = { pos = z.Position, dangerRad = rad, hiLv = hi, isBoss = isBoss, mob = tostring(zMob or z.Name) }
+					end
+				end
+			end
+		end
+		return mobs, zones
 	end
+
+	local function assessPosDanger(pos, snapMobs, snapZones)
+		local myLv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+		local mobs = snapMobs
+		local zones = snapZones
+		if not mobs or not zones then
+			mobs, zones = buildThreatSnapshot()
+		end
+		local unsafe = false
+		local penalty = 0
+		local reason = nil
+		local threatPos = nil
+		local closestMobD = math.huge
+		local aggroCluster = 0
+
+		for _, m in ipairs(mobs) do
+			if math.abs(m.pos.Y - pos.Y) <= 45 then
+				local d = flatDist(m.pos, pos)
+				local pullR = m.isBoss and math.max(m.aggroR + 14, 42) or (m.aggroR + 8)
+				local outerR = pullR + 14
+				if d <= pullR then
+					if d < closestMobD then
+						closestMobD = d
+						threatPos = m.pos
+					end
+					if m.isBoss or m.level >= (myLv - 4) then
+						unsafe = true
+						reason = m.isBoss and ("Boss/Mini: " .. m.name) or ("Lv." .. tostring(m.level) .. " " .. m.name)
+						penalty = penalty - 3200
+						aggroCluster = aggroCluster + 1
+					else
+						penalty = penalty - 650
+					end
+				elseif d <= outerR then
+					if m.isBoss or m.level >= (myLv - 2) then
+						penalty = penalty - 320
+					end
+				end
+			end
+		end
+
+		for _, z in ipairs(zones) do
+			if math.abs(z.pos.Y - pos.Y) <= 55 then
+				local d = flatDist(z.pos, pos)
+				if d <= z.dangerRad then
+					if z.isBoss or z.hiLv >= (myLv - 1) then
+						unsafe = true
+						if not reason then
+							reason = z.isBoss and ("Danger Zone: " .. z.mob) or ("Zone Lv." .. tostring(z.hiLv) .. " " .. z.mob)
+						end
+						if not threatPos then threatPos = z.pos end
+						penalty = penalty - 3000
+					elseif z.hiLv >= (myLv - 3) then
+						penalty = penalty - 750
+					end
+				end
+			end
+		end
+
+		if aggroCluster >= 2 then
+			unsafe = true
+			penalty = penalty - 1500
+		end
+		return { unsafe = unsafe, penalty = penalty, reason = reason, threatPos = threatPos, mobDist = closestMobD }
+	end
+
+	local lastSnapAt, cachedSnapMobs, cachedSnapZones = 0, nil, nil
+	local function getNodeDangerTag(node)
+		if not node or not node.Parent then return nil end
+		local now = os.clock()
+		local c = dangerEspCache[node]
+		if c and (now - c.updatedAt) < 0.75 then
+			return c.tag
+		end
+		if (now - lastSnapAt) >= 0.45 or not cachedSnapMobs then
+			lastSnapAt = now
+			cachedSnapMobs, cachedSnapZones = buildThreatSnapshot()
+		end
+		local info = assessPosDanger(node:GetPivot().Position, cachedSnapMobs, cachedSnapZones)
+		local tag = info.unsafe and (info.reason or "DANGER") or nil
+		dangerEspCache[node] = { tag = tag, updatedAt = now }
+		return tag
+	end
+	ClientCtx.getNodeDangerTag = getNodeDangerTag
+
+	local function isPlayerUnderMobThreat()
+		if S.gather.avoidDanger == false then return false, nil end
+		local srvNow = Workspace:GetServerTimeNow()
+		local enemyUntil = tonumber(LocalPlayer:GetAttribute("EnemyCombatUntil")) or 0
+		if enemyUntil > srvNow then
+			return true, "In Combat Danger!"
+		end
+		local hum = ClientCtx.getHum and ClientCtx.getHum()
+		if hum and hum.MaxHealth > 0 and ((hum.Health / hum.MaxHealth) * 100) < 35 then
+			return true, ("Low HP (%d%%)"):format(math.floor((hum.Health / hum.MaxHealth) * 100))
+		end
+		local hrp = getHRP()
+		if not hrp then return false, nil end
+		local myLv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+		local snapMobs = buildThreatSnapshot()
+		for _, m in ipairs(snapMobs) do
+			if math.abs(m.pos.Y - hrp.Position.Y) <= 35 then
+				local d = flatDist(m.pos, hrp.Position)
+				local dangerNow = m.isBoss and math.max(m.aggroR + 4, 34) or math.min(m.aggroR + 2, 24)
+				if d <= dangerNow and (m.isBoss or m.level >= (myLv - 4)) then
+					return true, ("Mob Aggro: Lv.%d %s"):format(m.level, m.name), m.pos
+				end
+			end
+		end
+		return false, nil
+	end
+
+	local function evadeMobDanger(fromPos, threatPos, snapMobs, snapZones)
+		local bestCF = nil
+		local awayBase = (threatPos and Vector3.new(fromPos.X - threatPos.X, 0, fromPos.Z - threatPos.Z).Magnitude > 0.5)
+			and Vector3.new(fromPos.X - threatPos.X, 0, fromPos.Z - threatPos.Z).Unit
+			or Vector3.new(0, 0, -1)
+		local baseAng = math.atan2(awayBase.Z, awayBase.X)
+		local mobs, zones = snapMobs, snapZones
+		if not mobs then mobs, zones = buildThreatSnapshot() end
+		for _, angOff in ipairs({ 0, 0.55, -0.55, 1.1, -1.1, 1.8, -1.8, 3.14 }) do
+			local ang = baseAng + angOff
+			local cand = fromPos + Vector3.new(math.cos(ang) * 60, 0, math.sin(ang) * 60)
+			local gy = ClientCtx.findGroundY and ClientCtx.findGroundY(cand.X, cand.Z, fromPos.Y + 12)
+			if gy then
+				local sh = ClientCtx.getStandHeight and ClientCtx.getStandHeight(getChar()) or 2.8
+				local p = Vector3.new(cand.X, gy + sh, cand.Z)
+				local dInfo = assessPosDanger(p, mobs, zones)
+				if not dInfo.unsafe then
+					bestCF = CFrame.new(p)
+					break
+				end
+			end
+		end
+		if not bestCF and type(ClientCtx.findNearestFloorNPC) == "function" then
+			local _, ncf = ClientCtx.findNearestFloorNPC(function() return true end)
+			if ncf then bestCF = ncf + Vector3.new(0, 2, 0) end
+		end
+		if bestCF then
+			moveToCFrame(bestCF, nil, function()
+				return (not isAliveEpoch()) or (not S.gather.enabled) or isGuardPaused()
+			end)
+		end
+	end
+
+	local function isTargetOreWanted(spec)
+		if not spec then return false end
+		return S.gather.selectedOres[spec.key] == true
+	end
+
+	local function pickBestGatherNode()
+		local hrp = getHRP()
+		if not hrp then return nil end
+		local now = os.clock()
+		local maxR = tonumber(S.gather.maxRange) or 800
+		local oreSpecs = ClientCtx.ORE_SPECS or {}
+		local myMining = tonumber(LocalPlayer:GetAttribute("MiningSkill")) or 0
+		local prio = tostring(S.gather.priorityMode or "High-Value Ores")
+		local mMode = tostring(S.gather.mineMode or "Smart Ores (Auto Train)")
+		local mineOnly = (mMode ~= "All Gathering")
+		local allowTrain = (mMode ~= "Target Ores Only")
+		local avoidDanger = (S.gather.avoidDanger ~= false)
+
+		local allNodes = CollectionService:GetTagged("GatherNode")
+		local snapMobs, snapZones = buildThreatSnapshot()
+		lastSnapAt, cachedSnapMobs, cachedSnapZones = now, snapMobs, snapZones
+		local needHigherMining = nil
+		local skippedUnsafe = 0
+
+		local function scanPass(trainMode)
+			local best, bestScore, bestReach, bestSpec = nil, -math.huge, 7, nil
+			for _, node in ipairs(allNodes) do
+				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true
+					and now >= (nodeCooldownUntil[node] or 0) then
+					local kind = resolveNodeKind(node)
+					local nodeId = tostring(node:GetAttribute("Node") or "")
+					local spec = oreSpecs[nodeId]
+					local skill = (kind and kind.skill) or tostring(node:GetAttribute("Skill") or (spec and "Mining") or "")
+					local skillAllowed = mineOnly and (skill == "Mining") or (skill == "" or S.gather.selectedSkills[skill] ~= false)
+					if skillAllowed then
+						local reqProf = (kind and tonumber(kind.proficiency)) or (spec and spec.reqProf) or 0
+						local myProf = (skill == "Mining") and myMining or (skill ~= "" and (tonumber(LocalPlayer:GetAttribute(skill .. "Skill")) or 0) or 0)
+						local profOk = myProf >= reqProf
+						local typeOk = true
+						if spec then
+							if trainMode then
+								typeOk = (nodeId == "Stone" or nodeId == "CoalVein" or nodeId == "IronVein" or nodeId == "CrystalVein")
+							else
+								typeOk = isTargetOreWanted(spec)
+								if typeOk and not profOk then
+									if not needHigherMining or reqProf < needHigherMining then
+										needHigherMining = reqProf
+									end
+								end
+							end
+						end
+						if typeOk and profOk then
+							local pv = node:GetPivot().Position
+							local d = (pv - hrp.Position).Magnitude
+							if d <= maxR then
+								local dInfo = assessPosDanger(pv, snapMobs, snapZones)
+								dangerEspCache[node] = { tag = dInfo.unsafe and (dInfo.reason or "DANGER") or nil, updatedAt = now }
+								if avoidDanger and dInfo.unsafe then
+									skippedUnsafe = skippedUnsafe + 1
+								else
+									local sc
+									if prio == "Nearest Node" then
+										sc = -d + dInfo.penalty
+									elseif prio == "Best Mining XP" then
+										local gain = (spec and spec.gain) or (kind and tonumber(kind.gain)) or 1
+										local hits = math.max((spec and spec.hits) or (kind and tonumber(kind.hits)) or 4, 1)
+										local valBonus = spec and (spec.tier * 40) or 0
+										sc = (gain / hits) * 520 + valBonus - d * 0.9 + dInfo.penalty
+									else -- "High-Value Ores"
+										local tier = spec and spec.tier or 2
+										local bonus = (spec and spec.tier >= 3) and 120 or 0
+										sc = (tier * 280) + bonus - d + dInfo.penalty
+									end
+									if sc > bestScore then
+										bestScore = sc
+										best = node
+										bestSpec = spec
+										bestReach = tonumber(node:GetAttribute("Reach")) or (kind and tonumber(kind.reach)) or 7
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+			return best, bestReach, bestSpec
+		end
+
+		local node, reach, spec = scanPass(false)
+		if node then
+			GS.training = false
+			return node, reach, spec, nil, skippedUnsafe
+		end
+		if allowTrain and needHigherMining and myMining < needHigherMining then
+			local tNode, tReach, tSpec = scanPass(true)
+			if tNode then
+				GS.training = true
+				return tNode, tReach, tSpec, needHigherMining, skippedUnsafe
+			end
+		end
+		GS.training = false
+		return nil, 7, nil, needHigherMining, skippedUnsafe
+	end
+
+	local function computeRockStandCFrame(node, reach, hrpPos)
+		local pv = node:GetPivot().Position
+		local bbCF, bbSize = node:GetBoundingBox()
+		local dir = Vector3.new(hrpPos.X - pv.X, 0, hrpPos.Z - pv.Z)
+		local unit = (dir.Magnitude > 0.1) and dir.Unit or Vector3.new(0, 0, 1)
+
+		local parts = {}
+		for _, d in ipairs(node:GetDescendants()) do
+			if d:IsA("BasePart") then parts[#parts + 1] = d end
+		end
+		local standOff = math.clamp(math.min(bbSize.X, bbSize.Z) * 0.5 + 3.2, 2.8, math.max(3.2, reach - 1.0))
+		if #parts > 0 then
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Include
+			rp.FilterDescendantsInstances = parts
+			local probeDist = math.max(16, reach + 6)
+			local res = Workspace:Raycast(pv + Vector3.new(0, 1.7, 0) + unit * probeDist, -unit * probeDist, rp)
+			if res then
+				local surfR = Vector2.new(res.Position.X - pv.X, res.Position.Z - pv.Z).Magnitude
+				standOff = math.clamp(surfR + 3.2, 2.5, math.max(3.2, reach - 0.8))
+			end
+		end
+
+		local standPos = Vector3.new(pv.X + unit.X * standOff, pv.Y, pv.Z + unit.Z * standOff)
+		if type(ClientCtx.findGroundY) == "function" then
+			local gy = ClientCtx.findGroundY(standPos.X, standPos.Z, math.max(hrpPos.Y, bbCF.Position.Y) + 4)
+			if gy then
+				local sh = type(ClientCtx.getStandHeight) == "function" and ClientCtx.getStandHeight(getChar()) or 2.8
+				standPos = Vector3.new(standPos.X, gy + sh, standPos.Z)
+			end
+		end
+		return CFrame.lookAt(standPos, Vector3.new(pv.X, standPos.Y, pv.Z))
+	end
+
+	local function buildOrePatrolSpots(targetHigherLv)
+		if S.gather.patrolSpots == false or type(ClientCtx.getQuestPlaceSpots) ~= "function" then
+			return {}
+		end
+		local list = {}
+		local wantedAttrs = {}
+		local sel = S.gather.selectedOres
+		local myMining = tonumber(LocalPlayer:GetAttribute("MiningSkill")) or 0
+		if sel["Red Iron Ore"] and (myMining >= 45 or targetHigherLv == nil) then
+			wantedAttrs[#wantedAttrs + 1] = "collect_RedIronOre"
+		end
+		if sel["Iron Ore"] or GS.training then
+			wantedAttrs[#wantedAttrs + 1] = "collect_IronOre"
+		end
+		if sel["Coal Seam"] or GS.training then
+			wantedAttrs[#wantedAttrs + 1] = "collect_Coal"
+		end
+		if sel["Crystal Vein"] then
+			wantedAttrs[#wantedAttrs + 1] = "collect_LesserCrystalFragment"
+		end
+		if #wantedAttrs == 0 or (#list == 0 and targetHigherLv) then
+			wantedAttrs = { "collect_Coal", "collect_IronOre", "collect_RedIronOre" }
+		end
+		for _, attrKey in ipairs(wantedAttrs) do
+			local spots = ClientCtx.getQuestPlaceSpots(attrKey)
+			if type(spots) == "table" then
+				for _, sp in ipairs(spots) do
+					if type(sp) == "table" and tonumber(sp[1]) and tonumber(sp[2]) and tonumber(sp[3]) then
+						list[#list + 1] = Vector3.new(tonumber(sp[1]), tonumber(sp[2]) + 3, tonumber(sp[3]))
+					end
+				end
+			end
+		end
+		-- Fallback: Floor 2 Old Mine if currently on Floor 2 and no spots matched
+		if #list == 0 then
+			local fl = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
+			if fl == 2 then
+				list[1] = Vector3.new(650, 65, 750)
+			end
+		end
+		return list
+	end
+
+	local function getNextOrePatrolSpot(targetHigherLv)
+		local spots = buildOrePatrolSpots(targetHigherLv)
+		if #spots == 0 then return nil end
+		local now = os.clock()
+		local hrp = getHRP()
+		local avoidDanger = (S.gather.avoidDanger ~= false)
+		local snapMobs, snapZones = buildThreatSnapshot()
+		local bestScore, bestPos = math.huge, nil
+		for _, pos in ipairs(spots) do
+			local key = ("%d_%d"):format(math.round(pos.X / 15), math.round(pos.Z / 15))
+			local lastV = patrolVisitedAt[key] or 0
+			if (now - lastV) > 45 then
+				local dInfo = assessPosDanger(pos, snapMobs, snapZones)
+				if (not avoidDanger) or (not dInfo.unsafe) then
+					local d = hrp and (pos - hrp.Position).Magnitude or 0
+					local sc = d - dInfo.penalty * 0.5
+					if d > 40 and sc < bestScore then
+						bestScore = sc
+						bestPos = pos
+					end
+				end
+			end
+		end
+		if not bestPos then
+			for _ = 1, #spots do
+				lastPatrolIdx = (lastPatrolIdx % #spots) + 1
+				local cand = spots[lastPatrolIdx]
+				if not avoidDanger or not assessPosDanger(cand, snapMobs, snapZones).unsafe then
+					bestPos = cand
+					break
+				end
+			end
+		end
+		if bestPos then
+			local key = ("%d_%d"):format(math.round(bestPos.X / 15), math.round(bestPos.Z / 15))
+			patrolVisitedAt[key] = now
+		end
+		return bestPos
+	end
+
+	-- ========================================================================
+	-- BAZAAR ORE MARKET HELPERS (PRICE REFRESH & AUTO/MANUAL LISTING)
+	-- ========================================================================
+	local function getBagOreSummary()
+		local inv = LS.ps("InventoryState")
+		local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items or {}
+		local undercut = math.max(0, math.floor(tonumber(S.gather.bazaarUndercut) or 1))
+		local sellWhitelist = S.gather.bazaarItems or {}
+		local counts = {}
+		local sellCounts = {}
+		local sellEstCol = 0
+		if inv and type(inv.items) == "table" then
+			for _, it in ipairs(inv.items) do
+				if type(it) == "table" and ClientCtx.BAZAAR_ORE_WHITELIST and ClientCtx.BAZAAR_ORE_WHITELIST[it.id] then
+					local q = tonumber(it.count) or 1
+					counts[it.id] = (counts[it.id] or 0) + q
+					if sellWhitelist[it.id] == true and not it.locked and it.mark == nil then
+						sellCounts[it.id] = (sellCounts[it.id] or 0) + q
+						local mLow = mp[it.id] and tonumber(mp[it.id].lowest)
+						if mLow and mLow > 0 then
+							local estEach = math.max(1, mLow - undercut)
+							sellEstCol = sellEstCol + (estEach * q)
+						end
+					end
+				end
+			end
+		end
+		return counts, sellEstCol, sellCounts
+	end
+	ClientCtx.getBagOreSummary = getBagOreSummary
+
+	local function isBazaarBrokerNPC(_, nDef)
+		if type(nDef) ~= "table" then return false end
+		if type(nDef.title) == "string" and nDef.title:lower():find("bazaar", 1, true) then
+			return true
+		end
+		if type(nDef.nodes) == "table" and type(nDef.nodes.Start) == "table" and type(nDef.nodes.Start.responses) == "table" then
+			for _, r in ipairs(nDef.nodes.Start.responses) do
+				if type(r) == "table" and r.action == "OpenBazaar" then return true end
+			end
+		end
+		return false
+	end
+
+	local function findBazaarBoardPos()
+		if type(ClientCtx.findNearestFloorNPC) == "function" then
+			local npcId, npcCF = ClientCtx.findNearestFloorNPC(isBazaarBrokerNPC)
+			if npcId and npcCF then
+				return npcId, npcCF
+			end
+		end
+		for _, s in ipairs(CollectionService:GetTagged("ShopSign")) do
+			for _, d in ipairs(s:GetDescendants()) do
+				if d:IsA("TextLabel") and tostring(d.Text):lower():find("bazaar", 1, true) then
+					local mod = s:FindFirstAncestorWhichIsA("Model")
+					if mod then return nil, mod:GetPivot() end
+				end
+			end
+		end
+		return nil, nil
+	end
+
+	local function glideToBazaar(abortFn)
+		local hrp = getHRP()
+		local npcId, bCF = findBazaarBoardPos()
+		if not (bCF and hrp) then return false end
+		if flatDist(hrp.Position, bCF.Position) <= 18 then return true end
+		if npcId and type(ClientCtx.glideToNPC) == "function" then
+			return ClientCtx.glideToNPC(npcId, abortFn)
+		end
+		moveToCFrame(bCF + Vector3.new(0, 2, 4), nil, abortFn)
+		hrp = getHRP()
+		return hrp ~= nil and flatDist(hrp.Position, bCF.Position) <= 22
+	end
+
+	local function refreshBazaarPrices(allowTravel)
+		local rem = LS.getRemotes()
+		local baz = rem and rem.BazaarRequest
+		if not baz then return false, "No BazaarRequest remote" end
+		local hrp = getHRP()
+		local _, bCF = findBazaarBoardPos()
+		if allowTravel and bCF and hrp and flatDist(hrp.Position, bCF.Position) > 20 then
+			if not glideToBazaar(function() return not isAliveEpoch() or isGuardPaused() end) then
+				return false, "Could not reach Bazaar"
+			end
+		end
+		local mp = ClientCtx.MarketPrices
+		local okB, bRes = pcall(baz.InvokeServer, baz, "Browse", mp.version or 0)
+		if not (okB and type(bRes) == "table" and bRes.ok) then
+			local msg = (type(bRes) == "table" and bRes.message) or "Stand near Bazaar Broker (<=24m)"
+			ClientCtx.BazaarState.status = msg
+			return false, msg
+		end
+		if not bRes.same and type(bRes.groups) == "table" then
+			mp.version = tonumber(bRes.version) or mp.version
+			table.clear(mp.items)
+			for _, g in ipairs(bRes.groups) do
+				if type(g) == "table" and type(g.i) == "string" then
+					mp.items[g.i] = {
+						lowest = tonumber(g.p) or 0,
+						offers = tonumber(g.c) or 0,
+						total  = tonumber(g.n) or 0,
+					}
+				end
+			end
+		end
+		mp.updatedAt = os.clock()
+		local okM, mRes = pcall(baz.InvokeServer, baz, "Mine")
+		if okM and type(mRes) == "table" and mRes.ok then
+			ClientCtx.BazaarState.activeListings = type(mRes.listings) == "table" and #mRes.listings or 0
+			ClientCtx.BazaarState.maxListings = tonumber(mRes.max) or 10
+		end
+		local stNow = tostring(ClientCtx.BazaarState.status or "")
+		if stNow == "" or stNow == "Idle" or stNow == "Syncing" or stNow:find("Synced", 1, true) or stNow:find("Stand near", 1, true) then
+			ClientCtx.BazaarState.status = "Ready"
+		end
+		return true
+	end
+	ClientCtx.refreshBazaarPrices = refreshBazaarPrices
+
+	-- Passive background Bazaar price cache sync (Browse works globally; never moves character)
+	task.spawn(function()
+		task.wait(1.8)
+		while isAliveEpoch() do
+			pcall(refreshBazaarPrices, false)
+			local w = 0
+			while w < 90 and isAliveEpoch() do
+				task.wait(2)
+				w = w + 2
+			end
+		end
+	end)
+
+	local function getEligibleBazaarOreStacks(forceAll)
+		local inv = LS.ps("InventoryState")
+		local idata = LS.shared("ItemData")
+		local bazCfg = LS.shared("BazaarConfig")
+		local itemsTbl = idata and type(idata.Items) == "table" and idata.Items or {}
+		if not (inv and type(inv.items) == "table") then return {} end
+
+		local byItem = {}
+		local eligible = {}
+		for _, it in ipairs(inv.items) do
+			if type(it) == "table" and type(it.id) == "string" and it.uid
+				and ClientCtx.BAZAAR_ORE_WHITELIST[it.id]
+				and S.gather.bazaarItems[it.id] == true
+				and not it.locked and it.mark == nil then
+				local def = itemsTbl[it.id]
+				if type(def) == "table" and def.kind ~= "Tool" and def.kind ~= "Weapon" and def.kind ~= "Armor" then
+					local why = nil
+					if bazCfg and type(bazCfg.whyNot) == "function" then
+						local okW, msgW = pcall(bazCfg.whyNot, def, false, nil, false, false)
+						if okW then why = msgW end
+					end
+					if not why then
+						local q = math.max(1, tonumber(it.count) or 1)
+						byItem[it.id] = (byItem[it.id] or 0) + q
+						eligible[#eligible + 1] = { item = it, def = def, count = q }
+					end
+				end
+			end
+		end
+		if forceAll then return eligible end
+		local minStack = math.max(1, math.floor(tonumber(S.gather.bazaarTriggerCnt) or 15))
+		local hasReadyItem = false
+		for _, totalCnt in pairs(byItem) do
+			if totalCnt >= minStack then hasReadyItem = true; break end
+		end
+		if not hasReadyItem then return {} end
+		local filtered = {}
+		for _, e in ipairs(eligible) do
+			if (byItem[e.item.id] or 0) >= minStack then
+				filtered[#filtered + 1] = e
+			end
+		end
+		return filtered
+	end
+
+	local function runBazaarOreSell(manual)
+		if bazaarBusy then return false, "Bazaar task already active" end
+		bazaarBusy = true
+		local bs = ClientCtx.BazaarState
+		local okRun, resA, resB = pcall(function()
+			local stacks = getEligibleBazaarOreStacks(manual == true)
+			if #stacks == 0 then
+				bs.status = manual and "No checked ores in bag" or "Idle"
+				return false, bs.status
+			end
+			local rem = LS.getRemotes()
+			local baz = rem and rem.BazaarRequest
+			local bazCfg = LS.shared("BazaarConfig")
+			if not baz then return false, "No BazaarRequest" end
+
+			bs.status = "Gliding -> Bazaar"
+			GS.status = "Bazaar: Going to Broker"
+			local abortFn = function()
+				if not isAliveEpoch() or isGuardPaused() then return true end
+				if (not manual) and (not S.gather.enabled or not S.gather.autoBazaarSell) then return true end
+				return false
+			end
+			if not glideToBazaar(abortFn) then
+				bs.status = "Bazaar Travel Failed"
+				return false, bs.status
+			end
+			task.wait(0.2)
+
+			local okSync, syncErr = refreshBazaarPrices(false)
+			if not okSync then
+				return false, syncErr
+			end
+			if bs.activeListings >= bs.maxListings then
+				bs.status = ("Slots Full (%d/%d)"):format(bs.activeListings, bs.maxListings)
+				bazaarFullCooldownUntil = os.clock() + 120
+				notify("Bazaar", bs.status .. " — clear sold slots at Bazaar!", 4)
+				return false, bs.status
+			end
+
+			local mp = ClientCtx.MarketPrices.items
+			local undercut = math.max(0, math.floor(tonumber(S.gather.bazaarUndercut) or 1))
+			local minPriceCfg = math.max(0, math.floor(tonumber(S.gather.bazaarMinFloor) or 0))
+			local capMin = (bazCfg and tonumber(bazCfg.MinPrice)) or 1
+			local capMax = (bazCfg and tonumber(bazCfg.MaxPrice)) or 9999999
+			local slotsLeft = bs.maxListings - bs.activeListings
+			local listedStacks, listedQty, estTotal = 0, 0, 0
+			local inv = LS.ps("InventoryState")
+
+			local function stillHasUid(uid)
+				if not (inv and type(inv.items) == "table") then return false end
+				for _, it in ipairs(inv.items) do
+					if type(it) == "table" and it.uid == uid then return true end
+				end
+				return false
+			end
+
+			for _, entry in ipairs(stacks) do
+				if slotsLeft <= 0 or abortFn() then break end
+				if stillHasUid(entry.item.uid) then
+					local id = entry.item.id
+					local npcSell = tonumber(entry.def.sell) or 1
+					local safeFloor = minPriceCfg > 0 and minPriceCfg or math.max(npcSell * 4, 25)
+					local mLow = mp[id] and tonumber(mp[id].lowest)
+					local unitPrice
+					if mLow and mLow > 0 then
+						unitPrice = math.max(safeFloor, mLow - undercut)
+					else
+						unitPrice = math.max(safeFloor, npcSell * 25)
+					end
+					unitPrice = math.clamp(math.floor(unitPrice), capMin, capMax)
+
+					bs.status = ("Listing %dx %s @ %dc"):format(entry.count, tostring(entry.def.name or id), unitPrice)
+					local okL, lRes = pcall(baz.InvokeServer, baz, "List", entry.item.uid, entry.count, unitPrice)
+					if okL and type(lRes) == "table" and lRes.ok then
+						listedStacks = listedStacks + 1
+						listedQty = listedQty + entry.count
+						estTotal = estTotal + (entry.count * unitPrice)
+						slotsLeft = slotsLeft - 1
+						bs.activeListings = bs.activeListings + 1
+						task.wait(0.28)
+					else
+						bs.status = (type(lRes) == "table" and lRes.message) or "List Failed"
+						if tostring(bs.status):lower():find("max", 1, true) or tostring(bs.status):lower():find("full", 1, true) then
+							bazaarFullCooldownUntil = os.clock() + 120
+							break
+						end
+					end
+				end
+			end
+
+			pcall(refreshBazaarPrices, false)
+			bs.lastTripAt = os.clock()
+			lastAutoBazaarAt = bs.lastTripAt
+			if listedStacks > 0 then
+				bs.lastTripCol = estTotal
+				bs.totalListedCol = (bs.totalListedCol or 0) + estTotal
+				bs.status = ("Listed %d stacks (%d items) ~%d Col"):format(listedStacks, listedQty, estTotal)
+				notify("Bazaar Auto Sell", bs.status, 4.5)
+				return true, bs.status
+			end
+			return false, bs.status
+		end)
+		bazaarBusy = false
+		if not okRun then
+			bs.status = "Error"
+			return false, tostring(resA)
+		end
+		return resA, resB
+	end
+		ClientCtx.runBazaarOreSell = runBazaarOreSell
+
+	-- ========================================================================
+	-- AUTO FORGE / SMELT (ORES -> INGOTS & STEEL PICKAXE)
+	-- ========================================================================
+	local SMELT_ORDER = {
+		"ForgeSteelPickaxe",
+		"SmeltStormsteel",
+		"SmeltSilver",
+		"SmeltRedsteel",
+		"SmeltSteel",
+		"SmeltIronOre",
+	}
+
+	local function getForgeRecipePlan(mode, manual)
+		local inv = LS.ps("InventoryState")
+		local lsd = LS.shared("LifeSkillData")
+		if not (inv and type(inv.items) == "table" and lsd and type(lsd.recipesFor) == "function") then
+			return nil, 0, "Modules unavailable"
+		end
+		local hasSteelPick = false
+		local bagCnt = {}
+		for _, it in ipairs(inv.items) do
+			if type(it) == "table" and type(it.id) == "string" then
+				if it.id == "SteelPickaxe" then hasSteelPick = true end
+				if not it.locked then
+					local q = math.max(1, tonumber(it.count) or 1)
+					bagCnt[it.id] = (bagCnt[it.id] or 0) + q
+				end
+			end
+		end
+		if mode == "Craft Steel Pickaxe" and hasSteelPick then
+			return nil, 0, "Steel Pickaxe already owned"
+		end
+
+		local okR, recs = pcall(lsd.recipesFor, "Smithing")
+		if not (okR and type(recs) == "table") then return nil, 0, "No recipes" end
+		local byId = {}
+		for _, r in ipairs(recs) do
+			if type(r) == "table" and type(r.id) == "string" then byId[r.id] = r end
+		end
+
+		local mySmith = tonumber(LocalPlayer:GetAttribute("SmithingSkill")) or 0
+		local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items or {}
+		local fuelCfg = type(lsd.Fuel) == "table" and lsd.Fuel or {}
+		local perMake = tonumber(fuelCfg.perMake) or 5
+		local furnace = ReplicatedStorage:FindFirstChild("Furnace")
+		local curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or 0
+
+		local candidates
+		if mode == "Craft Steel Pickaxe" then
+			candidates = { "ForgeSteelPickaxe", "SmeltSteel", "SmeltIronOre" }
+		elseif manual or mode == "Smelt Ores -> Ingots" or mode == "Smelt Profitable Only" then
+			candidates = { "SmeltStormsteel", "SmeltSilver", "SmeltRedsteel", "SmeltSteel", "SmeltIronOre" }
+		else
+			return nil, 0, "Off"
+		end
+
+		local shortageReason, profitDenyReason, lockOrLevelReason = nil, nil, nil
+		for _, rId in ipairs(candidates) do
+			local r = byId[rId]
+			if r and type(r.inputs) == "table" then
+				local reqProf = tonumber(r.proficiency) or 0
+				if mySmith < reqProf then
+					lockOrLevelReason = ("Need Smithing Lv.%d (%s)"):format(reqProf, tostring(r.item))
+				else
+					local knownOk = true
+					if type(lsd.known) == "function" then
+						local okK, kRes = pcall(lsd.known, r, inv.materials)
+						if okK and kRes ~= true then knownOk = false end
+					end
+					if not knownOk then
+						lockOrLevelReason = "Recipe not unlocked: " .. tostring(r.item)
+					else
+						local profitOk = true
+						if mode == "Smelt Profitable Only" then
+							local outP = mp[r.item] and tonumber(mp[r.item].lowest) or 0
+							local inSum = 0
+							local allPriced = (outP > 0)
+							for _, inp in ipairs(r.inputs) do
+								local ip = mp[inp.item] and tonumber(mp[inp.item].lowest) or 0
+								if ip <= 0 then allPriced = false; break end
+								inSum = inSum + ip * (tonumber(inp.count) or 1)
+							end
+							profitOk = allPriced and (outP > inSum)
+							if not profitOk then profitDenyReason = "No profitable smelt vs raw ores" end
+						end
+						if profitOk then
+							local maxQty = 12
+							if rId == "ForgeSteelPickaxe" then
+								maxQty = 1
+							elseif mode == "Craft Steel Pickaxe" and rId == "SmeltSteel" then
+								maxQty = math.max(1, 3 - (bagCnt.SteelIngot or 0))
+							elseif mode == "Craft Steel Pickaxe" and rId == "SmeltIronOre" then
+								local needSteel = math.max(0, 3 - (bagCnt.SteelIngot or 0))
+								local needIronIngot = math.max(0, needSteel * 2 - (bagCnt.IronIngot or 0))
+								maxQty = math.max(needIronIngot, 1)
+								-- If Smithing < 35, smelt all available IronOre to raise Smithing skill too
+								if mySmith < 35 then maxQty = 12 end
+							end
+							local coalReqPerCraft = 0
+							local craftable = maxQty
+							local firstMissStr = nil
+							for _, inp in ipairs(r.inputs) do
+								local req = math.max(1, tonumber(inp.count) or 1)
+								local have = bagCnt[inp.item] or 0
+								if inp.item == "Coal" then coalReqPerCraft = req end
+								if have < req and not firstMissStr then
+									firstMissStr = ("Need %dx %s for %s (have %d)"):format(req, tostring(inp.item), tostring(r.item), have)
+								end
+								craftable = math.min(craftable, math.floor(have / req))
+							end
+							if craftable >= 1 then
+								-- Ensure enough non-ingredient logs or leftover Coal exist to cover furnace fuel
+								local spareCoal = math.max(0, (bagCnt.Coal or 0) - coalReqPerCraft * craftable)
+								local logFuel = ((bagCnt.PineLog or 0) + (bagCnt.OakLog or 0) + (bagCnt.BirchLog or 0) + (bagCnt.AcaciaLog or 0)) * 5
+								local totalFuelAvail = curFuel + logFuel + spareCoal * 10
+								while craftable > 0 and totalFuelAvail < (craftable * perMake) do
+									craftable = craftable - 1
+									spareCoal = math.max(0, (bagCnt.Coal or 0) - coalReqPerCraft * craftable)
+									totalFuelAvail = curFuel + logFuel + spareCoal * 10
+								end
+								if craftable >= 1 then
+									return r, craftable, nil, coalReqPerCraft
+								else
+									shortageReason = "Need Fuel (Coal/Logs) for Furnace"
+								end
+							elseif firstMissStr then
+								shortageReason = firstMissStr
+							end
+						end
+					end
+				end
+			end
+		end
+		return nil, 0, shortageReason or profitDenyReason or lockOrLevelReason or "Need more ores/ingots"
+	end
+
+	local function runAutoSmelt(manual)
+		if bazaarBusy then return false, "Busy with Bazaar" end
+		local mode = tostring(S.gather.autoSmeltMode or "Off")
+		if (not manual) and mode == "Off" then return false, "Off" end
+		if manual and mode == "Off" then mode = "Smelt Ores -> Ingots" end
+
+		local recipe, qty, errReason, coalReservedPer = getForgeRecipePlan(mode, manual)
+		if not recipe or qty < 1 then
+			return false, errReason or "Nothing to smelt"
+		end
+
+		local rem = LS.getRemotes()
+		local lsr = rem and rem.LifeSkillRequest
+		local lsd = LS.shared("LifeSkillData")
+		local fdata = LS.shared("ForgeData")
+		local inv = LS.ps("InventoryState")
+		if not (lsr and lsd and inv) then return false, "Remotes unavailable" end
+
+		local abortFn = function()
+			if not isAliveEpoch() or isGuardPaused() then return true end
+			if (not manual) and (not S.gather.enabled or tostring(S.gather.autoSmeltMode or "Off") == "Off") then return true end
+			return false
+		end
+
+		GS.status = ("Forge: Going (%dx %s)"):format(qty, tostring(recipe.item))
+		local forge, forgeCF = type(ClientCtx.findNearestForge) == "function" and ClientCtx.findNearestForge() or nil, nil
+		if not (forge and forgeCF) and type(ClientCtx.findNearestFloorNPC) == "function" and type(ClientCtx.glideToNPC) == "function" then
+			local smithNpcId = ClientCtx.findNearestFloorNPC(function(_, nDef) return nDef.smith == true end)
+			if smithNpcId then
+				ClientCtx.glideToNPC(smithNpcId, abortFn)
+				task.wait(0.25)
+				forge, forgeCF = ClientCtx.findNearestForge()
+			end
+		end
+		if not (forge and forgeCF) then
+			return false, "No Smithing Forge found"
+		end
+
+		local hrp = getHRP()
+		if hrp and flatDist(forgeCF.Position, hrp.Position) > 10 then
+			moveToCFrame(forgeCF + Vector3.new(0, 1.5, 4), nil, abortFn)
+		end
+		hrp = getHRP()
+		if not hrp or flatDist(forgeCF.Position, hrp.Position) > 18 then
+			return false, "Could not reach Forge"
+		end
+
+		ensureGatherMountReady("Mining")
+		local ch = getChar()
+		local shMod = LS.shared("Sheathe")
+		if ch and rem.CombatRequest and shMod and type(shMod.isSheathed) == "function" then
+			local okSh, isSh = pcall(shMod.isSheathed, ch)
+			if okSh and isSh == false then
+				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
+				task.wait(0.25)
+			end
+		end
+
+		-- Refuel Furnace cleanly without burning Coal reserved as recipe ingredient
+		local furnace = ReplicatedStorage:FindFirstChild("Furnace")
+		local fuelCfg = type(lsd.Fuel) == "table" and lsd.Fuel or {}
+		local perMake = tonumber(fuelCfg.perMake) or 5
+		local needFuel = qty * perMake
+		local curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or 0
+		if curFuel < needFuel then
+			local fuelItems = type(fuelCfg.items) == "table" and fuelCfg.items or { Coal = 10, PineLog = 5, OakLog = 5, BirchLog = 5, AcaciaLog = 5 }
+			local logFirstOrder = { "PineLog", "OakLog", "BirchLog", "AcaciaLog", "Coal" }
+			local invCounts = {}
+			for _, it in ipairs(inv.items or {}) do
+				if type(it) == "table" and type(it.id) == "string" and not it.locked then
+					invCounts[it.id] = (invCounts[it.id] or 0) + (tonumber(it.count) or 1)
+				end
+			end
+			for _, fId in ipairs(logFirstOrder) do
+				curFuel = (furnace and tonumber(furnace:GetAttribute("Fuel"))) or curFuel
+				if curFuel >= needFuel then break end
+				local avail = invCounts[fId] or 0
+				if fId == "Coal" then
+					avail = math.max(0, avail - (coalReservedPer or 0) * qty)
+				end
+				local val = tonumber(fuelItems[fId]) or 5
+				if avail > 0 and val > 0 then
+					local cnt = math.min(avail, math.ceil((needFuel - curFuel) / val))
+					if cnt > 0 then
+						pcall(lsr.FireServer, lsr, "AddFuel", fId, cnt)
+						curFuel = curFuel + cnt * val
+						task.wait(0.28)
+					end
+				end
+			end
+		end
+
+		local barCF = nil
+		if fdata and type(fdata.barFor) == "function" and hrp then
+			local okB, b = pcall(fdata.barFor, forge, hrp.Position)
+			if okB then barCF = b end
+		end
+		local function countItem(id)
+			local c = 0
+			for _, it in ipairs(inv.items or {}) do
+				if type(it) == "table" and it.id == id then c = c + (tonumber(it.count) or 1) end
+			end
+			return c
+		end
+
+		local beforeCnt = countItem(recipe.item)
+		GS.status = ("Forging %dx %s"):format(qty, tostring(recipe.item))
+		pcall(lsr.FireServer, lsr, "Craft", recipe.id, qty, barCF)
+		local dl = os.clock() + 9.0
+		while os.clock() < dl and isAliveEpoch() and not abortFn() do
+			if countItem(recipe.item) > beforeCnt then break end
+			task.wait(0.25)
+		end
+		local gained = countItem(recipe.item) - beforeCnt
+		lastAutoSmeltAt = os.clock()
+		if gained > 0 then
+			local msg = ("Forged %dx %s!"):format(gained, tostring(recipe.item))
+			GS.status = msg
+			notify("Auto Forge", msg, 3.5)
+			return true, msg
+		end
+		return false, "Forge did not complete in time"
+	end
+	ClientCtx.runAutoSmelt = runAutoSmelt
+
+	local function glideToNearestOre()
+		local prevMode = S.gather.mineMode
+		if prevMode == "All Gathering" then S.gather.mineMode = "Smart Ores (Auto Train)" end
+		local node, reach, spec = pickBestGatherNode()
+		S.gather.mineMode = prevMode
+		local hrp = getHRP()
+		if not hrp then return false, "Character not alive" end
+		if node then
+			local lbl = (spec and spec.label) or tostring(node:GetAttribute("Node") or node.Name)
+			local dist = (node:GetPivot().Position - hrp.Position).Magnitude
+			local cf = computeRockStandCFrame(node, reach, hrp.Position)
+			task.spawn(function()
+				moveToCFrame(cf, nil, function()
+					return (not isAliveEpoch()) or isGuardPaused() or (not node.Parent) or (node:GetAttribute("Depleted") == true)
+				end)
+			end)
+			return true, ("Gliding -> %s (%dm)"):format(lbl, math.floor(dist))
+		end
+		local spot = getNextOrePatrolSpot(nil)
+		if spot then
+			local d = (spot - hrp.Position).Magnitude
+			task.spawn(function()
+				moveToCFrame(CFrame.new(spot), nil, function()
+					if (not isAliveEpoch()) or isGuardPaused() then return true end
+					local n2 = pickBestGatherNode()
+					return n2 ~= nil
+				end)
+			end)
+			return true, ("Patrolling -> Ore Spot (%dm)"):format(math.floor(d))
+		end
+		return false, "No ore veins or spots found on this floor"
+	end
+	ClientCtx.glideToNearestOre = glideToNearestOre
 
 	local function matchesWaterFilter(inst, filterMode)
 		if not inst or not inst:IsA("BasePart") then return false end
@@ -1127,27 +2260,118 @@ do (function()
 
 	spawnLoop("AutoGatherLoop", function()
 		local allNodes = CollectionService:GetTagged("GatherNode")
-		local readyCount = 0
+		local readyCount, readyOreCount = 0, 0
+		local oresTbl = ClientCtx.ORE_SPECS or {}
 		for _, n in ipairs(allNodes) do
-			if n:GetAttribute("Depleted") ~= true then readyCount = readyCount + 1 end
+			if n:GetAttribute("Depleted") ~= true then
+				readyCount = readyCount + 1
+				if oresTbl[n:GetAttribute("Node")] then
+					readyOreCount = readyOreCount + 1
+				end
+			end
 		end
-		GS.nodesCount = readyCount
+		GS.nodesCount = (tostring(S.gather.mineMode or "Smart Ores (Auto Train)") ~= "All Gathering") and readyOreCount or readyCount
 
 		if not S.gather.enabled or isGuardPaused() or not isLocalAlive() then
-			if not S.gather.enabled then GS.status = "Idle" end
+			if not S.gather.enabled then
+				GS.status = "Idle"
+				GS.targetLabel = "-"
+			end
 			task.wait(0.35)
 			return
 		end
 
-		if activeGatherNode and activeGatherNode.Parent and activeGatherNode:GetAttribute("Depleted") ~= true then
-			task.wait(0.25)
+		if bazaarBusy then
+			task.wait(0.3)
 			return
 		end
 
-		local node, nodeReach = pickNearestGatherNode()
+		-- Real-time danger/aggro check: abort active node & evade if mob aggroes or YOU'RE IN DANGER triggers!
+		local inDanger, dangerReason, threatPos = isPlayerUnderMobThreat()
+		if inDanger then
+			if activeGatherNode then
+				nodeCooldownUntil[activeGatherNode] = os.clock() + 40
+				activeGatherNode = nil
+				activeGatherSince = 0
+			elseif lastTriedGatherNode then
+				nodeCooldownUntil[lastTriedGatherNode] = os.clock() + 40
+			end
+			GS.status = "Evading: " .. tostring(dangerReason or "Danger")
+			local hrpD = getHRP()
+			if hrpD then
+				evadeMobDanger(hrpD.Position, threatPos)
+			end
+			task.wait(1.0)
+			return
+		end
+
+		-- Watchdog: never stall forever if GatherStart / Gathered / GatherStop gets interrupted
+		if activeGatherNode then
+			local now = os.clock()
+			local nodeInvalid = (not activeGatherNode.Parent) or (activeGatherNode:GetAttribute("Depleted") == true)
+			local timedOut = (now - math.max(activeGatherSince, lastGatherBeatAt)) > 5.0
+			if not (nodeInvalid or timedOut) then
+				task.wait(0.2)
+				return
+			end
+			if timedOut and activeGatherNode then
+				nodeCooldownUntil[activeGatherNode] = now + 12
+			end
+			activeGatherNode = nil
+			activeGatherSince = 0
+		end
+
+		-- Auto Forge / Smelt (Ingots or Steel Pickaxe) before Bazaar trip when materials allow
+		if tostring(S.gather.autoSmeltMode or "Off") ~= "Off" and (os.clock() - lastAutoSmeltAt) >= 40 then
+			local rPlan, qPlan = getForgeRecipePlan(S.gather.autoSmeltMode, false)
+			if rPlan and qPlan >= 1 then
+				runAutoSmelt(false)
+				task.wait(0.3)
+				return
+			end
+		end
+
+		-- Auto-Sell at Bazaar when checked ore stack meets threshold
+		if S.gather.autoBazaarSell and (os.clock() - lastAutoBazaarAt) >= 25 and os.clock() >= bazaarFullCooldownUntil then
+			local readyStacks = getEligibleBazaarOreStacks(false)
+			if #readyStacks > 0 then
+				runBazaarOreSell(false)
+				task.wait(0.35)
+				return
+			end
+		end
+
+		local node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode()
 		if not node then
-			GS.status = "No Ready Nodes"
-			task.wait(0.6)
+			local spot = getNextOrePatrolSpot(needHigherLv)
+			if spot and S.gather.autoMoveToNode then
+				local hrpP = getHRP()
+				local distSpot = hrpP and math.floor((spot - hrpP.Position).Magnitude) or 0
+				GS.status = ("Patrol Safe Spot (%dm)"):format(distSpot)
+				GS.targetLabel = "Streaming..."
+				moveToCFrame(CFrame.new(spot), nil, function()
+					if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
+					local thr = isPlayerUnderMobThreat()
+					if thr then return true end
+					local streamed = pickBestGatherNode()
+					return streamed ~= nil
+				end)
+				task.wait(0.25)
+				return
+			end
+			if (skippedUnsafe or 0) > 0 then
+				GS.status = ("Only Dangerous Veins (%d Skipped)"):format(skippedUnsafe)
+			else
+				GS.status = needHigherLv and ("Need Mining Lv." .. tostring(needHigherLv)) or "No Safe Nodes"
+			end
+			GS.targetLabel = "-"
+			task.wait(0.8)
+			return
+		end
+
+		local needSkill = (spec and "Mining") or tostring((resolveNodeKind(node) and resolveNodeKind(node).skill) or node:GetAttribute("Skill") or "Mining")
+		if not ensureGatherTool(needSkill, function() return (not S.gather.enabled) or isGuardPaused() end) then
+			task.wait(1.0)
 			return
 		end
 
@@ -1157,29 +2381,62 @@ do (function()
 		local lsr = rem and rem.LifeSkillRequest
 		if not hrp or not lsr then task.wait(0.5); return end
 
-		local pv = node:GetPivot()
-		local approachDist = math.clamp((nodeReach or 7) - 1.5, 4.0, 9.5)
-		local d = (pv.Position - hrp.Position).Magnitude
-		if d > (approachDist + 2) and S.gather.autoMoveToNode then
-			GS.status = "Gliding to " .. tostring(node:GetAttribute("Node") or node.Name)
-			local dir = Vector3.new(hrp.Position.X - pv.Position.X, 0, hrp.Position.Z - pv.Position.Z)
-			local off = (dir.Magnitude > 0.1 and dir.Unit or Vector3.new(0, 0, 1)) * approachDist
-			moveToCFrame(CFrame.lookAt(pv.Position + off + Vector3.new(0, 2, 0), pv.Position), nil, function()
-				return (not S.gather.enabled) or isGuardPaused() or (not node.Parent) or (node:GetAttribute("Depleted") == true)
+		local pv = node:GetPivot().Position
+		local approachCF = computeRockStandCFrame(node, nodeReach, hrp.Position)
+		local xzDist = flatDist(pv, hrp.Position)
+		local yDiff = math.abs(hrp.Position.Y - pv.Y)
+		if (xzDist > (nodeReach - 0.5) or yDiff > 11) and S.gather.autoMoveToNode then
+			local lbl = (spec and spec.label) or tostring(node:GetAttribute("Node") or node.Name)
+			GS.targetLabel = lbl
+			GS.status = GS.training and ("Train Lv -> " .. lbl) or ("Gliding -> " .. lbl)
+			moveToCFrame(approachCF, nil, function()
+				if (not S.gather.enabled) or isGuardPaused() or (not node.Parent) or (node:GetAttribute("Depleted") == true) then
+					return true
+				end
+				if S.gather.avoidDanger ~= false and isPlayerUnderMobThreat() then
+					nodeCooldownUntil[node] = os.clock() + 30
+					return true
+				end
+				return false
 			end)
 		end
 
+		if isPlayerUnderMobThreat() then
+			return
+		end
+
 		hrp = getHRP()
-		if hrp and (pv.Position - hrp.Position).Magnitude <= (nodeReach + 4) then
-			if ch and ch:GetAttribute("Sheathed") ~= true and rem.CombatRequest then
-				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
-				task.wait(0.15)
+		ch = getChar()
+		if hrp and ch and flatDist(pv, hrp.Position) <= (nodeReach + 0.5) and math.abs(hrp.Position.Y - pv.Y) <= 13.5 then
+			ensureGatherMountReady(needSkill)
+			ch = getChar()
+			hrp = getHRP(ch)
+			if not (ch and hrp) then task.wait(0.2); return end
+			if ClientCtx.setFlatFacing then
+				ClientCtx.setFlatFacing(ch, pv)
 			end
-			GS.status = "Gathering " .. tostring(node:GetAttribute("Node") or node.Name)
+			if ch:GetAttribute("Sheathed") ~= true and rem.CombatRequest then
+				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
+				task.wait(0.16)
+			end
+			local lbl = (spec and spec.label) or tostring(node:GetAttribute("Node") or node.Name)
+			GS.targetLabel = lbl
+			GS.status = "Mining " .. lbl
+			lastTriedGatherNode = node
 			pcall(lsr.FireServer, lsr, "Gather", node)
-			task.wait(1.2)
+			local dl = os.clock() + 1.4
+			while os.clock() < dl and isAliveEpoch() and S.gather.enabled do
+				if activeGatherNode == node or (not node.Parent) or node:GetAttribute("Depleted") == true or os.clock() < (nodeCooldownUntil[node] or 0) or isPlayerUnderMobThreat() then
+					break
+				end
+				task.wait(0.08)
+			end
+			if activeGatherNode ~= node and node:GetAttribute("Depleted") ~= true then
+				nodeCooldownUntil[node] = os.clock() + 10
+			end
 		else
-			task.wait(0.4)
+			nodeCooldownUntil[node] = os.clock() + 8
+			task.wait(0.35)
 		end
 	end)
 

@@ -551,11 +551,41 @@ local S = {
 
 	gather = {
 		enabled           = false,
-		autoStrike        = true,              -- Perfect server-time strike timing
+		autoStrike        = true,              -- Built-in perfect server-time strike timing
 		perfectBiasMs     = 0,
 		autoMoveToNode    = true,
-		maxRange          = 220,
-		selectedSkills    = { Mining = true, Lumbering = true, Alchemy = true, Looting = true },
+		mineMode          = "Smart Ores (Auto Train)", -- "Smart Ores (Auto Train)" | "Target Ores Only" | "All Gathering"
+		priorityMode      = "High-Value Ores", -- "High-Value Ores" | "Best Mining XP" | "Nearest Node"
+		autoSmeltMode     = "Off",             -- "Off" | "Craft Steel Pickaxe" | "Smelt Ores -> Ingots" | "Smelt Profitable Only"
+		maxRange          = 800,
+		autoBuyTool       = true,              -- Built-in: auto-buy Pickaxe (200 Col) / Axe when missing
+		autoDismount      = true,              -- Built-in: dismount non-mining mounts cleanly
+		patrolSpots       = true,              -- Built-in: patrol QuestPlaces ore spots for StreamingEnabled
+		avoidDanger       = true,              -- Skip mob aggro zones & evade ambushes ("YOU'RE IN DANGER!")
+		selectedSkills    = { Mining = true, Lumbering = false, Alchemy = false, Looting = false },
+		selectedOres      = {
+			["Red Iron Ore"]    = true,
+			["Iron Ore"]        = true,
+			["Silver Ore"]      = true,
+			["Crystal Vein"]    = true,
+			["Thunderstone"]    = true,
+			["Coal Seam"]       = true,
+			["Stone (6% Iron)"] = false,
+		},
+		-- Bazaar Market Ore Seller
+		autoBazaarSell    = false,
+		bazaarTriggerCnt  = 15,
+		bazaarUndercut    = 1,
+		bazaarMinFloor    = 0,                 -- Built-in anti-dump safety floor (>= max(4x NPC, 25))
+		bazaarItems       = {
+			RedIronOre            = true,
+			IronOre               = true,
+			SilverOre             = true,
+			Coal                  = true,
+			Stone                 = false,
+			Thunderstone          = false,
+			LesserCrystalFragment = false,
+		},
 	},
 
 	fish = {
@@ -630,6 +660,7 @@ local S = {
 		mobs              = false,
 		bosses            = false,
 		players           = false,
+		ores              = false,             -- Dedicated Ore ESP (Red Iron Ore, Iron Ore, Silver, Coal, Crystal)
 		gathering         = false,
 		drops             = false,
 		boxes             = true,
@@ -638,6 +669,17 @@ local S = {
 		healthBar         = true,
 		tracers           = false,
 		chams             = true,
+		oreShowPrice      = true,              -- Show live Bazaar / NPC unit price on Ore ESP label
+		oreShowChams      = true,              -- AlwaysOnTop 3D Chams on Ore veins
+		oreTargets        = {
+			["Red Iron Ore"]    = true,
+			["Iron Ore"]        = true,
+			["Silver Ore"]      = true,
+			["Crystal Vein"]    = false,
+			["Thunderstone"]    = false,
+			["Coal Seam"]       = false,
+			["Stone (6% Iron)"] = false,
+		},
 		radar             = false,
 		radarRange        = 220,
 		maxDist           = 600,
@@ -664,6 +706,63 @@ local S = {
 	},
 }
 ClientCtx.S = S
+
+-- Shared Ore Vein & Bazaar Item Definitions (single source of truth for Gathering, ESP, Radar & UI)
+ClientCtx.ORE_KEYS_ORDER = {
+	"Red Iron Ore",
+	"Iron Ore",
+	"Silver Ore",
+	"Thunderstone",
+	"Crystal Vein",
+	"Coal Seam",
+	"Stone (6% Iron)",
+}
+
+ClientCtx.ORE_SPECS = {
+	RedIronVein      = { key = "Red Iron Ore",    label = "Red Iron Ore",   itemId = "RedIronOre",            reqProf = 45, tier = 4, gain = 6.0, hits = 5, color = Color3.fromRGB(255, 86, 48) },
+	IronVein         = { key = "Iron Ore",        label = "Iron Ore",       itemId = "IronOre",               reqProf = 0,  tier = 3, gain = 3.0, hits = 4, color = Color3.fromRGB(96, 210, 255) },
+	SilverVein       = { key = "Silver Ore",      label = "Silver Ore",     itemId = "SilverOre",             reqProf = 90, tier = 6, gain = 7.0, hits = 6, color = Color3.fromRGB(244, 244, 252) },
+	ThunderstoneVein = { key = "Thunderstone",    label = "Thunderstone",   itemId = "Thunderstone",          reqProf = 70, tier = 5, gain = 6.5, hits = 6, color = Color3.fromRGB(129, 140, 248) },
+	MistCrystalVein  = { key = "Crystal Vein",    label = "Mist Crystal",   itemId = "LesserCrystalFragment", reqProf = 90, tier = 5, gain = 7.0, hits = 6, color = Color3.fromRGB(192, 132, 252) },
+	CrystalVein      = { key = "Crystal Vein",    label = "Crystal Vein",   itemId = "LesserCrystalFragment", reqProf = 15, tier = 3, gain = 3.5, hits = 5, color = Color3.fromRGB(56, 189, 248) },
+	CoalVein         = { key = "Coal Seam",       label = "Coal Seam",      itemId = "Coal",                  reqProf = 0,  tier = 2, gain = 2.0, hits = 3, color = Color3.fromRGB(161, 161, 170) },
+	Stone            = { key = "Stone (6% Iron)", label = "Stone (Iron 6%)",itemId = "Stone",                 reqProf = 0,  tier = 1, gain = 1.0, hits = 3, color = Color3.fromRGB(168, 162, 158) },
+}
+
+ClientCtx.BAZAAR_ORE_KEYS = {
+	"RedIronOre",
+	"IronOre",
+	"SilverOre",
+	"Coal",
+	"Stone",
+	"Thunderstone",
+	"LesserCrystalFragment",
+	"IronIngot",
+	"SteelIngot",
+	"RedsteelIngot",
+	"SilverIngot",
+	"StormsteelIngot",
+}
+
+ClientCtx.BAZAAR_ORE_WHITELIST = {}
+for _, k in ipairs(ClientCtx.BAZAAR_ORE_KEYS) do
+	ClientCtx.BAZAAR_ORE_WHITELIST[k] = true
+end
+
+ClientCtx.MarketPrices = {
+	items     = {}, -- [itemId] = { lowest = n, offers = c, total = n }
+	version   = 0,
+	updatedAt = 0,
+}
+
+ClientCtx.BazaarState = {
+	status         = "Syncing",
+	activeListings = 0,
+	maxListings    = 10,
+	lastTripCol    = 0,
+	totalListedCol = 0,
+	lastTripAt     = 0,
+}
 
 -- ============================================================================
 -- THEME HELPERS & NOTIFY (BEVERLYLIB SCHEME + THEMEMANAGER)

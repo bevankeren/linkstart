@@ -838,24 +838,24 @@ do (function()
 
 	local activeChams = {}
 
-	local function drawEntitySlot(key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow)
+	local function drawEntitySlot(key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox)
 		local cam = Workspace.CurrentCamera
 		if not cam or not worldPos then return end
 		local maxD = tonumber(S.esp.maxDist) or 600
 		if dist > maxD then return end
 
-		if modelForCham and S.esp.chams then
+		if modelForCham and (S.esp.chams or forceCham) then
 			activeChams[modelForCham] = true
 			if not chamPool[modelForCham] or not chamPool[modelForCham].Parent then
 				local chamCount = 0
 				for _ in pairs(chamPool) do chamCount = chamCount + 1 end
-				if chamCount < 25 then
+				if chamCount < 45 then
 					local hl = Instance.new("Highlight")
 					hl.Name = "FluffyHighlight"
 					hl.FillColor = col
 					hl.OutlineColor = Color3.new(1, 1, 1)
-					hl.FillTransparency = 0.72
-					hl.OutlineTransparency = 0.2
+					hl.FillTransparency = forceCham and 0.62 or 0.72
+					hl.OutlineTransparency = 0.15
 					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 					hl.Parent = modelForCham
 					chamPool[modelForCham] = hl
@@ -876,7 +876,7 @@ do (function()
 		local topY = sp.Y - scaleH * 0.4
 
 		if slot.box then
-			if S.esp.boxes then
+			if S.esp.boxes and not hideBox then
 				slot.box.Size = UDim2.fromOffset(boxW, scaleH)
 				slot.box.Position = UDim2.fromOffset(leftX, topY)
 				if slot.boxStroke then slot.boxStroke.Color = col end
@@ -931,7 +931,7 @@ do (function()
 	local lastEspPrune = 0
 	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
 		if not isAliveEpoch() then return end
-		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.gathering or S.esp.drops
+		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.ores or S.esp.gathering or S.esp.drops
 		if not anyOn then
 			if not espHidden then
 				hideAllESP()
@@ -992,19 +992,76 @@ do (function()
 			end
 		end
 
-		-- 3. Gathering Nodes (emerald)
-		if S.esp.gathering then
-			local shownNodes = 0
+		-- 3A. Dedicated Ore ESP (nearest-first sorted, color-coded per vein, AlwaysOnTop Chams, live Bazaar/NPC unit price)
+		local ORE_SPECS = ClientCtx.ORE_SPECS
+		local oreDrawn = nil
+		if S.esp.ores and type(ORE_SPECS) == "table" then
+			oreDrawn = {}
+			local myMiningLv = tonumber(LocalPlayer:GetAttribute("MiningSkill")) or 0
+			local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items
+			local idata = S.esp.oreShowPrice and LS.shared("ItemData") or nil
+			local itemsTbl = idata and type(idata.Items) == "table" and idata.Items or nil
+			local cands = {}
 			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
 				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true then
+					local nodeId = node:GetAttribute("Node")
+					local spec = nodeId and ORE_SPECS[nodeId]
+					if spec and S.esp.oreTargets[spec.key] == true then
+						local pv = node:GetPivot()
+						local dist = (pv.Position - refPos).Magnitude
+						if dist <= maxD then
+							cands[#cands + 1] = { node = node, pos = pv.Position, dist = dist, spec = spec }
+						end
+					end
+				end
+			end
+			table.sort(cands, function(a, b)
+				if math.abs(a.dist - b.dist) > 2 then return a.dist < b.dist end
+				return a.spec.tier > b.spec.tier
+			end)
+			local limit = math.min(#cands, 35)
+			for i = 1, limit do
+				local c = cands[i]
+				oreDrawn[c.node] = true
+				local spec = c.spec
+				local suffix = ""
+				if S.esp.oreShowPrice ~= false then
+					local mInfo = mp and mp[spec.itemId]
+					if mInfo and tonumber(mInfo.lowest) and mInfo.lowest > 0 then
+						suffix = (" ~%dc"):format(math.floor(mInfo.lowest))
+					elseif itemsTbl and itemsTbl[spec.itemId] and tonumber(itemsTbl[spec.itemId].sell) then
+						suffix = (" (%dc NPC)"):format(itemsTbl[spec.itemId].sell)
+					end
+				end
+				if (spec.reqProf or 0) > myMiningLv then
+					suffix = suffix .. (" [Lv.%d Req]"):format(spec.reqProf)
+				end
+				local dangerTag = type(ClientCtx.getNodeDangerTag) == "function" and ClientCtx.getNodeDangerTag(c.node) or nil
+				if dangerTag then
+					suffix = suffix .. (" [DANGER: %s]"):format(dangerTag)
+				end
+				local wantCham = (S.esp.oreShowChams ~= false)
+				local drawCol = dangerTag and Color3.fromRGB(250, 204, 21) or spec.color
+				drawEntitySlot(c.node, c.pos, spec.label .. suffix, drawCol, nil, wantCham and c.node or nil, c.dist, frameNow, wantCham, wantCham)
+			end
+		end
+
+		-- 3B. General Gathering Nodes (nearest-first sorted, skips nodes already drawn by Ore ESP)
+		if S.esp.gathering then
+			local gcands = {}
+			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
+				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true and not (oreDrawn and oreDrawn[node]) then
 					local pv = node:GetPivot()
 					local dist = (pv.Position - refPos).Magnitude
 					if dist <= maxD then
-						shownNodes = shownNodes + 1
-						drawEntitySlot(node, pv.Position, tostring(node:GetAttribute("Node") or node.Name), Color3.fromRGB(52, 211, 153), nil, nil, dist, frameNow)
-						if shownNodes >= 40 then break end
+						gcands[#gcands + 1] = { node = node, pos = pv.Position, dist = dist }
 					end
 				end
+			end
+			table.sort(gcands, function(a, b) return a.dist < b.dist end)
+			for i = 1, math.min(#gcands, 40) do
+				local c = gcands[i]
+				drawEntitySlot(c.node, c.pos, tostring(c.node:GetAttribute("Node") or c.node.Name), Color3.fromRGB(52, 211, 153), nil, nil, c.dist, frameNow)
 			end
 		end
 
@@ -1027,8 +1084,9 @@ do (function()
 		end
 
 		-- Prune stale/disabled 3D chams
+		local anyChams = S.esp.chams or (S.esp.ores and S.esp.oreShowChams ~= false)
 		for m, hl in pairs(chamPool) do
-			if (not S.esp.chams) or (not activeChams[m]) or (not m.Parent) or (not hl.Parent) then
+			if (not anyChams) or (not activeChams[m]) or (not m.Parent) or (not hl.Parent) then
 				pcall(function() hl:Destroy() end)
 				chamPool[m] = nil
 			end

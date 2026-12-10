@@ -1478,9 +1478,14 @@ do (function()
 			return best, bestCF
 		end
 
-		GearMaint.countInvItem = countInvItem
-		GearMaint.findNearestForge = findNearestForge
-		GearMaint.glideToNPC = glideToNPC
+		GearMaint.countInvItem        = countInvItem
+		GearMaint.findNearestForge    = findNearestForge
+		GearMaint.glideToNPC          = glideToNPC
+		ClientCtx.findNearestForge    = findNearestForge
+		ClientCtx.getQuestPlaceSpots  = getQuestPlaceSpots
+		ClientCtx.getNPCCFrame        = getNPCCFrame
+		ClientCtx.findNearestFloorNPC = findNearestFloorNPC
+		ClientCtx.glideToNPC          = glideToNPC
 
 		-- Craft an item from `targetItems` (list of itemIds) at a Smithing forge for Main Quest objectives (e.g. FirstIngots, ADaggerOfYourOwn).
 		-- Returns: ("crafted") | ("need_gather", itemId) | ("busy") | ("fail")

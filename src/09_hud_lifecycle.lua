@@ -297,6 +297,18 @@ do
 				end
 			end
 		end
+		if S.esp.ores and type(ClientCtx.ORE_SPECS) == "table" then
+			local ores = ClientCtx.ORE_SPECS
+			local CollectionService = game:GetService("CollectionService")
+			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
+				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true then
+					local spec = ores[node:GetAttribute("Node")]
+					if spec and S.esp.oreTargets[spec.key] == true then
+						plot(node:GetPivot().Position, spec.color, 5)
+					end
+				end
+			end
+		end
 		for _, pl in ipairs(Players:GetPlayers()) do
 			if pl ~= LocalPlayer and pl.Character then
 				local ph = pl.Character:FindFirstChild("HumanoidRootPart")
