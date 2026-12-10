@@ -4133,4 +4133,376 @@ do (function()
 			task.wait(0.25)
 		end
 	end)
+
+	-- ========================================================================
+	-- AUTO FLOOR BOSS (TRAVEL -> ENTER -> BEHIND ATTACH + AOE EVADE + BACK OFF + LOOP)
+	-- ========================================================================
+	local BR = {
+		status       = "Idle",
+		targetText   = "-",
+		kills        = 0,
+		floor        = 1,
+		backingOff   = false,
+		sawBossAlive = false,
+		bossClearAt  = 0,
+		lastPromptAt = 0,
+		lastTravelAt = 0,
+		lastLootAt   = 0,
+		prevPosMode  = nil,
+	}
+	ClientCtx.BossRunner = BR
+
+	-- Auto-respond to BossEvent("Choose", choices) when AutoFloorBoss is active so room selection never stalls
+	task.spawn(function()
+		local rem = LS.getRemotes()
+		local be = rem and rem.BossEvent
+		local brReq = rem and rem.BossRequest
+		if not (be and be:IsA("RemoteEvent") and brReq and brReq:IsA("RemoteEvent")) then return end
+		regConn(be.OnClientEvent:Connect(function(evName, payload)
+			if not isAliveEpoch() or not (S.boss and S.boss.enabled and S.boss.autoEnter) then return end
+			if evName == "Choose" and type(payload) == "table" then
+				local pickId = nil
+				for _, entry in ipairs(payload) do
+					if type(entry) == "table" and entry.id ~= nil and entry.open ~= false then
+						pickId = entry.id
+						break
+					end
+				end
+				if pickId ~= nil then
+					task.delay(0.15, function()
+						if isAliveEpoch() and S.boss and S.boss.enabled then
+							pcall(brReq.FireServer, brReq, "Enter", pickId)
+						end
+					end)
+				end
+			end
+		end))
+	end)
+
+	local function isInBossRoomNow(hrp)
+		if LocalPlayer:GetAttribute("BossFight") ~= nil then return true end
+		if hrp and hrp.Position.X > 4000 then return true end
+		return false
+	end
+
+	local function findBossRoomTargets(hrp)
+		if not hrp then return nil, nil end
+		local md = LS.shared("MobData") or {}
+		local mobsTbl = (type(md.mobs) == "table") and md.mobs or md
+		local bestBoss, bestBossD = nil, math.huge
+		local bestAdd, bestAddD = nil, math.huge
+		local myPos = hrp.Position
+
+		for _, h in ipairs(getAllMobs()) do
+			if isMobAlive(h) then
+				local cf = getMobCF(h)
+				if cf then
+					local d = (cf.Position - myPos).Magnitude
+					if d <= 360 then
+						local mId = getMobId(h)
+						local mDef = (type(mId) == "string") and mobsTbl[mId] or nil
+						local isMainBoss = (type(mDef) == "table" and mDef.boss ~= nil) or isBossModel(h)
+						if isMainBoss then
+							if d < bestBossD then bestBoss, bestBossD = h, d end
+						else
+							if d < bestAddD then bestAdd, bestAddD = h, d end
+						end
+					end
+				end
+			end
+		end
+		return bestBoss, bestAdd
+	end
+
+	local function stepTowardSafePoint(ch, hrp, goalPos, dt)
+		local delta = Vector3.new(goalPos.X - hrp.Position.X, 0, goalPos.Z - hrp.Position.Z)
+		local dist = delta.Magnitude
+		if dist <= 0.6 then return true end
+		local inRoom = isInBossRoomNow(hrp)
+		local spd = inRoom and math.clamp(tonumber(S.farm.attachSpeed) or 35, 14, 45) or math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
+		local ms = ClientCtx.MovementStatus
+		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
+			spd = math.min(spd, math.max(18, ms.speedCap))
+		end
+		local stepMax = inRoom and math.max(tonumber(S.travel.safeStepMax) or 1.4, spd * 0.065) or (tonumber(S.travel.safeStepMax) or 1.4)
+		local step = math.min(dist, spd * dt, stepMax)
+		local dir = delta.Unit
+		local nx = hrp.Position.X + dir.X * step
+		local nz = hrp.Position.Z + dir.Z * step
+		local standH = type(ClientCtx.getStandHeight) == "function" and ClientCtx.getStandHeight(ch) or 3.0
+		local gy = type(ClientCtx.findGroundY) == "function" and ClientCtx.findGroundY(nx, nz, hrp.Position.Y) or nil
+		if gy == nil then return false end
+		local dy = math.clamp((gy + standH) - hrp.Position.Y, -1.6, 1.2)
+		local nextPos = Vector3.new(nx, hrp.Position.Y + dy, nz)
+		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		return false
+	end
+
+	local function findSafeEscapePoint(hrp, dangerCenter, desiredDist)
+		local cur = hrp.Position
+		local away = Vector3.new(cur.X - dangerCenter.X, 0, cur.Z - dangerCenter.Z)
+		local baseAng = away.Magnitude > 0.2 and math.atan2(away.Z, away.X) or 0
+		for _, off in ipairs({ 0, 0.55, -0.55, 1.1, -1.1, 1.65, -1.65, 2.2, -2.2 }) do
+			local ang = baseAng + off
+			local tx = dangerCenter.X + math.cos(ang) * desiredDist
+			local tz = dangerCenter.Z + math.sin(ang) * desiredDist
+			local gy = type(ClientCtx.findGroundY) == "function" and ClientCtx.findGroundY(tx, tz, cur.Y + 4.0) or nil
+			if gy ~= nil and math.abs(gy - cur.Y) <= 10 then
+				return Vector3.new(tx, gy + 3.0, tz)
+			end
+		end
+		return nil
+	end
+
+	local function tryClickBossConfirmButton()
+		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+		if not pgui then return false end
+		for _, d in ipairs(pgui:GetDescendants()) do
+			if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible then
+				local txt = d:IsA("TextButton") and tostring(d.Text or ""):lower() or ""
+				local nm = tostring(d.Name or ""):lower()
+				if txt == "enter" or txt == "start" or txt == "enter solo" or txt == "solo" or txt == "begin" or nm == "enterboss" or nm == "startraid" then
+					if type(firesignal) == "function" then
+						local ok = pcall(firesignal, d.Activated)
+						if ok then return true end
+					end
+					if type(getconnections) == "function" then
+						local ok, list = pcall(getconnections, d.Activated)
+						if ok and type(list) == "table" and #list > 0 then
+							for _, c in ipairs(list) do pcall(function() c:Fire() end) end
+							return true
+						end
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local bossLastT = os.clock()
+	spawnLoop("AutoFloorBoss", function()
+		if not S.boss or not S.boss.enabled then
+			if BR.status ~= "Idle" then
+				BR.status = "Idle"
+				BR.targetText = "-"
+				BR.backingOff = false
+				if BR.prevPosMode then
+					S.farm.positionMode = BR.prevPosMode
+					BR.prevPosMode = nil
+				end
+				if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", false) end
+			end
+			task.wait(0.25)
+			return
+		end
+
+		if isGuardPaused() then
+			BR.status = "Paused (Safety Guard)"
+			task.wait(0.4)
+			return
+		end
+
+		if S.boss.autoEnableParry then
+			if not S.parry.enabled then S.parry.enabled = true end
+			if not S.parry.parryMobs then S.parry.parryMobs = true end
+			if not S.parry.dodgeEnabled then S.parry.dodgeEnabled = true end
+			if not S.parry.autoClash then S.parry.autoClash = true end
+		end
+		if not BR.prevPosMode then
+			BR.prevPosMode = S.farm.positionMode
+		end
+		if S.farm.positionMode ~= "Behind" then
+			S.farm.positionMode = "Behind"
+		end
+
+		local ch = getChar()
+		local hrp = getHRP(ch)
+		local hum = type(ClientCtx.getHum) == "function" and ClientCtx.getHum(ch) or (ch and ch:FindFirstChildOfClass("Humanoid"))
+		if not (ch and hrp and hum and hum.Health > 0) then
+			BR.status = "Waiting Respawn..."
+			BR.backingOff = false
+			task.wait(0.5)
+			return
+		end
+
+		local now = os.clock()
+		local dt = math.clamp(now - bossLastT, 0.005, 0.06)
+		bossLastT = now
+		local curFloor = ClientCtx.getCurrentFloor()
+		BR.floor = curFloor
+		local myLvl = tonumber(LocalPlayer:GetAttribute("Level")) or 1
+		local inRoom = isInBossRoomNow(hrp)
+
+		-- State A: Outside Boss Room -> Check Min Level, Travel to BossDoor, Enter
+		if not inRoom then
+			BR.backingOff = false
+			BR.sawBossAlive = false
+			BR.bossClearAt = 0
+			BR.targetText = "-"
+			if myLvl < (tonumber(S.boss.minLevel) or 12) then
+				BR.status = ("Waiting Lv.%d (cur Lv.%d)"):format(tonumber(S.boss.minLevel) or 12, myLvl)
+				task.wait(0.6)
+				return
+			end
+			if not S.boss.autoEnter then
+				BR.status = "Ready (Auto Enter OFF)"
+				task.wait(0.5)
+				return
+			end
+
+			local doorPos = type(ClientCtx.findLiveBossDoorTarget) == "function" and ClientCtx.findLiveBossDoorTarget(curFloor) or nil
+			local distToDoor = doorPos and (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(doorPos.X, 0, doorPos.Z)).Magnitude or 9999
+			if distToDoor > 11 then
+				if distToDoor <= 30 then
+					-- Step smoothly right into EnterPrompt range (<= 10m) instead of restarting full travelToBossDoor
+					BR.status = ("Approaching F%d BossDoor (%.0fm)"):format(curFloor, distToDoor)
+					stepTowardSafePoint(ch, hrp, doorPos, dt)
+					RunService.Heartbeat:Wait()
+					return
+				end
+				if (not isMoveActive()) and (now - BR.lastTravelAt) >= 4.0 then
+					BR.lastTravelAt = now
+					BR.status = ("Traveling -> F%d BossDoor"):format(curFloor)
+					if type(ClientCtx.travelToBossDoor) == "function" then
+						ClientCtx.travelToBossDoor(curFloor)
+					end
+				else
+					BR.status = ("Gliding -> F%d BossDoor (%.0fm)"):format(curFloor, distToDoor)
+				end
+				task.wait(0.35)
+				return
+			end
+
+			-- Within 18m of BossDoor: trigger prompt & any confirmation button
+			BR.status = ("Entering F%d BossDoor..."):format(curFloor)
+			if (now - BR.lastPromptAt) >= 1.2 then
+				BR.lastPromptAt = now
+				if type(ClientCtx.triggerNearestPrompt) == "function" then
+					ClientCtx.triggerNearestPrompt(hrp.Position, 24)
+				end
+				tryClickBossConfirmButton()
+			end
+			task.wait(0.35)
+			return
+		end
+
+		-- State B: Inside Boss Room
+		local mainBoss, addMob = findBossRoomTargets(hrp)
+		local target = nil
+		if S.boss.clearAddsFirst and addMob then
+			target = addMob
+		else
+			target = mainBoss or addMob
+		end
+
+		if not target then
+			BR.targetText = "-"
+			BR.backingOff = false
+			if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", false) end
+			if (now - BR.lastLootAt) >= 1.2 then
+				BR.lastLootAt = now
+				if type(ClientCtx.triggerNearestPrompt) == "function" then
+					ClientCtx.triggerNearestPrompt(hrp.Position, 18)
+				end
+			end
+			if BR.sawBossAlive then
+				if BR.bossClearAt == 0 then
+					BR.bossClearAt = now
+					BR.kills = BR.kills + 1
+				end
+				local clearElapsed = now - BR.bossClearAt
+				if clearElapsed >= 8.0 and S.boss.autoLoop then
+					BR.status = "Boss Cleared! Exiting / Looping..."
+					if (now - BR.lastPromptAt) >= 1.5 then
+						BR.lastPromptAt = now
+						if type(ClientCtx.triggerNearestPrompt) == "function" then
+							ClientCtx.triggerNearestPrompt(hrp.Position, 60)
+						end
+					end
+				else
+					BR.status = ("Boss Defeated! Looting (%.0fs)"):format(clearElapsed)
+				end
+			else
+				BR.status = "Waiting Boss / Cutscene..."
+			end
+			task.wait(0.3)
+			return
+		end
+
+		BR.sawBossAlive = true
+		BR.bossClearAt = 0
+		local tName = getMobDisplayName(target)
+		local tHp = tonumber(target:GetAttribute("Health")) or 0
+		local tMax = tonumber(target:GetAttribute("MaxHealth")) or 1
+		local tPct = math.clamp(math.floor((tHp / math.max(tMax, 1)) * 100), 0, 100)
+		BR.targetText = ("%s (%d%%)"):format(tName, tPct)
+
+		-- 1) Health & Potion / Back-off Survival
+		local hpPct = (hum.MaxHealth > 0) and ((hum.Health / hum.MaxHealth) * 100) or 100
+		if hpPct <= (tonumber(S.boss.potionPct) or 65) then
+			if type(ClientCtx.useBestHealConsumable) == "function" then
+				pcall(ClientCtx.useBestHealConsumable, hpPct)
+			end
+		end
+		if S.boss.backOffLowHp then
+			if hpPct <= (tonumber(S.boss.backOffPct) or 28) then
+				BR.backingOff = true
+			elseif BR.backingOff and hpPct >= (tonumber(S.boss.resumePct) or 55) then
+				BR.backingOff = false
+			end
+		else
+			BR.backingOff = false
+		end
+
+		local pe = ClientCtx.PE
+		local apBusy = pe and (
+			pe.activeClash == true
+			or pe.activePin == true
+			or (type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil)
+			or (type(pe.defendingUntil) == "number" and now < pe.defendingUntil)
+		)
+
+		if BR.backingOff then
+			BR.status = ("Back Off (HP %d%% -> %d%%)"):format(math.floor(hpPct), tonumber(S.boss.resumePct) or 75)
+			if not apBusy then
+				local mcf = getMobCF(target)
+				if mcf then
+					local safePt = findSafeEscapePoint(hrp, mcf.Position, 30)
+					if safePt then
+						if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
+						stepTowardSafePoint(ch, hrp, safePt, dt)
+					end
+				end
+			end
+			RunService.Heartbeat:Wait()
+			return
+		end
+
+		-- 2) Red AoE Circle Evasion (step smoothly outside big red SERVER_AOE circles, then re-attach behind!)
+		if S.boss.evadeAoE and (not apBusy) and pe and type(pe.getActiveAoEDanger) == "function" then
+			local aoeCenter, aoeRad, _, aoeSrc = pe.getActiveAoEDanger(hrp.Position)
+			if aoeCenter and aoeRad then
+				local safePt = findSafeEscapePoint(hrp, aoeCenter, aoeRad + 3.5)
+				if safePt then
+					BR.status = "Evading AoE (" .. tostring(aoeSrc) .. ")"
+					if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
+					stepTowardSafePoint(ch, hrp, safePt, dt)
+					RunService.Heartbeat:Wait()
+					return
+				end
+			end
+		end
+
+		-- 3) Engage Behind + M1/Skills (yields cleanly to Auto Parry / Dodge / Jump / Clash)
+		BR.status = "Fighting " .. tName
+		local engageFn = ClientCtx.Combat and ClientCtx.Combat.engageTargetStep
+		if type(engageFn) == "function" then
+			engageFn(target, dt, function()
+				return S.boss.enabled and not isGuardPaused() and not BR.backingOff
+			end, false)
+		end
+		RunService.Heartbeat:Wait()
+	end)
 end)() end

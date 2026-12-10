@@ -320,7 +320,8 @@ do (function()
 				Values = { "Behind", "Orbit", "Front" },
 				Callback = function(v) S.farm.positionMode = v end,
 			})
-			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 2, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
+			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 1, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
+			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 20, Max = 45, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (separate from 24 st/s travel glide; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
 			gbL:AddSlider("FarmRange", { Text = "Scan Range", Default = S.farm.maxRange, Min = 40, Max = 450, Rounding = 0, Suffix = "m", Callback = function(v) S.farm.maxRange = v end })
 
 			bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
@@ -443,6 +444,78 @@ do (function()
 			ui.lblLevelXp     = gbR:AddLabel("Level: 1 | XP: 0 / 0 (0%)", true)
 			ui.lblLevelRate   = gbR:AddLabel("Rate: 0 XP/hr | Gained: +0 Lv", true)
 			ui.lblLevelStats  = gbR:AddLabel("Stat Points: 0 | Build: Off", true)
+		end
+
+		-- ====================================================================
+		-- 1C. COMBAT -> BOSS (AUTO FLOOR BOSS — COURAGE-STYLE CLEAN UX)
+		-- ====================================================================
+		do
+			local tab = modCombat:AddSubTab("Boss", "skull", "Auto floor boss: travel, enter, behind-attach, AoE evade & survival")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Floor Boss",  IconName = "skull",        Description = "Automated floor boss runner & loop" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Survival & Status", IconName = "heart-pulse", Description = "Back-off healing thresholds & live telemetry" })
+
+			local tgBoss = gbL:AddToggle("BossEnabled", {
+				Text = "Auto Floor Boss", Default = S.boss.enabled,
+				Tooltip = "Travels to floor BossDoor, enters, fights behind boss with Auto Parry + AoE evasion & loops",
+				Callback = function(v)
+					S.boss.enabled = v
+					if v then
+						S.farm.enabled = false
+						S.level.enabled = false
+						if ClientCtx.Toggles.FarmEnabled then ClientCtx.Toggles.FarmEnabled:SetValue(false) end
+						if ClientCtx.Toggles.LevelEnabled then ClientCtx.Toggles.LevelEnabled:SetValue(false) end
+						if S.boss.autoEnableParry and ClientCtx.Toggles.ParryEnabled then
+							ClientCtx.Toggles.ParryEnabled:SetValue(true)
+						end
+					end
+				end,
+			})
+			ClientCtx.Toggles.BossEnabled = tgBoss
+			tgBoss:AddKeyPicker("BossKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Floor Boss" })
+
+			gbL:AddSlider("BossMinLevel", {
+				Text = "Min Level", Default = S.boss.minLevel, Min = 1, Max = 50, Rounding = 0,
+				Tooltip = "Once level reaches this value, travel to BossDoor and enter",
+				Callback = function(v) S.boss.minLevel = v end,
+			})
+
+			bindFlags(gbL, "BossOpts", "Runner Options", S.boss, {
+				{ key = "autoEnter",       label = "Auto Travel & Enter BossDoor" },
+				{ key = "autoLoop",        label = "Loop Boss Runs After Victory" },
+				{ key = "evadeAoE",        label = "Evade Red AoE Circles" },
+				{ key = "clearAddsFirst",  label = "Clear Adds Before Boss" },
+				{ key = "autoEnableParry", label = "Auto-Enable Parry & Clash" },
+			})
+
+			local tgBackOff = gbR:AddToggle("BossBackOff", {
+				Text = "Back Off When Low", Default = S.boss.backOffLowHp,
+				Tooltip = "Step away from boss and drink potion when HP drops low, then re-engage",
+				Callback = function(v) S.boss.backOffLowHp = v end,
+			})
+			local depBack = gbR:AddDependencyBox()
+			depBack:SetupDependencies({ { tgBackOff, true } })
+			depBack:AddSlider("BossBackOffPct", {
+				Text = "Back Off At", Default = S.boss.backOffPct, Min = 15, Max = 70, Rounding = 0, Suffix = "%",
+				Callback = function(v) S.boss.backOffPct = v end,
+			})
+			depBack:AddSlider("BossResumePct", {
+				Text = "Resume At", Default = S.boss.resumePct, Min = 50, Max = 95, Rounding = 0, Suffix = "%",
+				Callback = function(v) S.boss.resumePct = v end,
+			})
+			gbR:AddSlider("BossPotionPct", {
+				Text = "Drink Potion At", Default = S.boss.potionPct, Min = 20, Max = 85, Rounding = 0, Suffix = "%",
+				Callback = function(v) S.boss.potionPct = v end,
+			})
+
+			gbR:AddDivider("Live Run")
+			ui.lblBossStatus = gbR:AddLabel("Status: Idle", true)
+			ui.lblBossTarget = gbR:AddLabel("Target: -", true)
+			ui.lblBossKills  = gbR:AddLabel("Session Clears: 0 | Floor: 1", true)
+			gbR:AddButton({ Text = "Travel to BossDoor", Func = function()
+				if type(ClientCtx.travelToBossDoor) == "function" then
+					ClientCtx.travelToBossDoor()
+				end
+			end })
 		end
 
 		-- ====================================================================
@@ -1514,6 +1587,13 @@ do (function()
 						setLbl(ui.lblLevelXp, ("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
 						setLbl(ui.lblLevelRate, ("Rate: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
 						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
+					end
+
+					if ui.lblBossStatus then
+						local br = ClientCtx.BossRunner or {}
+						setLbl(ui.lblBossStatus, "Status: " .. tostring(br.status or "Idle"))
+						setLbl(ui.lblBossTarget, "Target: " .. tostring(br.targetText or "-"))
+						setLbl(ui.lblBossKills, ("Session Clears: %d | Floor: %d"):format(br.kills or 0, br.floor or ClientCtx.getCurrentFloor()))
 					end
 
 					local footerStr = ("%s · %dfps"):format(editionBadge, fpsInt)

@@ -277,9 +277,11 @@ do (function()
 		local cf = getMobCF(mob)
 		if not cf then return nil end
 		local rawReach = getMobReach(mob)
-		-- Keep standoff cleanly OUTSIDE mob/boss mesh (never clip inside Razorback Boar or large bosses!)
-		local attachReach = (rawReach > 5.0) and (rawReach * 0.96) or (rawReach + 0.65)
-		local dist = attachReach + math.max(tonumber(S.farm.attackDist) or 3.5, 3.2)
+		-- Keep standoff tight at boss heels (~1.8-2.0m outside mesh, matching Courage Hub behind-attach) while staying outside overworld mob meshes
+		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
+		local attachReach = (inBoss and rawReach > 5.0) and (rawReach * 0.88) or ((rawReach > 5.0) and (rawReach * 0.94) or (rawReach + 0.55))
+		local userDist = math.max(tonumber(S.farm.attackDist) or 3.5, 1.5)
+		local dist = attachReach + (inBoss and math.min(userDist, 2.0) or userDist)
 		local mode = S.farm.positionMode or "Front"
 		if mode == "Above" then mode = "Front" end -- Grounded-only for anti-cheat safety
 
@@ -402,14 +404,17 @@ do (function()
 		local pe = ClientCtx.PE
 		if pe and (pe.activeClash == true or pe.activePin == true) then return end
 		if pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil then return end
-		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + 0.42) then
+		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
+		local defTail = inBoss and 0.08 or 0.20
+		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + defTail) then
 			return
 		end
 		if pe and S.parry and S.parry.enabled then
 			if type(pe.getSoonestIncomingEta) == "function" then
-				-- Scale M1 swing hold with ping so Auto Farm doesn't start a swing right before Dodge (preserving full 0.30s iFrames over 0.12s cancel iFrames)
-				local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * 0.65, 0, 0.35)) or 0
-				if pe.getSoonestIncomingEta(0.62 + pingPad) ~= nil then
+				-- Tighter swing hold inside Boss Room so staggered boss+add attacks don't cause permanent parry-lock (Auto Parry still feint-cancels if needed)
+				local baseHold = inBoss and 0.34 or 0.56
+				local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * (inBoss and 0.45 or 0.65), 0, 0.30)) or 0
+				if pe.getSoonestIncomingEta(baseHold + pingPad) ~= nil then
 					return
 				end
 			elseif type(pe.nextIncomingThreatEta) == "function" then
@@ -639,11 +644,12 @@ do (function()
 		lastCombatAttachAt = now
 		setNoclipOwner("Combat", true)
 		local pe = ClientCtx.PE
+		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
 		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
-		local apDefending = pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + 0.42)
+		local moveDefTail = inBoss and 0.03 or 0.14
+		local apDefending = pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + moveDefTail)
 		if pe and (pe.activeClash == true or pe.activePin == true or apJumping or apDefending) then
 			Combat.status = (pe.activeClash and "Clashing") or (pe.activePin and "Pinned") or (apJumping and "Jumping") or "Defending"
-			RunService.Heartbeat:Wait()
 			return
 		end
 
@@ -654,8 +660,8 @@ do (function()
 			local flatToGoal = Vector3.new(desiredCF.Position.X - hrp.Position.X, 0, desiredCF.Position.Z - hrp.Position.Z)
 			local horizDist = flatToGoal.Magnitude
 			local mobR = getMobReach(target)
-			-- Long-range glide threshold scales with mob size so flipping Front->Behind on huge bosses never triggers moveToCFrame ping-pong!
-			local glideThresh = math.max(24, mobR * 2.2 + (tonumber(S.farm.attackDist) or 3.5) + 8)
+			-- Inside flat Boss Rooms, stick directly at 24 st/s instead of triggering slow overworld moveToCFrame pathfinding on boss dashes!
+			local glideThresh = inBoss and 220 or math.max(24, mobR * 2.2 + (tonumber(S.farm.attackDist) or 3.5) + 8)
 			if horizDist > glideThresh then
 				Combat.status = "Gliding -> " .. getMobDisplayName(target)
 				moveToCFrame(desiredCF, nil, function()
@@ -687,8 +693,13 @@ do (function()
 				end)
 			elseif horizDist > 0.55 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local followSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
-				local step = math.min(horizDist, followSpd * dt, tonumber(S.travel.safeStepMax) or 1.4)
+				local followSpd = math.clamp(tonumber(S.farm.attachSpeed) or 35, 14, 45)
+				local ms = ClientCtx.MovementStatus
+				if ms and type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) < 6 then
+					followSpd = math.min(followSpd, math.max(18, ms.speedCap))
+				end
+				local attachStepMax = math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
+				local step = math.min(horizDist, followSpd * dt, attachStepMax)
 				local flatDir = flatToGoal.Unit
 				local nextX = hrp.Position.X + flatDir.X * step
 				local nextZ = hrp.Position.Z + flatDir.Z * step

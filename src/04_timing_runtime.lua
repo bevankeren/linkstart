@@ -388,11 +388,12 @@ do (function()
 		elseif shape == "lane" or shape == "box" then
 			local rawRng = tonumber(geo.range) or 10
 			local _, effWid, zMin, zMax = getLaneBoxBounds(geo, extraPad)
-			-- Close omnidirectional catch ONLY for frontal attacks without a near dead-zone (never catch front players on behind==true TailSweep/MuleKick/HindKick/SwordTurnCut!)
-			if geo.behind ~= true and (tonumber(geo.near) or 0) <= 0 and horizDist <= math.min(rawRng + 0.8, 6.5) then
+			-- Scale rear/close catch for huge bosses (Illfang/Asterius body radius ~7-9 studs) so behind-attach never misses wide cleaves!
+			local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 18) and 7.5 or 0
+			if geo.behind ~= true and (tonumber(geo.near) or 0) <= 0 and horizDist <= math.min(rawRng + 0.8, 6.5 + bossRearPad) then
 				return true
 			end
-			return math.abs(localPt.X) <= effWid * 0.5 and localPt.Z >= zMin and localPt.Z <= zMax
+			return math.abs(localPt.X) <= effWid * 0.5 and localPt.Z >= zMin and localPt.Z <= (zMax + bossRearPad)
 		else -- "cone"
 			if horizDist > rng then return false end
 			if horizDist <= 3.5 then return true end
@@ -3423,6 +3424,31 @@ do (function()
 			end
 		end
 		return soonest
+	end
+
+	-- Expose nearest active EXPLICIT red/unparryable circle AoE containing hrpPos (never run from parryable Stomp/LeapCleave/JumpSlam!)
+	function PE.getActiveAoEDanger(hrpPos)
+		if not hrpPos then return nil end
+		local now = os.clock()
+		local bestCenter, bestRad, bestEta, bestSrc = nil, nil, math.huge, nil
+		for _, item in ipairs(queue) do
+			if not item.handled and item.fixedOriginCF and item.geo then
+				local shape = item.geo.shape
+				local mustEvade = (item.unparryable == true) or (item.geoSource == "SERVER_AOE" and item.preferDodge == true)
+				if (shape == "circle" or shape == "sphere" or shape == "aoe") and mustEvade and (not item.deathblow) then
+					local eta = (item.hitAt or 0) - now
+					if eta >= 0.08 and eta <= 1.60 then
+						local c = item.fixedOriginCF.Position
+						local r = (tonumber(item.geo.range) or 12) + 2.5
+						local dXZ = Vector3.new(hrpPos.X - c.X, 0, hrpPos.Z - c.Z).Magnitude
+						if dXZ <= r and eta < bestEta then
+							bestCenter, bestRad, bestEta, bestSrc = c, r, eta, tostring(item.source or "AoE")
+						end
+					end
+				end
+			end
+		end
+		return bestCenter, bestRad, bestEta, bestSrc
 	end
 
 	-- ========================================================================

@@ -458,6 +458,7 @@ local S = {
 		selectedZone      = "F1 North Gate",
 		positionMode      = "Front",           -- "Front" | "Behind" | "Orbit" | "Above"
 		attackDist        = 3.5,
+		attachSpeed       = 35,                -- Snappy short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
 		hoverOffset       = 0.0,
@@ -622,6 +623,20 @@ local S = {
 		stopOnFriendly    = false,             -- Stop patrol & alert only when a friendly mob is found
 		includeMounts     = false,             -- Include GiantTruffleMole / MistboughLeo in "All Tameable"
 		maxRange          = 1200,              -- Max search radius for tameable mobs
+	},
+
+	boss = {
+		enabled           = false,
+		minLevel          = 12,                -- Wait until character reaches this level before entering BossDoor
+		autoEnter         = true,              -- Auto travel to current floor BossDoor & trigger entry prompt
+		autoLoop          = true,              -- Automatically loop boss runs after victory & loot pickup
+		evadeAoE          = true,              -- Step smoothly outside active red SERVER_AOE circles, then re-attach behind
+		backOffLowHp      = true,              -- Retreat safely & heal when HP drops below backOffPct
+		backOffPct        = 28,
+		resumePct         = 55,
+		potionPct         = 65,
+		clearAddsFirst    = true,              -- Clear spawned minions/adds first so staggered 3v1 attacks never cause parry-lock
+		autoEnableParry   = true,              -- Ensure Auto Parry, Dodge & Clash are enabled while Auto Floor Boss runs
 	},
 
 	travel = {
@@ -3155,6 +3170,9 @@ function ClientCtx.travelToLabyrinth(floorOpt)
 	end
 	notify("Travel", ("Labyrinth travel is not mapped for Floor %d yet."):format(fl), 3.5)
 end
+
+ClientCtx.findLiveBossDoorTarget = findLiveBossDoorTarget
+ClientCtx.triggerNearestPrompt   = triggerNearestPrompt
 
 function ClientCtx.travelToBossDoor(floorOpt)
 	cancelMove()
