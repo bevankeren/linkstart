@@ -1059,12 +1059,38 @@ local function getSpawnZoneCFrame(zoneName)
 	return nil
 end
 
-local function getSpawnZoneForMob(mobIdOrSet)
+local function parseZoneLevelRange(levelsAttr, fallbackLvl)
+	local fb = tonumber(fallbackLvl) or 1
+	if type(levelsAttr) == "number" then
+		return levelsAttr, levelsAttr
+	elseif type(levelsAttr) == "table" then
+		local lo = tonumber(levelsAttr[1]) or fb
+		local hi = tonumber(levelsAttr[2]) or lo
+		if hi < lo then lo, hi = hi, lo end
+		return lo, hi
+	elseif type(levelsAttr) == "string" then
+		local a, b = levelsAttr:match("(%d+)%s*%-%s*(%d+)")
+		if a and b then
+			local lo, hi = tonumber(a), tonumber(b)
+			if hi < lo then lo, hi = hi, lo end
+			return lo, hi
+		end
+		local single = levelsAttr:match("(%d+)")
+		if single then
+			local n = tonumber(single)
+			return n, n
+		end
+	end
+	return fb, fb
+end
+
+local function getSpawnZoneForMob(mobIdOrSet, maxLvlOpt, nearPosOpt)
 	local sz = Workspace:FindFirstChild("SpawnZones")
-	if not sz then return nil, nil end
+	if not sz then return nil, nil, nil, nil end
 	local hrp = getHRP()
-	local origin = hrp and hrp.Position or Vector3.zero
-	local bestCF, bestName, bestD = nil, nil, math.huge
+	local origin = nearPosOpt or (hrp and hrp.Position) or Vector3.zero
+	local maxLvl = tonumber(maxLvlOpt)
+	local md = maxLvl and LS.shared("MobData") or nil
 
 	local function matches(zMob)
 		if type(zMob) ~= "string" or zMob == "" then return false end
@@ -1082,20 +1108,52 @@ local function getSpawnZoneForMob(mobIdOrSet)
 		return false
 	end
 
+	local bestCF, bestName, bestMin, bestMax = nil, nil, nil, nil
+	local bestTier, bestKey, bestD = 99, math.huge, math.huge
+
 	for _, p in ipairs(sz:GetChildren()) do
 		if p:IsA("BasePart") then
 			local zMob = p:GetAttribute("Mob")
 			if mobIdOrSet == nil or matches(zMob) then
+				local info = (md and type(zMob) == "string") and md[zMob] or nil
+				local fbLvl = (type(info) == "table" and tonumber(info.level)) or 1
+				local zMin, zMax = parseZoneLevelRange(p:GetAttribute("Levels"), fbLvl)
 				local d = (p.Position - origin).Magnitude
-				if d < bestD then
-					bestD = d
+
+				local tier, key = 1, 0
+				if maxLvl then
+					if zMax <= maxLvl then
+						tier = 1
+						key = 0
+					elseif zMin <= maxLvl then
+						tier = 2
+						key = zMax
+					else
+						tier = 3
+						key = zMin
+					end
+				end
+
+				local better = false
+				if tier < bestTier then
+					better = true
+				elseif tier == bestTier then
+					if key < bestKey then
+						better = true
+					elseif key == bestKey and d < bestD then
+						better = true
+					end
+				end
+				if better then
+					bestTier, bestKey, bestD = tier, key, d
 					bestCF = p.CFrame
 					bestName = p.Name
+					bestMin, bestMax = zMin, zMax
 				end
 			end
 		end
 	end
-	return bestCF, bestName
+	return bestCF, bestName, bestMin, bestMax
 end
 
 -- ============================================================================
@@ -1262,11 +1320,11 @@ local function hasWallAhead(pos, flatDir, probeDist)
 	local rp = buildWorldRaycastParams()
 	local dir = flatDir.Unit * (probeDist or 7.5)
 	local hitMid = Workspace:Raycast(pos + Vector3.new(0, 1.5, 0), dir, rp)
-	if hitMid and hitMid.Instance and hitMid.Instance.CanCollide and not isFoliageOrDecor(hitMid.Instance) and math.abs(hitMid.Normal.Y) < 0.45 then
+	if hitMid and hitMid.Instance and hitMid.Instance.CanCollide and not isFoliageOrDecor(hitMid.Instance) and math.abs(hitMid.Normal.Y) < 0.25 then
 		return true, hitMid
 	end
 	local hitHigh = Workspace:Raycast(pos + Vector3.new(0, 3.4, 0), dir, rp)
-	if hitHigh and hitHigh.Instance and hitHigh.Instance.CanCollide and not isFoliageOrDecor(hitHigh.Instance) and math.abs(hitHigh.Normal.Y) < 0.45 then
+	if hitHigh and hitHigh.Instance and hitHigh.Instance.CanCollide and not isFoliageOrDecor(hitHigh.Instance) and math.abs(hitHigh.Normal.Y) < 0.25 then
 		return true, hitHigh
 	end
 	return false
@@ -1288,7 +1346,8 @@ local function findGroundY(x, z, startY, allowHighRoof)
 		if not hit then break end
 		local inst = hit.Instance
 		local isOverheadRoof = hit.Position.Y > maxStepUpY
-		local isValidFloor = (not isOverheadRoof) and ((inst:IsA("Terrain")) or (not isFoliageOrDecor(inst) and hit.Normal.Y >= 0.35))
+		-- Floor 2 mesa Ground.Mesh walkable ramps reach Normal.Y ~ 0.31; vertical walls sit near 0.0
+		local isValidFloor = (not isOverheadRoof) and ((inst:IsA("Terrain")) or (not isFoliageOrDecor(inst) and hit.Normal.Y >= 0.22))
 		if isValidFloor then
 			return hit.Position.Y
 		end
@@ -1459,7 +1518,7 @@ local F2_URBUS_GATES = {
 }
 
 local function isInsideF2Urbus(p)
-	return math.abs(p.X) <= 228 and math.abs(p.Z) <= 226
+	return p.Y <= 22 and math.abs(p.X) <= 224 and math.abs(p.Z) <= 224
 end
 
 local TOWN_WALL_ROUTERS = {
@@ -1542,7 +1601,9 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 
 	-- 1) Direct path up to 480 studs (finds Town Gates even on opposite side of Town Wall!)
 	if dist <= 480 then
-		local endGy = findGroundY(goalPos.X, goalPos.Z, goalPos.Y, true)
+		-- Probe near goalPos.Y first (preferHigh=false) so indoor NPCs under shop roofs resolve their floor instead of the roof!
+		local endGy = findGroundY(goalPos.X, goalPos.Z, goalPos.Y, false)
+			or findGroundY(goalPos.X, goalPos.Z, goalPos.Y, true)
 		local endPt = endGy and Vector3.new(goalPos.X, endGy + 0.5, goalPos.Z) or goalPos
 		local wps = tryPath(endPt)
 		if wps then return wps, true end
@@ -1555,7 +1616,8 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 				local ang = toStartAng + off
 				local px = goalPos.X + math.cos(ang) * r
 				local pz = goalPos.Z + math.sin(ang) * r
-				local pgy = findGroundY(px, pz, goalPos.Y, true)
+				local pgy = findGroundY(px, pz, goalPos.Y, false)
+					or findGroundY(px, pz, goalPos.Y, true)
 				if pgy ~= nil then
 					local snapPt = Vector3.new(px, pgy + 0.5, pz)
 					local w2 = tryPath(snapPt)
@@ -1597,6 +1659,32 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 	return nil, false
 end
 
+local _lastSpawnShieldReqAt = 0
+local function clearSpawnShieldIfActive(ch, tok, abortFn)
+	if not ch or ch:GetAttribute("SpawnShield") ~= true then return true end
+	local rem = ReplicatedStorage:FindFirstChild("Remotes")
+	local req = rem and rem:FindFirstChild("SpawnShieldRequest")
+	if req and req:IsA("RemoteEvent") and (os.clock() - _lastSpawnShieldReqAt) >= 1.2 then
+		_lastSpawnShieldReqAt = os.clock()
+		pcall(function() req:FireServer("Input") end)
+	end
+	local deadline = os.clock() + 3.0
+	while isAliveEpoch() and (tok == nil or tok == _moveToken) and os.clock() < deadline do
+		if type(abortFn) == "function" and abortFn() then return false end
+		local curCh = getChar()
+		if not curCh or curCh ~= ch or curCh:GetAttribute("SpawnShield") ~= true then
+			return true
+		end
+		if req and req:IsA("RemoteEvent") and (os.clock() - _lastSpawnShieldReqAt) >= 1.5 then
+			_lastSpawnShieldReqAt = os.clock()
+			pcall(function() req:FireServer("Input") end)
+		end
+		task.wait(0.1)
+	end
+	local curCh = getChar()
+	return not (curCh and curCh:GetAttribute("SpawnShield") == true)
+end
+
 -- NavGlide v2 — Smart NavMesh + Smooth Terrain-Hugging Glide Engine
 local function moveToCFrame(targetCF, speedOpt, abortFn)
 	if not isAliveEpoch() or typeof(targetCF) ~= "CFrame" then return false end
@@ -1617,6 +1705,28 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	ms.quarantineState = "GLIDE"
 	ms.lastMode = "INIT"
 	ms.navReplans = 0
+
+	if ch:GetAttribute("SpawnShield") == true then
+		ms.lastMode = "SHIELD_WAIT"
+		clearSpawnShieldIfActive(ch, tok, abortFn)
+		if not isAliveEpoch() or tok ~= _moveToken or (type(abortFn) == "function" and abortFn()) then
+			if tok == _moveToken then
+				_moveActive = false
+				ms.active = false
+			end
+			return false
+		end
+		ch = getChar()
+		hrp = getHRP(ch)
+		hum = getHum(ch)
+		if not ch or not hrp or not hum or hum.Health <= 0 or not isLocalAlive() then
+			if tok == _moveToken then
+				_moveActive = false
+				ms.active = false
+			end
+			return false
+		end
+	end
 
 	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24
 	local cap = ms.speedCap
@@ -1645,7 +1755,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	local traveled = 0
 
 	local finalPos = targetCF.Position
-	local tgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
+	local tgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, false)
+		or findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
 	if tgy ~= nil then
 		finalPos = Vector3.new(finalPos.X, tgy + standH, finalPos.Z)
 	end
@@ -1771,7 +1882,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			local flatToFinal = Vector3.new(finalPos.X - curPos.X, 0, finalPos.Z - curPos.Z)
 			local horizRemFinal = flatToFinal.Magnitude
 			if horizRemFinal <= 220 then
-				local liveTgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
+				local liveTgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, false)
+					or findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
 				if liveTgy ~= nil then
 					finalPos = Vector3.new(finalPos.X, liveTgy + standH, finalPos.Z)
 				end
@@ -2043,6 +2155,7 @@ ClientCtx.isInertMob        = isInertMob
 ClientCtx.getAllMobs         = getAllMobs
 ClientCtx.getSpawnZoneNames = getSpawnZoneNames
 ClientCtx.getSpawnZoneCFrame= getSpawnZoneCFrame
+ClientCtx.parseZoneLevelRange = parseZoneLevelRange
 ClientCtx.getSpawnZoneForMob= getSpawnZoneForMob
 ClientCtx.getCharBaseParts  = getCharBaseParts
 ClientCtx.setNoclipOwner    = setNoclipOwner
@@ -2128,6 +2241,12 @@ local function labApproachPos(entry, outset)
 		cx = cx + d
 	end
 	return Vector3.new(cx, entry.origin.Y + 2.5, cz)
+end
+
+function ClientCtx.getLabyrinthEntrancePos(floorNum, outset)
+	local fl = tonumber(floorNum) or ClientCtx.getCurrentFloor()
+	local entry = getLabyrinthEntry(fl, fl == 3 and 1 or nil)
+	return labApproachPos(entry, outset)
 end
 
 local function findLiveBossDoorTarget(floorNum)
@@ -8283,6 +8402,8 @@ do (function()
 	local RunService        = game:GetService("RunService")
 	local Workspace         = game:GetService("Workspace")
 	local CollectionService = game:GetService("CollectionService")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local HttpService       = game:GetService("HttpService")
 	local LocalPlayer       = Players.LocalPlayer
 
 	local S, LS             = ClientCtx.S, ClientCtx.LS
@@ -8333,12 +8454,161 @@ do (function()
 	end
 
 	local function getCurrentFloor()
+		if type(ClientCtx.getCurrentFloor) == "function" then
+			return ClientCtx.getCurrentFloor()
+		end
 		return tonumber(LocalPlayer:GetAttribute("Floor")) or 1
 	end
 
 	local function getPlayerLevel()
 		return tonumber(LocalPlayer:GetAttribute("Level")) or 1
 	end
+
+	local function isFullBossInfo(info)
+		return type(info) == "table" and info.boss ~= nil and info.boss ~= false
+	end
+
+	local function isMiniBossInfo(info)
+		return type(info) == "table" and info.miniboss == true
+	end
+
+	local function isAnyBossInfo(info)
+		return isFullBossInfo(info) or isMiniBossInfo(info)
+	end
+
+	local function parseZoneLevelRange(levelsAttr, fallbackLvl)
+		if type(ClientCtx.parseZoneLevelRange) == "function" then
+			return ClientCtx.parseZoneLevelRange(levelsAttr, fallbackLvl)
+		end
+		local fb = tonumber(fallbackLvl) or 1
+		if type(levelsAttr) == "number" then return levelsAttr, levelsAttr end
+		if type(levelsAttr) == "string" then
+			local a, b = levelsAttr:match("(%d+)%s*%-%s*(%d+)")
+			if a and b then return math.min(tonumber(a), tonumber(b)), math.max(tonumber(a), tonumber(b)) end
+			local s = levelsAttr:match("(%d+)")
+			if s then local n = tonumber(s); return n, n end
+		end
+		return fb, fb
+	end
+
+	local function getLiveMobLevel(h, info)
+		if h then
+			local attrLvl = tonumber(h:GetAttribute("Level"))
+			if attrLvl and attrLvl > 0 then return attrLvl end
+		end
+		return (type(info) == "table" and tonumber(info.level)) or 1
+	end
+
+	-- ReplicatedStorage.QuestPlaces resolver (mirrors official QuestWaypoint keyOf/spotsFor so unstreamed & area-scoped quests resolve reliably on F1/F2/F3!)
+	local _qpSpotCache = {}
+	local _qpWatched = nil
+	local function ensureQuestPlacesWatch()
+		local qp = ReplicatedStorage:FindFirstChild("QuestPlaces")
+		if qp and qp ~= _qpWatched then
+			_qpWatched = qp
+			table.clear(_qpSpotCache)
+			regConn(qp.AttributeChanged:Connect(function(attr)
+				_qpSpotCache[attr] = nil
+			end))
+		end
+		return qp
+	end
+
+	local function getQuestPlaceSpots(attrKey)
+		if type(attrKey) ~= "string" or attrKey == "" then return nil end
+		local cached = _qpSpotCache[attrKey]
+		if cached ~= nil then
+			return cached ~= false and cached or nil
+		end
+		local qp = ensureQuestPlacesWatch()
+		local raw = qp and qp:GetAttribute(attrKey)
+		if type(raw) ~= "string" or raw == "" or raw == "[]" then
+			_qpSpotCache[attrKey] = false
+			return nil
+		end
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if ok and type(decoded) == "table" and #decoded > 0 then
+			_qpSpotCache[attrKey] = decoded
+			return decoded
+		end
+		_qpSpotCache[attrKey] = false
+		return nil
+	end
+
+	local function getQuestPlaceKey(obj)
+		if type(obj) ~= "table" then return nil end
+		local kind = obj.kind
+		if kind == "reach" or (kind == "gather" and type(obj.area) == "string" and obj.area ~= "") then
+			local text = obj.area or obj.marker
+			if not text and typeof(obj.at) == "Vector3" then
+				text = string.format("%d_%d_%d", math.round(obj.at.X), math.round(obj.at.Y), math.round(obj.at.Z))
+			end
+			if type(text) == "string" and text ~= "" then
+				return "reach_" .. string.gsub(text, "[^%w]", "_")
+			end
+		elseif kind == "kill" and type(obj.mob) == "string" and obj.mob ~= "" then
+			if type(obj.area) == "string" and obj.area ~= "" then
+				return "kill_" .. obj.mob .. "_in_" .. string.gsub(obj.area, "[^%w]", "_")
+			end
+			return "kill_" .. obj.mob
+		elseif (kind == "collect" or kind == "gather") and type(obj.item) == "string" and obj.item ~= "" then
+			return "collect_" .. obj.item
+		elseif kind == "train" and type(obj.move) == "string" and obj.move ~= "" then
+			return "train_" .. obj.move
+		elseif kind == "craft" then
+			local item = obj.item or (type(obj.items) == "table" and obj.items[1])
+			if type(item) == "string" and item ~= "" then
+				return "craft_" .. item
+			end
+		end
+		return nil
+	end
+
+	local function findNearestQuestPlace(attrKey, refPos)
+		local spots = getQuestPlaceSpots(attrKey)
+		if not spots then return nil, 0 end
+		local origin = refPos
+		if not origin then
+			local hrp = getHRP()
+			origin = hrp and hrp.Position or Vector3.zero
+		end
+		local bestPos, bestRad, bestD = nil, 0, math.huge
+		for _, sp in ipairs(spots) do
+			if type(sp) == "table" and tonumber(sp[1]) and tonumber(sp[2]) and tonumber(sp[3]) then
+				local sx, sy, sz = tonumber(sp[1]), tonumber(sp[2]), tonumber(sp[3])
+				local rad = tonumber(sp[4]) or 0
+				local d = Vector2.new(sx - origin.X, sz - origin.Z).Magnitude - rad
+				if d < bestD then
+					bestD = d
+					bestPos = Vector3.new(sx, sy, sz)
+					bestRad = rad
+				end
+			end
+		end
+		return bestPos, bestRad
+	end
+
+	local function isPosWithinArea(pos, areaCenter, areaRadius)
+		if not (pos and areaCenter and areaRadius) then return true end
+		return Vector2.new(pos.X - areaCenter.X, pos.Z - areaCenter.Z).Magnitude <= areaRadius
+	end
+
+	local function getObjectiveAreaConstraint(obj, refPos)
+		if type(obj) ~= "table" or type(obj.area) ~= "string" or obj.area == "" then
+			return nil, nil, 0
+		end
+		local key = getQuestPlaceKey(obj)
+		local pos, rad = findNearestQuestPlace(key, refPos)
+		if pos then
+			return pos, math.max((rad or 0) + 35, 65), rad or 0
+		end
+		return nil, nil, 0
+	end
+
+	local MAZE_MOB_FLOOR = {
+		TaurusIronguard  = 2,
+		TaurusRinghurler = 2,
+	}
 
 	local _questFloorMemo = setmetatable({}, { __mode = "k" })
 	local _questMainMemo  = setmetatable({}, { __mode = "k" })
@@ -8815,7 +9085,7 @@ do (function()
 		return names
 	end
 
-	local function findMobById(mobId, includeLurking)
+	local function findMobById(mobId, includeLurking, areaCenter, areaRadius)
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
 		local mobs = getAllMobs(nil, includeLurking)
@@ -8823,7 +9093,7 @@ do (function()
 		for _, h in ipairs(mobs) do
 			if getMobId(h) == mobId then
 				local cf = getMobCF(h)
-				if cf then
+				if cf and isPosWithinArea(cf.Position, areaCenter, areaRadius) then
 					local d = (cf.Position - hrp.Position).Magnitude
 					local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
 					local score = d + (isLurk and 60 or 0)
@@ -9028,7 +9298,9 @@ do (function()
 				QR.status = (activeDef.name or activeId) .. " (" .. tostring(obj.kind) .. ")"
 
 				if obj.kind == "kill" and type(obj.mob) == "string" then
-					local mob = findMobById(obj.mob, true)
+					local hrp = getHRP()
+					local areaCenter, areaRadius = getObjectiveAreaConstraint(obj, hrp and hrp.Position)
+					local mob = findMobById(obj.mob, true, areaCenter, areaRadius)
 					if mob and isMobAlive(mob, true) then
 						local combat = ClientCtx.Combat
 						if combat and type(combat.engageTargetStep) == "function" then
@@ -9037,12 +9309,27 @@ do (function()
 						RunService.Heartbeat:Wait()
 						return
 					else
-						local zcf, zName = getSpawnZoneForMob(obj.mob)
-						local hrp = getHRP()
+						local zcf, zName = nil, nil
+						if areaCenter then
+							zcf = CFrame.new(areaCenter)
+							zName = tostring(obj.area)
+						else
+							zcf, zName = getSpawnZoneForMob(obj.mob, getPlayerLevel() + 2)
+							if not zcf then
+								local qpPos = findNearestQuestPlace(getQuestPlaceKey(obj), hrp and hrp.Position)
+								if qpPos then
+									zcf = CFrame.new(qpPos)
+									zName = obj.mob .. " Area"
+								elseif MAZE_MOB_FLOOR[obj.mob] and type(ClientCtx.getLabyrinthEntrancePos) == "function" then
+									local mPos = ClientCtx.getLabyrinthEntrancePos(MAZE_MOB_FLOOR[obj.mob], -35)
+									if mPos then zcf = CFrame.new(mPos); zName = "Labyrinth Maze" end
+								end
+							end
+						end
 						if zcf and hrp and (hrp.Position - zcf.Position).Magnitude > 24 and not isMoveActive() then
 							QR.status = "Gliding -> " .. tostring(zName or obj.mob)
 							moveToCFrame(zcf + Vector3.new(0, 3.5, 0), nil, function()
-								return (not S.quest.enabled) or isGuardPaused() or (findMobById(obj.mob, true) ~= nil)
+								return (not S.quest.enabled) or isGuardPaused() or (findMobById(obj.mob, true, areaCenter, areaRadius) ~= nil)
 							end)
 						end
 						task.wait(0.25)
@@ -9055,8 +9342,8 @@ do (function()
 					task.wait(0.5)
 					return
 				elseif obj.kind == "reach" then
-					local pos = parseVec3(obj.at)
 					local hrp = getHRP()
+					local pos = parseVec3(obj.at) or findNearestQuestPlace(getQuestPlaceKey(obj), hrp and hrp.Position)
 					if pos and hrp and (hrp.Position - pos).Magnitude > 6 then
 						moveToCFrame(CFrame.new(pos + Vector3.new(0, 2.5, 0)), nil, function()
 							return (not S.quest.enabled) or isGuardPaused()
@@ -9240,12 +9527,13 @@ do (function()
 		for _, dr in ipairs(droppers) do
 			local mInfo = md[dr.mobId]
 			local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-			local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+			local isBoss = isAnyBossInfo(mInfo)
 			local skipNonMain = (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]
 			if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not skipNonMain) and mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
 				local hasHere = (getSpawnZoneForMob(dr.mobId) ~= nil)
 					or (findMobById(dr.mobId) ~= nil)
 					or (LV.lastSeenMobPos[dr.mobId] ~= nil)
+					or (findNearestQuestPlace("kill_" .. dr.mobId) ~= nil)
 					or (isActiveQuest == true)
 				if hasHere then
 					local score = dr.chance * 100 + mLvl
@@ -9268,15 +9556,18 @@ do (function()
 		return false
 	end
 
-	local function findFreshMobById(mobId, now, includeLurking)
+	local function findFreshMobById(mobId, now, includeLurking, areaCenter, areaRadius, maxLvlOpt)
 		local hrp = getHRP()
 		if not hrp or type(mobId) ~= "string" then return nil end
+		local md = LS.shared("MobData") or {}
+		local mInfo = md[mobId]
+		local maxLvl = tonumber(maxLvlOpt)
 		-- Target stickiness: stay locked on current target until it dies (prevents dropping 16 HP mobs & pulling 3v1!)
 		local cur = LV.stuckMob
 		if cur and isMobAlive(cur, includeLurking) and getMobId(cur) == mobId and not isMobBlacklisted(cur, now) then
 			if not (S.farm.skipShelled and cur:GetAttribute("Shelled") == true) then
 				local curCF = getMobCF(cur)
-				if curCF and (curCF.Position - hrp.Position).Magnitude <= 80 then
+				if curCF and (curCF.Position - hrp.Position).Magnitude <= 80 and isPosWithinArea(curCF.Position, areaCenter, areaRadius) then
 					return cur
 				end
 			end
@@ -9292,7 +9583,7 @@ do (function()
 			if getMobId(h) == mobId and not isMobBlacklisted(h, now) then
 				if not (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 					local pos = mobPositions[h]
-					if pos then
+					if pos and isPosWithinArea(pos, areaCenter, areaRadius) then
 						local d = (pos - hrp.Position).Magnitude
 						-- Count nearby non-target mobs within 30 studs (exceeds Wolf=20 & DireWolf=26 aggro) to favor isolated 1v1 targets!
 						local crowd = 0
@@ -9305,10 +9596,12 @@ do (function()
 						local maxHp = tonumber(h:GetAttribute("MaxHealth")) or tonumber(h:GetAttribute("MaxHP")) or 0
 						local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 						local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
+						local liveLvl = getLiveMobLevel(h, mInfo)
+						local overLvlPen = (maxLvl and liveLvl > maxLvl) and (500 + (liveLvl - maxLvl) * 150) or 0
 						-- Already-damaged mob nearby keeps priority; otherwise heavily penalize packs (+120 per neighbor) so we pick isolated 1v1 mobs
 						local damagedBonus = (d <= 30 and hpPct < 0.92) and -80 or 0
 						local crowdPenalty = (d <= 25 and hpPct < 0.92) and (crowd * 25) or (crowd * 120)
-						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0) + crowdPenalty + damagedBonus
+						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0) + crowdPenalty + damagedBonus + overLvlPen
 						if score < bestScore then best = h; bestScore = score end
 					end
 				end
@@ -10516,10 +10809,10 @@ do (function()
 				if offer.kind == "kill" and type(offer.mob) == "string" then
 					local mInfo = md[offer.mob]
 					local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-					local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+					local isBoss = isAnyBossInfo(mInfo)
 					if mLvl <= maxLvl and ((not isBoss) or S.level.includeBosses) then
-						local zcf, zName = getSpawnZoneForMob(offer.mob)
-						local live = findFreshMobById(offer.mob, os.clock())
+						local zcf, zName = getSpawnZoneForMob(offer.mob, maxLvl)
+						local live = findFreshMobById(offer.mob, os.clock(), true, nil, nil, maxLvl)
 						if zcf or live then
 							return offer.mob, offer.have, offer.count, zcf, zName, live
 						end
@@ -10922,19 +11215,32 @@ do (function()
 		local getMobPosHint
 		if ctx.getMobPosHint then
 			local posCache = {}
-			getMobPosHint = function(mobId)
-				local cached = posCache[mobId]
+			getMobPosHint = function(mobId, objOpt)
+				local ak = (type(objOpt) == "table" and type(objOpt.area) == "string" and objOpt.area ~= "")
+					and (tostring(mobId) .. "@" .. objOpt.area) or tostring(mobId)
+				local cached = posCache[ak]
 				if cached ~= nil then
 					return cached ~= false and cached or nil
 				end
-				local p = ctx.getMobPosHint(mobId)
-				posCache[mobId] = p or false
+				local p = ctx.getMobPosHint(mobId, objOpt)
+				posCache[ak] = p or false
 				return p
 			end
 		else
-			getMobPosHint = function(mobId)
+			getMobPosHint = function(mobId, objOpt)
+				if type(objOpt) == "table" and type(objOpt.area) == "string" and objOpt.area ~= "" then
+					local aPos = findNearestQuestPlace(getQuestPlaceKey(objOpt), myPos)
+					if aPos then return aPos end
+				end
 				ensureWorldMobSnapshot()
-				return livePosByMobId[mobId] or zonePosByMobId[mobId] or LV.lastSeenMobPos[mobId]
+				local pos = livePosByMobId[mobId] or zonePosByMobId[mobId] or LV.lastSeenMobPos[mobId]
+				if pos then return pos end
+				local qpPos = findNearestQuestPlace("kill_" .. tostring(mobId), myPos)
+				if qpPos then return qpPos end
+				if MAZE_MOB_FLOOR[mobId] == curFloor and type(ClientCtx.getLabyrinthEntrancePos) == "function" then
+					return ClientCtx.getLabyrinthEntrancePos(curFloor, -35)
+				end
+				return nil
 			end
 		end
 
@@ -10957,12 +11263,13 @@ do (function()
 					for _, dr in ipairs(droppers) do
 						local mInfo = md[dr.mobId]
 						local mLvl = (mInfo and tonumber(mInfo.level)) or 1
-						local isBoss = mInfo and (mInfo.boss == true or mInfo.miniboss == true)
+						local isBoss = isAnyBossInfo(mInfo)
 						local skipNonMain = (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[dr.mobId]
 						if (not SKIP_DANGEROUS_LEVEL_MOBS[dr.mobId]) and (not skipNonMain) and mLvl <= maxLvl and ((not isBoss) or includeBosses) then
 							local hasHere = (zonePosByMobId[dr.mobId] ~= nil)
 								or (livePosByMobId[dr.mobId] ~= nil)
 								or (LV.lastSeenMobPos[dr.mobId] ~= nil)
+								or (findNearestQuestPlace("kill_" .. tostring(dr.mobId), myPos) ~= nil)
 								or (isActive == true)
 							if hasHere then
 								local score = dr.chance * 100 + mLvl
@@ -11041,14 +11348,14 @@ do (function()
 					if SKIP_DANGEROUS_LEVEL_MOBS[mobId] then return false end
 					if (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[mobId] then return false end
 					-- Rare variant mobs without any SpawnZone (e.g. BloatedToad) must only be selected when actually alive or location known!
-					if (not allowMainSub) and (not isMobAliveHere(mobId)) and (getMobPosHint(mobId) == nil) then
+					if (not allowMainSub) and (not isMobAliveHere(mobId)) and (getMobPosHint(mobId, obj) == nil) then
 						return false
 					end
 					local mInfo = md[mobId]
 					if type(mInfo) == "table" then
 						local mLvl = tonumber(mInfo.level) or 1
-						local isFullBoss = mInfo.boss == true
-						local isMini = mInfo.miniboss == true
+						local isFullBoss = isFullBossInfo(mInfo)
+						local isMini = isMiniBossInfo(mInfo)
 						if isFullBoss then
 							if not includeBosses then return false end
 						elseif isMini then
@@ -11309,7 +11616,7 @@ do (function()
 			local dist = 250
 			if isActive then
 				if mobId then
-					local pos = getMobPosHint(mobId)
+					local pos = getMobPosHint(mobId, obj)
 					if pos then dist = distToPos(pos) end
 				elseif type(obj) == "table" and type(obj.who) == "string" then
 					dist = distToNpc(obj.who)
@@ -11446,10 +11753,23 @@ do (function()
 		return { action = "grind" }
 	end
 	ClientCtx.selectLevelQuestDecision = selectLevelQuestDecision
+	ClientCtx.getQuestPlaceKey = getQuestPlaceKey
+	ClientCtx.findNearestQuestPlace = findNearestQuestPlace
 
-	-- Shared helper to mine/gather an item node (e.g. Coal / IronOre) with StreamingEnabled fallback to giverNpc
+	-- Shared helper to mine/gather an item node (e.g. Coal / IronOre / RedIronOre / Aloe) with QuestPlaces & giverNpc streaming fallback
 	local function doGatherItemStep(itemId, giverNpc, abortFn)
 		local node, reach = findGatherNodeForItem(itemId)
+		if not node then
+			local hrp = getHRP()
+			local qpPos = findNearestQuestPlace("collect_" .. tostring(itemId), hrp and hrp.Position)
+			if qpPos and hrp and (qpPos - hrp.Position).Magnitude > 30 then
+				LV.status = "Glide -> " .. tostring(itemId)
+				LV.targetText = "Stream " .. tostring(itemId) .. " nodes"
+				moveToCFrame(CFrame.new(qpPos + Vector3.new(0, 2, 0)), nil, abortFn)
+				task.wait(0.35)
+				node, reach = findGatherNodeForItem(itemId)
+			end
+		end
 		if not node then
 			if type(giverNpc) == "string" then
 				local ncf = getNPCCFrame(giverNpc)
@@ -11546,15 +11866,15 @@ do (function()
 		return progressed
 	end
 
-	-- Dynamically pick the highest-XP safe mob on the current floor using Workspace.SpawnZones + MobData
+	-- Dynamically pick the highest-XP level-safe mob zone on the current floor using Workspace.SpawnZones (`Levels` attr) + MobData
 	local function pickBestLevelingMob(myLevel, now)
 		local md = LS.shared("MobData") or {}
 		local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
 		local hrp = getHRP()
 		local myPos = hrp and hrp.Position or Vector3.zero
 
-		-- Gather candidate mob types from SpawnZones + live mobs on current floor
-		local candidates = {} -- [mobId] = { mobId, level, xp, hp, boss, zoneCF, zoneName, liveMob, liveDist }
+		-- Gather candidate mob zones keyed by (mobId, zoneLevelTier) so multi-tier F2/F3 mobs never drag low-level players into high-level nests
+		local candidates = {} -- [bucketKey] = { mobId, level, maxLevel, xp, hp, boss, zoneCF, zoneName, zoneDist, liveMob, liveDist }
 		local maxNonBossLvl = 1
 		local sz = Workspace:FindFirstChild("SpawnZones")
 		if sz then
@@ -11563,17 +11883,26 @@ do (function()
 					local mId = p:GetAttribute("Mob")
 					if type(mId) == "string" and mId ~= "" then
 						local info = md[mId]
-						local mLvl = (info and tonumber(info.level)) or 1
-						local isBoss = (info and (info.boss == true or info.miniboss == true)) or false
-						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
-						local entry = candidates[mId]
+						local baseLvl = (info and tonumber(info.level)) or 1
+						local zMin, zMax = parseZoneLevelRange(p:GetAttribute("Levels"), baseLvl)
+						local isBoss = isAnyBossInfo(info)
+						if not isBoss then
+							local capLvl = zMax
+							if info and type(info.levels) == "table" and tonumber(info.levels[2]) then
+								capLvl = math.max(capLvl, tonumber(info.levels[2]))
+							end
+							if capLvl > maxNonBossLvl then maxNonBossLvl = capLvl end
+						end
+						local bucketKey = ("%s@%d-%d"):format(mId, zMin, zMax)
+						local entry = candidates[bucketKey]
 						local dZone = (p.Position - myPos).Magnitude
 						if not entry then
 							entry = {
 								mobId = mId,
-								level = mLvl,
+								level = zMin,
+								maxLevel = zMax,
 								xp    = (info and tonumber(info.xp)) or 10,
-								hp    = (info and tonumber(info.hp)) or 100,
+								hp    = (info and (tonumber(info.maxHealth) or tonumber(info.hp))) or 100,
 								boss  = isBoss,
 								zoneCF = p.CFrame,
 								zoneName = p.Name,
@@ -11581,7 +11910,7 @@ do (function()
 								liveMob = nil,
 								liveDist = math.huge,
 							}
-							candidates[mId] = entry
+							candidates[bucketKey] = entry
 						elseif dZone < entry.zoneDist then
 							entry.zoneCF = p.CFrame
 							entry.zoneName = p.Name
@@ -11600,34 +11929,55 @@ do (function()
 					if cf then
 						local d = (cf.Position - myPos).Magnitude
 						local info = md[mId]
-						local mLvl = (info and tonumber(info.level)) or 1
-						local isBoss = isBossModel(h) or (info and (info.boss == true or info.miniboss == true)) or false
-						if (not isBoss) and mLvl > maxNonBossLvl then maxNonBossLvl = mLvl end
-						local entry = candidates[mId]
-						if not entry then
-							entry = {
-								mobId = mId,
-								level = mLvl,
-								xp    = (info and tonumber(info.xp)) or 10,
-								hp    = (info and tonumber(info.hp)) or 100,
-								boss  = isBoss,
-								zoneCF = cf,
-								zoneName = getMobDisplayName(h),
-								zoneDist = d,
-								liveMob = h,
-								liveDist = d,
-							}
-							candidates[mId] = entry
-						elseif d < entry.liveDist then
-							entry.liveMob = h
-							entry.liveDist = d
+						local liveLvl = getLiveMobLevel(h, info)
+						local isBoss = isBossModel(h) or isAnyBossInfo(info)
+						if (not isBoss) and liveLvl > maxNonBossLvl then maxNonBossLvl = liveLvl end
+						-- Match live mob to its corresponding level-bracket SpawnZone candidate if one exists nearby
+						local bestBucket, bestBD = nil, math.huge
+						for _, entry in pairs(candidates) do
+							if entry.mobId == mId and liveLvl >= entry.level and liveLvl <= entry.maxLevel then
+								local bd = (cf.Position - entry.zoneCF.Position).Magnitude
+								if bd < bestBD then
+									bestBD = bd
+									bestBucket = entry
+								end
+							end
+						end
+						if bestBucket then
+							if d < bestBucket.liveDist then
+								bestBucket.liveMob = h
+								bestBucket.liveDist = d
+							end
+						else
+							local liveKey = ("%s@live:%d"):format(mId, liveLvl)
+							local entry = candidates[liveKey]
+							if not entry then
+								candidates[liveKey] = {
+									mobId = mId,
+									level = liveLvl,
+									maxLevel = liveLvl,
+									xp    = (info and tonumber(info.xp)) or 10,
+									hp    = (info and (tonumber(info.maxHealth) or tonumber(info.hp))) or 100,
+									boss  = isBoss,
+									zoneCF = cf,
+									zoneName = getMobDisplayName(h),
+									zoneDist = d,
+									liveMob = h,
+									liveDist = d,
+								}
+							elseif d < entry.liveDist then
+								entry.liveMob = h
+								entry.liveDist = d
+								entry.zoneCF = cf
+								entry.zoneDist = d
+							end
 						end
 					end
 				end
 			end
 		end
 
-		-- Prefer highest-XP safe mobs (level <= maxLvl); fallback to lowest-level non-boss mob if player is underleveled for floor
+		-- Prefer highest-XP safe zones (maxLevel <= maxLvl, or level <= maxLvl with mild penalty if maxLevel > maxLvl); fallback to lowest-level non-boss zone
 		local bestSafe, bestSafeScore = nil, -math.huge
 		local bestFallback, lowestLvl = nil, math.huge
 
@@ -11638,11 +11988,12 @@ do (function()
 					bestFallback = c
 				end
 				if c.level <= maxLvl then
-					-- Score favors high XP per mob + matching level + slight bonus if already alive nearby
-					local xpScore = c.xp * 10 + c.level * 15
+					local effLvl = math.min(c.maxLevel or c.level, maxLvl)
+					local xpScore = c.xp * 10 + effLvl * 15
+					local overMaxPen = ((c.maxLevel or c.level) > maxLvl) and (((c.maxLevel or c.level) - maxLvl) * 80) or 0
 					local liveBonus = c.liveMob and (c.liveDist <= 140 and 35 or 10) or 0
 					local distPen = math.min((c.liveMob and c.liveDist or c.zoneDist) * 0.04, 25)
-					local score = xpScore + liveBonus - distPen
+					local score = xpScore + liveBonus - distPen - overMaxPen
 					if score > bestSafeScore then
 						bestSafeScore = score
 						bestSafe = c
@@ -11653,6 +12004,7 @@ do (function()
 
 		return bestSafe or bestFallback, maxNonBossLvl
 	end
+	ClientCtx.pickBestLevelingMob = pickBestLevelingMob
 
 	spawnLoop("AutoLeveler", function()
 		local now = os.clock()
@@ -11949,16 +12301,18 @@ do (function()
 						end
 
 						if huntMobId then
-							-- Support multi-mob quest objectives (e.g. "Kobold Troopers or Sentinels defeated")
-							local mob = findFreshMobById(huntMobId, now, true)
+							-- Respect obj.area constraints (e.g. Floor 2 Overgrown Shrine / Streamside Cave) and level-safe target preference
+							local areaCenter, areaRadius = getObjectiveAreaConstraint(obj, hrp and hrp.Position)
+							local questMaxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
+							local mob = findFreshMobById(huntMobId, now, true, areaCenter, areaRadius, questMaxLvl)
 							if not mob and type(obj.mobs) == "table" then
 								for _, altId in ipairs(obj.mobs) do
-									mob = findFreshMobById(altId, now, true)
+									mob = findFreshMobById(altId, now, true, areaCenter, areaRadius, questMaxLvl)
 									if mob then huntMobId = altId; break end
 								end
 							end
 							if not mob and huntMobId == "RuinKoboldSentinel" and tostring(obj.text or ""):lower():find("trooper", 1, true) then
-								local alt = findFreshMobById("RuinKoboldTrooper", now, true)
+								local alt = findFreshMobById("RuinKoboldTrooper", now, true, areaCenter, areaRadius, questMaxLvl)
 								if alt then mob = alt; huntMobId = "RuinKoboldTrooper" end
 							end
 							if mob and isMobAlive(mob, true) then
@@ -11969,24 +12323,51 @@ do (function()
 								RunService.Heartbeat:Wait()
 								return
 							else
-								local zcf, zName = getSpawnZoneForMob(huntMobId)
-								if (not zcf) and LV.lastSeenMobPos[huntMobId] then
-									zcf = CFrame.new(LV.lastSeenMobPos[huntMobId])
-									zName = huntMobId .. " Area"
+								local zcf, zName = nil, nil
+								if areaCenter then
+									zcf = CFrame.new(areaCenter)
+									zName = tostring(obj.area)
+								else
+									zcf, zName = getSpawnZoneForMob(huntMobId, questMaxLvl, hrp and hrp.Position)
+									if not zcf then
+										local qpPos = findNearestQuestPlace(getQuestPlaceKey(obj) or ("kill_" .. tostring(huntMobId)), hrp and hrp.Position)
+										if qpPos then
+											zcf = CFrame.new(qpPos)
+											zName = huntMobId .. " Area"
+										end
+									end
+									if (not zcf) and LV.lastSeenMobPos[huntMobId] then
+										zcf = CFrame.new(LV.lastSeenMobPos[huntMobId])
+										zName = huntMobId .. " Area"
+									end
+									if (not zcf) and MAZE_MOB_FLOOR[huntMobId] == curFloor and type(ClientCtx.getLabyrinthEntrancePos) == "function" then
+										local mPos = ClientCtx.getLabyrinthEntrancePos(curFloor, -35)
+										if mPos then
+											zcf = CFrame.new(mPos)
+											zName = "F" .. tostring(curFloor) .. " Labyrinth"
+										end
+									end
+									if (not zcf) and type(actDef.giver) == "string" then
+										local gcf = getNPCCFrame(actDef.giver)
+										if gcf and hrp and (gcf.Position - hrp.Position).Magnitude > 80 then
+											zcf = gcf
+											zName = tostring(actDef.giver) .. " Region"
+										end
+									end
 								end
 								if zcf and hrp and (hrp.Position - zcf.Position).Magnitude > 24 and not isMoveActive() then
 									LV.status = "Running -> " .. tostring(zName or huntMobId)
 									moveToCFrame(zcf + Vector3.new(0, 2, 0), nil, function()
-										return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(huntMobId, os.clock(), true) ~= nil)
+										return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(huntMobId, os.clock(), true, areaCenter, areaRadius, questMaxLvl) ~= nil)
 									end)
 									LV.questNoMobSince[actId] = nil
 									task.wait(0.2)
 									return
 								end
 								-- Anti-stall: if no live target exists (and we're already at zone or zone is unknown), rotate to other quests/mobs!
-								-- Minibosses (e.g. RazorbackBoar) have multi-minute respawns: wait only 6s and mark minibossCheckAt so we never ping-pong!
+								-- Minibosses (e.g. RazorbackBoar, TremblingCow, BullbousBow) have multi-minute respawns: wait 6s and mark minibossCheckAt!
 								local mdNow = LS.shared("MobData") or {}
-								local isMiniHunt = type(mdNow[huntMobId]) == "table" and (mdNow[huntMobId].miniboss == true or mdNow[huntMobId].boss == true)
+								local isMiniHunt = isAnyBossInfo(mdNow[huntMobId])
 								local stallLimit = (not zcf) and 2.0 or (isMiniHunt and 6 or 12)
 								local blDur = (isMiniHunt or not zcf) and 180 or 45
 								if not LV.questNoMobSince[actId] then
@@ -12033,7 +12414,7 @@ do (function()
 							local res, extra = GearMaint.tryCraftQuestItem(targets, actDef.giver, abortFn)
 							if res == "need_gather" and type(extra) == "string" then
 								LV.status = "Mine " .. extra .. " (Main)"
-								doGatherItemStep(extra, "MinerBrock", abortFn)
+								doGatherItemStep(extra, actDef.giver or "MinerBrock", abortFn)
 							elseif res == "fail" then
 								LV.questFailCount[actId] = (LV.questFailCount[actId] or 0) + 1
 								if LV.questFailCount[actId] >= 3 then
@@ -12053,7 +12434,7 @@ do (function()
 							task.wait(0.45)
 							return
 						elseif obj.kind == "reach" then
-							local pos = parseVec3(obj.at)
+							local pos = parseVec3(obj.at) or findNearestQuestPlace(getQuestPlaceKey(obj), hrp and hrp.Position)
 							if pos and hrp and (hrp.Position - pos).Magnitude > 6 then
 								moveToCFrame(CFrame.new(pos + Vector3.new(0, 2, 0)), nil, function()
 									return (not S.level.enabled) or isGuardPaused()
@@ -12105,8 +12486,11 @@ do (function()
 			return
 		end
 
+		local grindMaxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
+		local grindCenter = pick.zoneCF and pick.zoneCF.Position or nil
 		LV.targetText = ("%s (Lv.%d · %d XP)"):format(pick.mobId, pick.level, pick.xp)
-		local targetMob = (pick.liveMob and isMobAlive(pick.liveMob) and not isMobBlacklisted(pick.liveMob, now)) and pick.liveMob or findFreshMobById(pick.mobId, now)
+		local targetMob = (pick.liveMob and isMobAlive(pick.liveMob) and not isMobBlacklisted(pick.liveMob, now)) and pick.liveMob
+			or findFreshMobById(pick.mobId, now, false, grindCenter, grindCenter and 140 or nil, grindMaxLvl)
 
 		if targetMob and isMobAlive(targetMob) then
 			LV.status = "Grinding " .. getMobDisplayName(targetMob)
@@ -12116,7 +12500,8 @@ do (function()
 			if (hrp.Position - pick.zoneCF.Position).Magnitude > 24 and not isMoveActive() then
 				LV.status = "Gliding -> " .. tostring(pick.zoneName or pick.mobId)
 				moveToCFrame(pick.zoneCF + Vector3.new(0, 3.5, 0), nil, function()
-					return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(pick.mobId, os.clock()) ~= nil)
+					return (not S.level.enabled) or isGuardPaused()
+						or (findFreshMobById(pick.mobId, os.clock(), false, grindCenter, 140, grindMaxLvl) ~= nil)
 				end)
 			else
 				LV.status = "Waiting Spawn (" .. pick.mobId .. ")"

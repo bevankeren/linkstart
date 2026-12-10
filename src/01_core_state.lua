@@ -1059,12 +1059,38 @@ local function getSpawnZoneCFrame(zoneName)
 	return nil
 end
 
-local function getSpawnZoneForMob(mobIdOrSet)
+local function parseZoneLevelRange(levelsAttr, fallbackLvl)
+	local fb = tonumber(fallbackLvl) or 1
+	if type(levelsAttr) == "number" then
+		return levelsAttr, levelsAttr
+	elseif type(levelsAttr) == "table" then
+		local lo = tonumber(levelsAttr[1]) or fb
+		local hi = tonumber(levelsAttr[2]) or lo
+		if hi < lo then lo, hi = hi, lo end
+		return lo, hi
+	elseif type(levelsAttr) == "string" then
+		local a, b = levelsAttr:match("(%d+)%s*%-%s*(%d+)")
+		if a and b then
+			local lo, hi = tonumber(a), tonumber(b)
+			if hi < lo then lo, hi = hi, lo end
+			return lo, hi
+		end
+		local single = levelsAttr:match("(%d+)")
+		if single then
+			local n = tonumber(single)
+			return n, n
+		end
+	end
+	return fb, fb
+end
+
+local function getSpawnZoneForMob(mobIdOrSet, maxLvlOpt, nearPosOpt)
 	local sz = Workspace:FindFirstChild("SpawnZones")
-	if not sz then return nil, nil end
+	if not sz then return nil, nil, nil, nil end
 	local hrp = getHRP()
-	local origin = hrp and hrp.Position or Vector3.zero
-	local bestCF, bestName, bestD = nil, nil, math.huge
+	local origin = nearPosOpt or (hrp and hrp.Position) or Vector3.zero
+	local maxLvl = tonumber(maxLvlOpt)
+	local md = maxLvl and LS.shared("MobData") or nil
 
 	local function matches(zMob)
 		if type(zMob) ~= "string" or zMob == "" then return false end
@@ -1082,20 +1108,52 @@ local function getSpawnZoneForMob(mobIdOrSet)
 		return false
 	end
 
+	local bestCF, bestName, bestMin, bestMax = nil, nil, nil, nil
+	local bestTier, bestKey, bestD = 99, math.huge, math.huge
+
 	for _, p in ipairs(sz:GetChildren()) do
 		if p:IsA("BasePart") then
 			local zMob = p:GetAttribute("Mob")
 			if mobIdOrSet == nil or matches(zMob) then
+				local info = (md and type(zMob) == "string") and md[zMob] or nil
+				local fbLvl = (type(info) == "table" and tonumber(info.level)) or 1
+				local zMin, zMax = parseZoneLevelRange(p:GetAttribute("Levels"), fbLvl)
 				local d = (p.Position - origin).Magnitude
-				if d < bestD then
-					bestD = d
+
+				local tier, key = 1, 0
+				if maxLvl then
+					if zMax <= maxLvl then
+						tier = 1
+						key = 0
+					elseif zMin <= maxLvl then
+						tier = 2
+						key = zMax
+					else
+						tier = 3
+						key = zMin
+					end
+				end
+
+				local better = false
+				if tier < bestTier then
+					better = true
+				elseif tier == bestTier then
+					if key < bestKey then
+						better = true
+					elseif key == bestKey and d < bestD then
+						better = true
+					end
+				end
+				if better then
+					bestTier, bestKey, bestD = tier, key, d
 					bestCF = p.CFrame
 					bestName = p.Name
+					bestMin, bestMax = zMin, zMax
 				end
 			end
 		end
 	end
-	return bestCF, bestName
+	return bestCF, bestName, bestMin, bestMax
 end
 
 -- ============================================================================
@@ -1262,11 +1320,11 @@ local function hasWallAhead(pos, flatDir, probeDist)
 	local rp = buildWorldRaycastParams()
 	local dir = flatDir.Unit * (probeDist or 7.5)
 	local hitMid = Workspace:Raycast(pos + Vector3.new(0, 1.5, 0), dir, rp)
-	if hitMid and hitMid.Instance and hitMid.Instance.CanCollide and not isFoliageOrDecor(hitMid.Instance) and math.abs(hitMid.Normal.Y) < 0.45 then
+	if hitMid and hitMid.Instance and hitMid.Instance.CanCollide and not isFoliageOrDecor(hitMid.Instance) and math.abs(hitMid.Normal.Y) < 0.25 then
 		return true, hitMid
 	end
 	local hitHigh = Workspace:Raycast(pos + Vector3.new(0, 3.4, 0), dir, rp)
-	if hitHigh and hitHigh.Instance and hitHigh.Instance.CanCollide and not isFoliageOrDecor(hitHigh.Instance) and math.abs(hitHigh.Normal.Y) < 0.45 then
+	if hitHigh and hitHigh.Instance and hitHigh.Instance.CanCollide and not isFoliageOrDecor(hitHigh.Instance) and math.abs(hitHigh.Normal.Y) < 0.25 then
 		return true, hitHigh
 	end
 	return false
@@ -1288,7 +1346,8 @@ local function findGroundY(x, z, startY, allowHighRoof)
 		if not hit then break end
 		local inst = hit.Instance
 		local isOverheadRoof = hit.Position.Y > maxStepUpY
-		local isValidFloor = (not isOverheadRoof) and ((inst:IsA("Terrain")) or (not isFoliageOrDecor(inst) and hit.Normal.Y >= 0.35))
+		-- Floor 2 mesa Ground.Mesh walkable ramps reach Normal.Y ~ 0.31; vertical walls sit near 0.0
+		local isValidFloor = (not isOverheadRoof) and ((inst:IsA("Terrain")) or (not isFoliageOrDecor(inst) and hit.Normal.Y >= 0.22))
 		if isValidFloor then
 			return hit.Position.Y
 		end
@@ -1459,7 +1518,7 @@ local F2_URBUS_GATES = {
 }
 
 local function isInsideF2Urbus(p)
-	return math.abs(p.X) <= 228 and math.abs(p.Z) <= 226
+	return p.Y <= 22 and math.abs(p.X) <= 224 and math.abs(p.Z) <= 224
 end
 
 local TOWN_WALL_ROUTERS = {
@@ -1542,7 +1601,9 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 
 	-- 1) Direct path up to 480 studs (finds Town Gates even on opposite side of Town Wall!)
 	if dist <= 480 then
-		local endGy = findGroundY(goalPos.X, goalPos.Z, goalPos.Y, true)
+		-- Probe near goalPos.Y first (preferHigh=false) so indoor NPCs under shop roofs resolve their floor instead of the roof!
+		local endGy = findGroundY(goalPos.X, goalPos.Z, goalPos.Y, false)
+			or findGroundY(goalPos.X, goalPos.Z, goalPos.Y, true)
 		local endPt = endGy and Vector3.new(goalPos.X, endGy + 0.5, goalPos.Z) or goalPos
 		local wps = tryPath(endPt)
 		if wps then return wps, true end
@@ -1555,7 +1616,8 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 				local ang = toStartAng + off
 				local px = goalPos.X + math.cos(ang) * r
 				local pz = goalPos.Z + math.sin(ang) * r
-				local pgy = findGroundY(px, pz, goalPos.Y, true)
+				local pgy = findGroundY(px, pz, goalPos.Y, false)
+					or findGroundY(px, pz, goalPos.Y, true)
 				if pgy ~= nil then
 					local snapPt = Vector3.new(px, pgy + 0.5, pz)
 					local w2 = tryPath(snapPt)
@@ -1597,6 +1659,32 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 	return nil, false
 end
 
+local _lastSpawnShieldReqAt = 0
+local function clearSpawnShieldIfActive(ch, tok, abortFn)
+	if not ch or ch:GetAttribute("SpawnShield") ~= true then return true end
+	local rem = ReplicatedStorage:FindFirstChild("Remotes")
+	local req = rem and rem:FindFirstChild("SpawnShieldRequest")
+	if req and req:IsA("RemoteEvent") and (os.clock() - _lastSpawnShieldReqAt) >= 1.2 then
+		_lastSpawnShieldReqAt = os.clock()
+		pcall(function() req:FireServer("Input") end)
+	end
+	local deadline = os.clock() + 3.0
+	while isAliveEpoch() and (tok == nil or tok == _moveToken) and os.clock() < deadline do
+		if type(abortFn) == "function" and abortFn() then return false end
+		local curCh = getChar()
+		if not curCh or curCh ~= ch or curCh:GetAttribute("SpawnShield") ~= true then
+			return true
+		end
+		if req and req:IsA("RemoteEvent") and (os.clock() - _lastSpawnShieldReqAt) >= 1.5 then
+			_lastSpawnShieldReqAt = os.clock()
+			pcall(function() req:FireServer("Input") end)
+		end
+		task.wait(0.1)
+	end
+	local curCh = getChar()
+	return not (curCh and curCh:GetAttribute("SpawnShield") == true)
+end
+
 -- NavGlide v2 — Smart NavMesh + Smooth Terrain-Hugging Glide Engine
 local function moveToCFrame(targetCF, speedOpt, abortFn)
 	if not isAliveEpoch() or typeof(targetCF) ~= "CFrame" then return false end
@@ -1617,6 +1705,28 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	ms.quarantineState = "GLIDE"
 	ms.lastMode = "INIT"
 	ms.navReplans = 0
+
+	if ch:GetAttribute("SpawnShield") == true then
+		ms.lastMode = "SHIELD_WAIT"
+		clearSpawnShieldIfActive(ch, tok, abortFn)
+		if not isAliveEpoch() or tok ~= _moveToken or (type(abortFn) == "function" and abortFn()) then
+			if tok == _moveToken then
+				_moveActive = false
+				ms.active = false
+			end
+			return false
+		end
+		ch = getChar()
+		hrp = getHRP(ch)
+		hum = getHum(ch)
+		if not ch or not hrp or not hum or hum.Health <= 0 or not isLocalAlive() then
+			if tok == _moveToken then
+				_moveActive = false
+				ms.active = false
+			end
+			return false
+		end
+	end
 
 	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24
 	local cap = ms.speedCap
@@ -1645,7 +1755,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	local traveled = 0
 
 	local finalPos = targetCF.Position
-	local tgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
+	local tgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, false)
+		or findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
 	if tgy ~= nil then
 		finalPos = Vector3.new(finalPos.X, tgy + standH, finalPos.Z)
 	end
@@ -1771,7 +1882,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			local flatToFinal = Vector3.new(finalPos.X - curPos.X, 0, finalPos.Z - curPos.Z)
 			local horizRemFinal = flatToFinal.Magnitude
 			if horizRemFinal <= 220 then
-				local liveTgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
+				local liveTgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, false)
+					or findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
 				if liveTgy ~= nil then
 					finalPos = Vector3.new(finalPos.X, liveTgy + standH, finalPos.Z)
 				end
@@ -2043,6 +2155,7 @@ ClientCtx.isInertMob        = isInertMob
 ClientCtx.getAllMobs         = getAllMobs
 ClientCtx.getSpawnZoneNames = getSpawnZoneNames
 ClientCtx.getSpawnZoneCFrame= getSpawnZoneCFrame
+ClientCtx.parseZoneLevelRange = parseZoneLevelRange
 ClientCtx.getSpawnZoneForMob= getSpawnZoneForMob
 ClientCtx.getCharBaseParts  = getCharBaseParts
 ClientCtx.setNoclipOwner    = setNoclipOwner
@@ -2128,6 +2241,12 @@ local function labApproachPos(entry, outset)
 		cx = cx + d
 	end
 	return Vector3.new(cx, entry.origin.Y + 2.5, cz)
+end
+
+function ClientCtx.getLabyrinthEntrancePos(floorNum, outset)
+	local fl = tonumber(floorNum) or ClientCtx.getCurrentFloor()
+	local entry = getLabyrinthEntry(fl, fl == 3 and 1 or nil)
+	return labApproachPos(entry, outset)
 end
 
 local function findLiveBossDoorTarget(floorNum)
