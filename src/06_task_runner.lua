@@ -3177,6 +3177,7 @@ do (function()
 		-- Unified deterministic scoring function for BOTH active and available quests
 		local function scoreQuest(qId, def, qState, isActive, allowMainSub)
 			local xp = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 50
+			local qMinLvl = tonumber(def.minLevel) or 1
 			local mobId, dropChance, obj = getPrimaryMobForQuest(def, qState, allowMainSub)
 			local cur, need = 0, 1
 			if isActive then
@@ -3233,6 +3234,9 @@ do (function()
 			else
 				dist = distToNpc(def.giver)
 			end
+			if def.repeatable and (myLevel - qMinLvl) >= 5 and cur == 0 then
+				score = score - 1500
+			end
 			score = score - math.min(dist * 0.15, 180)
 			return score, dist, cur, need, remaining
 		end
@@ -3286,7 +3290,8 @@ do (function()
 						end
 					end
 				elseif q.state == "available" and (tonumber(def.minLevel) or 1) <= myLevel then
-					if type(def.giver) == "string" and isQuestSafe(def, qId, false, q) and getNpcCF(def.giver) then
+					local staleRepeatable = (def.repeatable == true) and ((myLevel - (tonumber(def.minLevel) or 1)) >= 5)
+					if (not staleRepeatable) and type(def.giver) == "string" and isQuestSafe(def, qId, false, q) and getNpcCF(def.giver) then
 						local sc, dist, cur, need, rem = scoreQuest(qId, def, q, false, false)
 						local cand = { action = "accept", qId = qId, def = def, npcId = def.giver, score = sc, dist = dist, cur = cur, need = need, remaining = rem }
 						if isBetterCand(cand, bestAvail) then bestAvail = cand end
