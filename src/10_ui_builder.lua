@@ -320,8 +320,8 @@ do (function()
 				Values = { "Behind", "Orbit", "Front" },
 				Callback = function(v) S.farm.positionMode = v end,
 			})
-			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 1, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
-			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 20, Max = 45, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (separate from 24 st/s travel glide; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
+			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 0.5, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
+			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (separate from 24 st/s travel glide; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
 			gbL:AddSlider("FarmRange", { Text = "Scan Range", Default = S.farm.maxRange, Min = 40, Max = 450, Rounding = 0, Suffix = "m", Callback = function(v) S.farm.maxRange = v end })
 
 			bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
@@ -482,6 +482,8 @@ do (function()
 			bindFlags(gbL, "BossOpts", "Runner Options", S.boss, {
 				{ key = "autoEnter",       label = "Auto Travel & Enter BossDoor" },
 				{ key = "autoLoop",        label = "Loop Boss Runs After Victory" },
+				{ key = "kiteAdds",        label = "Kite Adds (Pull Boss 1v1)" },
+				{ key = "autoSkills",      label = "Auto Weapon Skills" },
 				{ key = "evadeAoE",        label = "Evade Red AoE Circles" },
 				{ key = "clearAddsFirst",  label = "Clear Adds Before Boss" },
 				{ key = "autoEnableParry", label = "Auto-Enable Parry & Clash" },

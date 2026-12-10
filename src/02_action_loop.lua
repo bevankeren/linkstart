@@ -277,19 +277,20 @@ do (function()
 		local cf = getMobCF(mob)
 		if not cf then return nil end
 		local rawReach = getMobReach(mob)
-		-- Keep standoff tight at boss heels (~1.8-2.0m outside mesh, matching Courage Hub behind-attach) while staying outside overworld mob meshes
+		-- Keep 1:1 ultra-tight behind boss heels (~4.0-4.8 studs from giant boss center) while staying outside overworld mob meshes
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
-		local attachReach = (inBoss and rawReach > 5.0) and (rawReach * 0.88) or ((rawReach > 5.0) and (rawReach * 0.94) or (rawReach + 0.55))
-		local userDist = math.max(tonumber(S.farm.attackDist) or 3.5, 1.5)
-		local dist = attachReach + (inBoss and math.min(userDist, 2.0) or userDist)
+		local attachReach = (inBoss and rawReach > 5.0) and (rawReach * 0.35) or ((rawReach > 5.0) and (rawReach * 0.85) or (rawReach + 0.45))
+		local userDist = math.max(tonumber(S.farm.attackDist) or 2.0, 0.5)
+		local dist = attachReach + (inBoss and math.clamp(userDist, 0.5, 1.8) or userDist)
 		local mode = S.farm.positionMode or "Front"
 		if mode == "Above" then mode = "Front" end -- Grounded-only for anti-cheat safety
 
-		-- Horizontal velocity feedforward (clamped to 2.5 studs)
+		-- Horizontal velocity feedforward (tighter in Boss Room so Behind locks 1:1 to boss facing without overshooting)
 		local mVel = getMobHorizVel(mob)
-		local lead = mVel * 0.08
-		if lead.Magnitude > 2.5 then
-			lead = lead.Unit * 2.5
+		local lead = mVel * (inBoss and 0.03 or 0.08)
+		local maxLead = inBoss and 1.0 or 2.5
+		if lead.Magnitude > maxLead then
+			lead = lead.Unit * maxLead
 		end
 
 		local basePos = cf.Position + lead
@@ -405,17 +406,22 @@ do (function()
 		if pe and (pe.activeClash == true or pe.activePin == true) then return end
 		if pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil then return end
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
-		local defTail = inBoss and 0.08 or 0.20
+		local defTail = inBoss and 0.0 or 0.20
 		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + defTail) then
 			return
 		end
 		if pe and S.parry and S.parry.enabled then
 			if type(pe.getSoonestIncomingEta) == "function" then
-				-- Tighter swing hold inside Boss Room so staggered boss+add attacks don't cause permanent parry-lock (Auto Parry still feint-cancels if needed)
-				local baseHold = inBoss and 0.34 or 0.56
-				local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * (inBoss and 0.45 or 0.65), 0, 0.30)) or 0
-				if pe.getSoonestIncomingEta(baseHold + pingPad) ~= nil then
-					return
+				-- Inside Boss Room, only hold M1 for imminent (<0.10s) impacts; Auto Parry's built-in Feint-Cancel handles mid-swing threats so DPS never parry-locks!
+				if inBoss then
+					if pe.getSoonestIncomingEta(0.10) ~= nil then
+						return
+					end
+				else
+					local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * 0.65, 0, 0.30)) or 0
+					if pe.getSoonestIncomingEta(0.56 + pingPad) ~= nil then
+						return
+					end
 				end
 			elseif type(pe.nextIncomingThreatEta) == "function" then
 				local nextEta = pe.nextIncomingThreatEta()
@@ -691,23 +697,55 @@ do (function()
 					end
 					return false
 				end)
-			elseif horizDist > 0.55 then
+			elseif horizDist > 0.35 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local followSpd = math.clamp(tonumber(S.farm.attachSpeed) or 35, 14, 45)
+				local followSpd = math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80)
 				local ms = ClientCtx.MovementStatus
 				if ms and type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) < 6 then
-					followSpd = math.min(followSpd, math.max(18, ms.speedCap))
+					followSpd = math.min(followSpd, math.max(22, ms.speedCap))
 				end
 				local attachStepMax = math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
 				local step = math.min(horizDist, followSpd * dt, attachStepMax)
-				local flatDir = flatToGoal.Unit
-				local nextX = hrp.Position.X + flatDir.X * step
-				local nextZ = hrp.Position.Z + flatDir.Z * step
+				local nextX, nextZ
+				local mcf = getMobCF(target)
+				-- Polar-arc steering around giant boss/mob body when in Behind mode so we whip around the flank instead of colliding straight into the front belly!
+				local usedArc = false
+				if mcf and (S.farm.positionMode == "Behind") then
+					local curOff = Vector3.new(hrp.Position.X - mcf.Position.X, 0, hrp.Position.Z - mcf.Position.Z)
+					local tgtOff = Vector3.new(desiredCF.Position.X - mcf.Position.X, 0, desiredCF.Position.Z - mcf.Position.Z)
+					local curR = curOff.Magnitude
+					local tgtR = tgtOff.Magnitude
+					if curR > 0.4 and tgtR > 0.4 and curR <= (tgtR + 18) then
+						local curAng = math.atan2(curOff.Z, curOff.X)
+						local tgtAng = math.atan2(tgtOff.Z, tgtOff.X)
+						local diff = ((tgtAng - curAng + math.pi) % (math.pi * 2)) - math.pi
+						if math.abs(diff) > 0.42 then
+							-- Arc cleanly around perimeter at safe flank radius so boss body collision never blocks or pushes us back in front!
+							local flankR = math.max(tgtR, (inBoss and mobR > 5.0) and (mobR * 0.65) or tgtR)
+							local effR = curR + math.clamp(flankR - curR, -step * 0.65, step * 0.65)
+							local angStep = step / math.max(effR, 2.5)
+							local newAng = curAng + math.clamp(diff, -angStep, angStep)
+							nextX = mcf.Position.X + math.cos(newAng) * effR
+							nextZ = mcf.Position.Z + math.sin(newAng) * effR
+							usedArc = true
+						end
+					end
+				end
+				if not usedArc then
+					local flatDir = flatToGoal.Unit
+					nextX = hrp.Position.X + flatDir.X * step
+					nextZ = hrp.Position.Z + flatDir.Z * step
+				end
 				local standH = getStandHeight(ch)
 				local gy = findGroundY(nextX, nextZ, hrp.Position.Y)
-				local mcf = getMobCF(target)
-				-- Never let attachBehind clip through a hollow mountain wall or step over void (gy == nil)!
-				if gy == nil or (gy + standH - hrp.Position.Y) > 7 then
+				if inBoss then
+					-- Inside flat Boss Rooms, NEVER run the overworld cliff fallback (which flips to angle 0 = FRONT of boss!).
+					-- If findGroundY hits a boss limb or returns nil, keep current floor Y so we glide cleanly through to 1:1 Behind.
+					if gy == nil or math.abs((gy + standH) - hrp.Position.Y) > 5.0 then
+						gy = hrp.Position.Y - standH
+					end
+				elseif gy == nil or (gy + standH - hrp.Position.Y) > 7 then
+					-- Never let attachBehind clip through a hollow mountain wall or step over void (gy == nil)!
 					local foundSafe = false
 					if mcf then
 						local dist = math.max(getMobReach(target) + (tonumber(S.farm.attackDist) or 3.5), 2.5)
@@ -746,6 +784,11 @@ do (function()
 					local nextY = hrp.Position.Y + dy
 					local nextPos = Vector3.new(nextX, nextY, nextZ)
 					local look = mcf and Vector3.new(mcf.Position.X, nextPos.Y, mcf.Position.Z) or (nextPos + hrp.CFrame.LookVector)
+					if inBoss then
+						for _, bp in ipairs(ch:GetDescendants()) do
+							if bp:IsA("BasePart") and bp.CanCollide then bp.CanCollide = false end
+						end
+					end
 					hrp.AssemblyLinearVelocity = Vector3.zero
 					setRootCFrame(ch, CFrame.lookAt(nextPos, look))
 				end

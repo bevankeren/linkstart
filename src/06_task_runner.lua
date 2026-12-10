@@ -4149,6 +4149,10 @@ do (function()
 		lastTravelAt = 0,
 		lastLootAt   = 0,
 		prevPosMode  = nil,
+		prevAutoSkills = nil,
+		kiteUntil    = 0,
+		kiteCooldownUntil = 0,
+		kiteGoal     = nil,
 	}
 	ClientCtx.BossRunner = BR
 
@@ -4186,11 +4190,12 @@ do (function()
 	end
 
 	local function findBossRoomTargets(hrp)
-		if not hrp then return nil, nil end
+		if not hrp then return nil, nil, {} end
 		local md = LS.shared("MobData") or {}
 		local mobsTbl = (type(md.mobs) == "table") and md.mobs or md
 		local bestBoss, bestBossD = nil, math.huge
 		local bestAdd, bestAddD = nil, math.huge
+		local addsList = {}
 		local myPos = hrp.Position
 
 		for _, h in ipairs(getAllMobs()) do
@@ -4205,13 +4210,14 @@ do (function()
 						if isMainBoss then
 							if d < bestBossD then bestBoss, bestBossD = h, d end
 						else
+							table.insert(addsList, { handle = h, pos = cf.Position, dist = d })
 							if d < bestAddD then bestAdd, bestAddD = h, d end
 						end
 					end
 				end
 			end
 		end
-		return bestBoss, bestAdd
+		return bestBoss, bestAdd, addsList
 	end
 
 	local function stepTowardSafePoint(ch, hrp, goalPos, dt)
@@ -4219,7 +4225,7 @@ do (function()
 		local dist = delta.Magnitude
 		if dist <= 0.6 then return true end
 		local inRoom = isInBossRoomNow(hrp)
-		local spd = inRoom and math.clamp(tonumber(S.farm.attachSpeed) or 35, 14, 45) or math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
+		local spd = inRoom and math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80) or math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 		local ms = ClientCtx.MovementStatus
 		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
 			spd = math.min(spd, math.max(18, ms.speedCap))
@@ -4292,6 +4298,12 @@ do (function()
 					S.farm.positionMode = BR.prevPosMode
 					BR.prevPosMode = nil
 				end
+				if BR.prevAutoSkills ~= nil then
+					S.farm.autoSkills = BR.prevAutoSkills
+					BR.prevAutoSkills = nil
+				end
+				BR.kiteUntil = 0
+				BR.kiteGoal = nil
 				if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", false) end
 			end
 			task.wait(0.25)
@@ -4315,6 +4327,12 @@ do (function()
 		end
 		if S.farm.positionMode ~= "Behind" then
 			S.farm.positionMode = "Behind"
+		end
+		if S.boss.autoSkills then
+			if BR.prevAutoSkills == nil then
+				BR.prevAutoSkills = S.farm.autoSkills
+			end
+			S.farm.autoSkills = true
 		end
 
 		local ch = getChar()
@@ -4389,7 +4407,7 @@ do (function()
 		end
 
 		-- State B: Inside Boss Room
-		local mainBoss, addMob = findBossRoomTargets(hrp)
+		local mainBoss, addMob, addsList = findBossRoomTargets(hrp)
 		local target = nil
 		if S.boss.clearAddsFirst and addMob then
 			target = addMob
@@ -4491,6 +4509,49 @@ do (function()
 					stepTowardSafePoint(ch, hrp, safePt, dt)
 					RunService.Heartbeat:Wait()
 					return
+				end
+			end
+		end
+
+		-- 2B) Smart Add-Kiting: pull fast Boss ~56m away from slow adds (e.g. 9 st/s Sentinels) for clean 1v1 windows!
+		if S.boss.kiteAdds and (not S.boss.clearAddsFirst) and mainBoss and target == mainBoss and #addsList > 0 and (not apBusy) then
+			local closeSum, closeCnt = Vector3.zero, 0
+			local minAddDist = math.huge
+			for _, a in ipairs(addsList) do
+				if a.dist < minAddDist then minAddDist = a.dist end
+				if a.dist <= 22 then
+					closeSum = closeSum + a.pos
+					closeCnt = closeCnt + 1
+				end
+			end
+			if now < BR.kiteUntil and BR.kiteGoal then
+				local dGoal = Vector3.new(BR.kiteGoal.X - hrp.Position.X, 0, BR.kiteGoal.Z - hrp.Position.Z).Magnitude
+				if dGoal <= 5.0 or minAddDist >= 34 then
+					BR.kiteUntil = 0
+					BR.kiteGoal = nil
+				else
+					BR.status = "Kiting Adds (Pulling Boss 1v1)"
+					if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
+					stepTowardSafePoint(ch, hrp, BR.kiteGoal, dt)
+					RunService.Heartbeat:Wait()
+					return
+				end
+			elseif closeCnt > 0 and now >= BR.kiteCooldownUntil then
+				local bossCF = getMobCF(mainBoss)
+				local bossDist = bossCF and (bossCF.Position - hrp.Position).Magnitude or 999
+				if bossDist <= 32 then
+					local avgAddPos = closeSum / closeCnt
+					local escapePt = findSafeEscapePoint(hrp, avgAddPos, 56)
+					if escapePt then
+						BR.kiteGoal = escapePt
+						BR.kiteUntil = now + 1.85
+						BR.kiteCooldownUntil = now + 6.0
+						BR.status = "Kiting Adds (Pulling Boss 1v1)"
+						if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
+						stepTowardSafePoint(ch, hrp, BR.kiteGoal, dt)
+						RunService.Heartbeat:Wait()
+						return
+					end
 				end
 			end
 		end

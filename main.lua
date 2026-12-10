@@ -457,8 +457,8 @@ local S = {
 		selectedMobs      = {},
 		selectedZone      = "F1 North Gate",
 		positionMode      = "Front",           -- "Front" | "Behind" | "Orbit" | "Above"
-		attackDist        = 3.5,
-		attachSpeed       = 35,                -- Snappy short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
+		attackDist        = 2.0,
+		attachSpeed       = 55,                -- Snappy short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
 		hoverOffset       = 0.0,
@@ -635,7 +635,9 @@ local S = {
 		backOffPct        = 28,
 		resumePct         = 55,
 		potionPct         = 65,
-		clearAddsFirst    = true,              -- Clear spawned minions/adds first so staggered 3v1 attacks never cause parry-lock
+		kiteAdds          = true,              -- Pull fast boss 55m away from slow adds (e.g. 9 st/s Sentinels) for clean 1v1 windows
+		autoSkills        = true,              -- Automatically use weapon skills during boss fights for maximum DPS
+		clearAddsFirst    = false,             -- Focus main boss & kite slow adds (vanguard like Baran/Nato still fought automatically)
 		autoEnableParry   = true,              -- Ensure Auto Parry, Dodge & Clash are enabled while Auto Floor Boss runs
 	},
 
@@ -3477,19 +3479,20 @@ do (function()
 		local cf = getMobCF(mob)
 		if not cf then return nil end
 		local rawReach = getMobReach(mob)
-		-- Keep standoff tight at boss heels (~1.8-2.0m outside mesh, matching Courage Hub behind-attach) while staying outside overworld mob meshes
+		-- Keep 1:1 ultra-tight behind boss heels (~4.0-4.8 studs from giant boss center) while staying outside overworld mob meshes
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
-		local attachReach = (inBoss and rawReach > 5.0) and (rawReach * 0.88) or ((rawReach > 5.0) and (rawReach * 0.94) or (rawReach + 0.55))
-		local userDist = math.max(tonumber(S.farm.attackDist) or 3.5, 1.5)
-		local dist = attachReach + (inBoss and math.min(userDist, 2.0) or userDist)
+		local attachReach = (inBoss and rawReach > 5.0) and (rawReach * 0.35) or ((rawReach > 5.0) and (rawReach * 0.85) or (rawReach + 0.45))
+		local userDist = math.max(tonumber(S.farm.attackDist) or 2.0, 0.5)
+		local dist = attachReach + (inBoss and math.clamp(userDist, 0.5, 1.8) or userDist)
 		local mode = S.farm.positionMode or "Front"
 		if mode == "Above" then mode = "Front" end -- Grounded-only for anti-cheat safety
 
-		-- Horizontal velocity feedforward (clamped to 2.5 studs)
+		-- Horizontal velocity feedforward (tighter in Boss Room so Behind locks 1:1 to boss facing without overshooting)
 		local mVel = getMobHorizVel(mob)
-		local lead = mVel * 0.08
-		if lead.Magnitude > 2.5 then
-			lead = lead.Unit * 2.5
+		local lead = mVel * (inBoss and 0.03 or 0.08)
+		local maxLead = inBoss and 1.0 or 2.5
+		if lead.Magnitude > maxLead then
+			lead = lead.Unit * maxLead
 		end
 
 		local basePos = cf.Position + lead
@@ -3605,17 +3608,22 @@ do (function()
 		if pe and (pe.activeClash == true or pe.activePin == true) then return end
 		if pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil then return end
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
-		local defTail = inBoss and 0.08 or 0.20
+		local defTail = inBoss and 0.0 or 0.20
 		if pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + defTail) then
 			return
 		end
 		if pe and S.parry and S.parry.enabled then
 			if type(pe.getSoonestIncomingEta) == "function" then
-				-- Tighter swing hold inside Boss Room so staggered boss+add attacks don't cause permanent parry-lock (Auto Parry still feint-cancels if needed)
-				local baseHold = inBoss and 0.34 or 0.56
-				local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * (inBoss and 0.45 or 0.65), 0, 0.30)) or 0
-				if pe.getSoonestIncomingEta(baseHold + pingPad) ~= nil then
-					return
+				-- Inside Boss Room, only hold M1 for imminent (<0.10s) impacts; Auto Parry's built-in Feint-Cancel handles mid-swing threats so DPS never parry-locks!
+				if inBoss then
+					if pe.getSoonestIncomingEta(0.10) ~= nil then
+						return
+					end
+				else
+					local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * 0.65, 0, 0.30)) or 0
+					if pe.getSoonestIncomingEta(0.56 + pingPad) ~= nil then
+						return
+					end
 				end
 			elseif type(pe.nextIncomingThreatEta) == "function" then
 				local nextEta = pe.nextIncomingThreatEta()
@@ -3891,23 +3899,55 @@ do (function()
 					end
 					return false
 				end)
-			elseif horizDist > 0.55 then
+			elseif horizDist > 0.35 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local followSpd = math.clamp(tonumber(S.farm.attachSpeed) or 35, 14, 45)
+				local followSpd = math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80)
 				local ms = ClientCtx.MovementStatus
 				if ms and type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) < 6 then
-					followSpd = math.min(followSpd, math.max(18, ms.speedCap))
+					followSpd = math.min(followSpd, math.max(22, ms.speedCap))
 				end
 				local attachStepMax = math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
 				local step = math.min(horizDist, followSpd * dt, attachStepMax)
-				local flatDir = flatToGoal.Unit
-				local nextX = hrp.Position.X + flatDir.X * step
-				local nextZ = hrp.Position.Z + flatDir.Z * step
+				local nextX, nextZ
+				local mcf = getMobCF(target)
+				-- Polar-arc steering around giant boss/mob body when in Behind mode so we whip around the flank instead of colliding straight into the front belly!
+				local usedArc = false
+				if mcf and (S.farm.positionMode == "Behind") then
+					local curOff = Vector3.new(hrp.Position.X - mcf.Position.X, 0, hrp.Position.Z - mcf.Position.Z)
+					local tgtOff = Vector3.new(desiredCF.Position.X - mcf.Position.X, 0, desiredCF.Position.Z - mcf.Position.Z)
+					local curR = curOff.Magnitude
+					local tgtR = tgtOff.Magnitude
+					if curR > 0.4 and tgtR > 0.4 and curR <= (tgtR + 18) then
+						local curAng = math.atan2(curOff.Z, curOff.X)
+						local tgtAng = math.atan2(tgtOff.Z, tgtOff.X)
+						local diff = ((tgtAng - curAng + math.pi) % (math.pi * 2)) - math.pi
+						if math.abs(diff) > 0.42 then
+							-- Arc cleanly around perimeter at safe flank radius so boss body collision never blocks or pushes us back in front!
+							local flankR = math.max(tgtR, (inBoss and mobR > 5.0) and (mobR * 0.65) or tgtR)
+							local effR = curR + math.clamp(flankR - curR, -step * 0.65, step * 0.65)
+							local angStep = step / math.max(effR, 2.5)
+							local newAng = curAng + math.clamp(diff, -angStep, angStep)
+							nextX = mcf.Position.X + math.cos(newAng) * effR
+							nextZ = mcf.Position.Z + math.sin(newAng) * effR
+							usedArc = true
+						end
+					end
+				end
+				if not usedArc then
+					local flatDir = flatToGoal.Unit
+					nextX = hrp.Position.X + flatDir.X * step
+					nextZ = hrp.Position.Z + flatDir.Z * step
+				end
 				local standH = getStandHeight(ch)
 				local gy = findGroundY(nextX, nextZ, hrp.Position.Y)
-				local mcf = getMobCF(target)
-				-- Never let attachBehind clip through a hollow mountain wall or step over void (gy == nil)!
-				if gy == nil or (gy + standH - hrp.Position.Y) > 7 then
+				if inBoss then
+					-- Inside flat Boss Rooms, NEVER run the overworld cliff fallback (which flips to angle 0 = FRONT of boss!).
+					-- If findGroundY hits a boss limb or returns nil, keep current floor Y so we glide cleanly through to 1:1 Behind.
+					if gy == nil or math.abs((gy + standH) - hrp.Position.Y) > 5.0 then
+						gy = hrp.Position.Y - standH
+					end
+				elseif gy == nil or (gy + standH - hrp.Position.Y) > 7 then
+					-- Never let attachBehind clip through a hollow mountain wall or step over void (gy == nil)!
 					local foundSafe = false
 					if mcf then
 						local dist = math.max(getMobReach(target) + (tonumber(S.farm.attackDist) or 3.5), 2.5)
@@ -3946,6 +3986,11 @@ do (function()
 					local nextY = hrp.Position.Y + dy
 					local nextPos = Vector3.new(nextX, nextY, nextZ)
 					local look = mcf and Vector3.new(mcf.Position.X, nextPos.Y, mcf.Position.Z) or (nextPos + hrp.CFrame.LookVector)
+					if inBoss then
+						for _, bp in ipairs(ch:GetDescendants()) do
+							if bp:IsA("BasePart") and bp.CanCollide then bp.CanCollide = false end
+						end
+					end
 					hrp.AssemblyLinearVelocity = Vector3.zero
 					setRootCFrame(ch, CFrame.lookAt(nextPos, look))
 				end
@@ -12983,6 +13028,10 @@ do (function()
 		lastTravelAt = 0,
 		lastLootAt   = 0,
 		prevPosMode  = nil,
+		prevAutoSkills = nil,
+		kiteUntil    = 0,
+		kiteCooldownUntil = 0,
+		kiteGoal     = nil,
 	}
 	ClientCtx.BossRunner = BR
 
@@ -13020,11 +13069,12 @@ do (function()
 	end
 
 	local function findBossRoomTargets(hrp)
-		if not hrp then return nil, nil end
+		if not hrp then return nil, nil, {} end
 		local md = LS.shared("MobData") or {}
 		local mobsTbl = (type(md.mobs) == "table") and md.mobs or md
 		local bestBoss, bestBossD = nil, math.huge
 		local bestAdd, bestAddD = nil, math.huge
+		local addsList = {}
 		local myPos = hrp.Position
 
 		for _, h in ipairs(getAllMobs()) do
@@ -13039,13 +13089,14 @@ do (function()
 						if isMainBoss then
 							if d < bestBossD then bestBoss, bestBossD = h, d end
 						else
+							table.insert(addsList, { handle = h, pos = cf.Position, dist = d })
 							if d < bestAddD then bestAdd, bestAddD = h, d end
 						end
 					end
 				end
 			end
 		end
-		return bestBoss, bestAdd
+		return bestBoss, bestAdd, addsList
 	end
 
 	local function stepTowardSafePoint(ch, hrp, goalPos, dt)
@@ -13053,7 +13104,7 @@ do (function()
 		local dist = delta.Magnitude
 		if dist <= 0.6 then return true end
 		local inRoom = isInBossRoomNow(hrp)
-		local spd = inRoom and math.clamp(tonumber(S.farm.attachSpeed) or 35, 14, 45) or math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
+		local spd = inRoom and math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80) or math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 		local ms = ClientCtx.MovementStatus
 		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
 			spd = math.min(spd, math.max(18, ms.speedCap))
@@ -13126,6 +13177,12 @@ do (function()
 					S.farm.positionMode = BR.prevPosMode
 					BR.prevPosMode = nil
 				end
+				if BR.prevAutoSkills ~= nil then
+					S.farm.autoSkills = BR.prevAutoSkills
+					BR.prevAutoSkills = nil
+				end
+				BR.kiteUntil = 0
+				BR.kiteGoal = nil
 				if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", false) end
 			end
 			task.wait(0.25)
@@ -13149,6 +13206,12 @@ do (function()
 		end
 		if S.farm.positionMode ~= "Behind" then
 			S.farm.positionMode = "Behind"
+		end
+		if S.boss.autoSkills then
+			if BR.prevAutoSkills == nil then
+				BR.prevAutoSkills = S.farm.autoSkills
+			end
+			S.farm.autoSkills = true
 		end
 
 		local ch = getChar()
@@ -13223,7 +13286,7 @@ do (function()
 		end
 
 		-- State B: Inside Boss Room
-		local mainBoss, addMob = findBossRoomTargets(hrp)
+		local mainBoss, addMob, addsList = findBossRoomTargets(hrp)
 		local target = nil
 		if S.boss.clearAddsFirst and addMob then
 			target = addMob
@@ -13325,6 +13388,49 @@ do (function()
 					stepTowardSafePoint(ch, hrp, safePt, dt)
 					RunService.Heartbeat:Wait()
 					return
+				end
+			end
+		end
+
+		-- 2B) Smart Add-Kiting: pull fast Boss ~56m away from slow adds (e.g. 9 st/s Sentinels) for clean 1v1 windows!
+		if S.boss.kiteAdds and (not S.boss.clearAddsFirst) and mainBoss and target == mainBoss and #addsList > 0 and (not apBusy) then
+			local closeSum, closeCnt = Vector3.zero, 0
+			local minAddDist = math.huge
+			for _, a in ipairs(addsList) do
+				if a.dist < minAddDist then minAddDist = a.dist end
+				if a.dist <= 22 then
+					closeSum = closeSum + a.pos
+					closeCnt = closeCnt + 1
+				end
+			end
+			if now < BR.kiteUntil and BR.kiteGoal then
+				local dGoal = Vector3.new(BR.kiteGoal.X - hrp.Position.X, 0, BR.kiteGoal.Z - hrp.Position.Z).Magnitude
+				if dGoal <= 5.0 or minAddDist >= 34 then
+					BR.kiteUntil = 0
+					BR.kiteGoal = nil
+				else
+					BR.status = "Kiting Adds (Pulling Boss 1v1)"
+					if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
+					stepTowardSafePoint(ch, hrp, BR.kiteGoal, dt)
+					RunService.Heartbeat:Wait()
+					return
+				end
+			elseif closeCnt > 0 and now >= BR.kiteCooldownUntil then
+				local bossCF = getMobCF(mainBoss)
+				local bossDist = bossCF and (bossCF.Position - hrp.Position).Magnitude or 999
+				if bossDist <= 32 then
+					local avgAddPos = closeSum / closeCnt
+					local escapePt = findSafeEscapePoint(hrp, avgAddPos, 56)
+					if escapePt then
+						BR.kiteGoal = escapePt
+						BR.kiteUntil = now + 1.85
+						BR.kiteCooldownUntil = now + 6.0
+						BR.status = "Kiting Adds (Pulling Boss 1v1)"
+						if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
+						stepTowardSafePoint(ch, hrp, BR.kiteGoal, dt)
+						RunService.Heartbeat:Wait()
+						return
+					end
 				end
 			end
 		end
@@ -18798,8 +18904,8 @@ do (function()
 				Values = { "Behind", "Orbit", "Front" },
 				Callback = function(v) S.farm.positionMode = v end,
 			})
-			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 1, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
-			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 20, Max = 45, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (separate from 24 st/s travel glide; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
+			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 0.5, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
+			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (separate from 24 st/s travel glide; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
 			gbL:AddSlider("FarmRange", { Text = "Scan Range", Default = S.farm.maxRange, Min = 40, Max = 450, Rounding = 0, Suffix = "m", Callback = function(v) S.farm.maxRange = v end })
 
 			bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
@@ -18960,6 +19066,8 @@ do (function()
 			bindFlags(gbL, "BossOpts", "Runner Options", S.boss, {
 				{ key = "autoEnter",       label = "Auto Travel & Enter BossDoor" },
 				{ key = "autoLoop",        label = "Loop Boss Runs After Victory" },
+				{ key = "kiteAdds",        label = "Kite Adds (Pull Boss 1v1)" },
+				{ key = "autoSkills",      label = "Auto Weapon Skills" },
 				{ key = "evadeAoE",        label = "Evade Red AoE Circles" },
 				{ key = "clearAddsFirst",  label = "Clear Adds Before Boss" },
 				{ key = "autoEnableParry", label = "Auto-Enable Parry & Clash" },

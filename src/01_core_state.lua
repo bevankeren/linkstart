@@ -457,8 +457,8 @@ local S = {
 		selectedMobs      = {},
 		selectedZone      = "F1 North Gate",
 		positionMode      = "Front",           -- "Front" | "Behind" | "Orbit" | "Above"
-		attackDist        = 3.5,
-		attachSpeed       = 35,                -- Snappy short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
+		attackDist        = 2.0,
+		attachSpeed       = 55,                -- Snappy short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
 		hoverOffset       = 0.0,
@@ -635,7 +635,9 @@ local S = {
 		backOffPct        = 28,
 		resumePct         = 55,
 		potionPct         = 65,
-		clearAddsFirst    = true,              -- Clear spawned minions/adds first so staggered 3v1 attacks never cause parry-lock
+		kiteAdds          = true,              -- Pull fast boss 55m away from slow adds (e.g. 9 st/s Sentinels) for clean 1v1 windows
+		autoSkills        = true,              -- Automatically use weapon skills during boss fights for maximum DPS
+		clearAddsFirst    = false,             -- Focus main boss & kite slow adds (vanguard like Baran/Nato still fought automatically)
 		autoEnableParry   = true,              -- Ensure Auto Parry, Dodge & Clash are enabled while Auto Floor Boss runs
 	},
 
