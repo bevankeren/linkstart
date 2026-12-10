@@ -156,49 +156,53 @@ do (function()
 				or string.find(low, "over the anticheat's top", 1, true) ~= nil
 		end
 
-		if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
-			if (not tg.namecallHooked) or (tg.hookVer ~= 2) then
+		-- Safe single-install hookfunction on RemoteEvent.FireServer (zero global __namecall hook -> zero C stack overflow in HUDController/FlingGuard)
+		local function installFireServerGuard()
+			if type(hookfunction) ~= "function" then return end
+			local ce = tg.ceRef
+			if not (ce and type(ce.FireServer) == "function") then return end
+			if (not tg.fireServerHooked) or (tg.hookVer ~= 3) then
 				local checkCallerFn = checkcaller
 				if type(checkCallerFn) ~= "function" then
-					checkCallerFn = function()
-						return false
-					end
+					checkCallerFn = function() return false end
 				end
 				local wrapClosure = newcclosure
 				if type(wrapClosure) ~= "function" then
-					wrapClosure = function(f)
-						return f
-					end
+					wrapClosure = function(f) return f end
 				end
-				local getMethodFn = getnamecallmethod
 				local rawEqFn = rawequal
-				local origNamecall
-				local function namecallFilter(self, ...)
-					if tg.active then
-						local method = getMethodFn()
-						if method == "FireServer" and not checkCallerFn() then
-							local ce = tg.ceRef
-							if ce ~= nil and rawEqFn(self, ce) then
-								local msg = select(1, ...)
-								local pred = tg.shouldSuppress
-								if type(pred) == "function" and pred(msg) then
-									tg.suppressed = (tg.suppressed or 0) + 1
-									tg.lastMsg = msg
-									tg.lastAt = os.clock()
-									return
-								end
+				local origFireServer
+				local function fireServerFilter(self, ...)
+					if tg.active and not checkCallerFn() then
+						local targetCe = tg.ceRef
+						if targetCe ~= nil and rawEqFn(self, targetCe) then
+							local msg = select(1, ...)
+							local pred = tg.shouldSuppress
+							if type(pred) == "function" and pred(msg) then
+								tg.suppressed = (tg.suppressed or 0) + 1
+								tg.lastMsg = msg
+								tg.lastAt = os.clock()
+								return
 							end
 						end
 					end
-					return origNamecall(self, ...)
+					return origFireServer(self, ...)
 				end
-				origNamecall = hookmetamethod(game, "__namecall", wrapClosure(namecallFilter))
-				tg.origNamecall = origNamecall
-				tg.namecallHooked = true
-				tg.hookVer = 2
+				origFireServer = hookfunction(ce.FireServer, wrapClosure(fireServerFilter))
+				tg.origFireServer = origFireServer
+				tg.fireServerHooked = true
+				tg.hookVer = 3
 			end
 			tamperBypassState.namecallInstalled = true
 		end
+		installFireServerGuard()
+		local _origRefreshCeRef = refreshClientErrorRef
+		refreshClientErrorRef = function()
+			local res = _origRefreshCeRef()
+			installFireServerGuard()
+			return res
+		end
+		tamperBypassState.refreshCeRef = refreshClientErrorRef
 
 		regCleanup(function()
 			-- Restore solid Torso/Head collision before disabling the tamper hook so Unload cannot strand non-solid parts.

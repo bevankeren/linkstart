@@ -1189,10 +1189,10 @@ do (function()
 					local pos = mobPositions[h]
 					if pos and isPosWithinArea(pos, areaCenter, areaRadius) then
 						local d = (pos - hrp.Position).Magnitude
-						-- Count nearby non-target mobs within 30 studs (exceeds Wolf=20 & DireWolf=26 aggro) to favor isolated 1v1 targets!
+						-- Count nearby non-target mobs within 48 studs (covers 32-36 stud Floor 2 packs + aggro) to favor isolated 1v1 targets!
 						local crowd = 0
 						for om, opos in pairs(mobPositions) do
-							if om ~= h and (opos - pos).Magnitude <= 30 then
+							if om ~= h and (opos - pos).Magnitude <= 48 then
 								crowd = crowd + 1
 							end
 						end
@@ -3942,7 +3942,11 @@ do (function()
 									zcf = CFrame.new(areaCenter)
 									zName = tostring(obj.area)
 								else
-									zcf, zName = getSpawnZoneForMob(huntMobId, questMaxLvl, hrp and hrp.Position)
+									LV.zoneBlacklist = LV.zoneBlacklist or {}
+									zcf, zName = getSpawnZoneForMob(huntMobId, questMaxLvl, hrp and hrp.Position, LV.zoneBlacklist)
+									if not zcf then
+										zcf, zName = getSpawnZoneForMob(huntMobId, questMaxLvl, hrp and hrp.Position)
+									end
 									if not zcf then
 										local qpPos = findNearestQuestPlace(getQuestPlaceKey(obj) or ("kill_" .. tostring(huntMobId)), hrp and hrp.Position)
 										if qpPos then
@@ -3971,11 +3975,15 @@ do (function()
 								end
 								if zcf and hrp and (hrp.Position - zcf.Position).Magnitude > 24 and not isMoveActive() then
 									LV.status = "Running -> " .. tostring(zName or huntMobId)
-									moveToCFrame(zcf + Vector3.new(0, 2, 0), nil, function()
+									local okMove = moveToCFrame(zcf + Vector3.new(0, 2, 0), nil, function()
 										return (not S.level.enabled) or isGuardPaused() or (findFreshMobById(huntMobId, os.clock(), true, areaCenter, areaRadius, questMaxLvl) ~= nil)
 									end)
+									if (not okMove) and zName and (not areaCenter) and (findFreshMobById(huntMobId, os.clock(), true, areaCenter, areaRadius, questMaxLvl) == nil) then
+										LV.zoneBlacklist = LV.zoneBlacklist or {}
+										LV.zoneBlacklist[zName] = os.clock() + 45
+									end
 									LV.questNoMobSince[actId] = nil
-									task.wait(0.2)
+									task.wait(0.25)
 									return
 								end
 								-- Anti-stall: if no live target exists (and we're already at zone or zone is unknown), rotate to other quests/mobs!

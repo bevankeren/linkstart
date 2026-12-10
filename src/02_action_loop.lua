@@ -135,15 +135,20 @@ do (function()
 		local mobs = getAllMobs(maxR)
 
 		local zoneCF = (S.farm.mode == "Spawn Zone") and getSpawnZoneCFrame(S.farm.selectedZone) or nil
+		local mobPositions = {}
+		for _, m in ipairs(mobs) do
+			local mcf = getMobCF(m)
+			if mcf then mobPositions[m] = mcf.Position end
+		end
 		local best, bestScore = nil, math.huge
 
 		for _, h in ipairs(mobs) do
 			if isInertMob(h) or (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
 				-- Skip inert obstacles (e.g. NeriusVineWall) and shelled crabs/mobs when requested
 			else
-				local cf = getMobCF(h)
-				if cf then
-					local dPlayer = (cf.Position - myPos).Magnitude
+				local pos = mobPositions[h]
+				if pos then
+					local dPlayer = (pos - myPos).Magnitude
 					local mId = getMobId(h) or ""
 					local mName = getMobDisplayName(h)
 					local okMode = true
@@ -151,12 +156,21 @@ do (function()
 						local sel = S.farm.selectedMobs or {}
 						okMode = sel[mId] == true or sel[mName] == true
 					elseif S.farm.mode == "Spawn Zone" and zoneCF then
-						okMode = (cf.Position - zoneCF.Position).Magnitude <= 160
+						okMode = (pos - zoneCF.Position).Magnitude <= 160
 					end
 					if okMode then
-						local score = dPlayer
-						if S.farm.mode == "Boss Priority" and isBossModel(h) then
-							score = score * 0.25
+						local isBoss = isBossModel(h)
+						local crowd = 0
+						if not isBoss then
+							for om, opos in pairs(mobPositions) do
+								if om ~= h and (opos - pos).Magnitude <= 45 then
+									crowd = crowd + 1
+								end
+							end
+						end
+						local score = dPlayer + crowd * 100
+						if S.farm.mode == "Boss Priority" and isBoss then
+							score = dPlayer * 0.25
 						end
 						if score < bestScore then
 							best = h
@@ -320,7 +334,24 @@ do (function()
 						end
 					end
 					if nCnt > 0 and neighborSum.Magnitude > 0.01 then
-						_awayDir = (-neighborSum).Unit
+						local candAway = (-neighborSum).Unit
+						-- Never rotate into the frontal shell arc of front-shelled mobs (e.g. RedSpottedBeetle 120° shell)
+						local mId = getMobId(mob)
+						local md = LS.shared("MobData")
+						local mDef = (type(md) == "table" and mId) and md[mId] or nil
+						local hasFrontShell = type(mDef) == "table" and type(mDef.shell) == "table" and mDef.shell.front == true
+						if hasFrontShell and flatLook.Magnitude > 0.05 then
+							local fwdUnit = flatLook.Unit
+							if candAway:Dot(fwdUnit) > -0.15 then
+								local side = candAway - fwdUnit * candAway:Dot(fwdUnit)
+								if side.Magnitude > 0.05 then
+									candAway = (-fwdUnit * 0.85 + side.Unit * 0.52).Unit
+								else
+									candAway = -fwdUnit
+								end
+							end
+						end
+						_awayDir = candAway
 					end
 				end
 				awayDir = _awayDir

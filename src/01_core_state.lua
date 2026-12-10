@@ -1339,13 +1339,14 @@ local function parseZoneLevelRange(levelsAttr, fallbackLvl)
 	return fb, fb
 end
 
-local function getSpawnZoneForMob(mobIdOrSet, maxLvlOpt, nearPosOpt)
+local function getSpawnZoneForMob(mobIdOrSet, maxLvlOpt, nearPosOpt, skipZoneNamesOpt)
 	local sz = Workspace:FindFirstChild("SpawnZones")
 	if not sz then return nil, nil, nil, nil end
 	local hrp = getHRP()
 	local origin = nearPosOpt or (hrp and hrp.Position) or Vector3.zero
 	local maxLvl = tonumber(maxLvlOpt)
 	local md = maxLvl and LS.shared("MobData") or nil
+	local now = os.clock()
 
 	local function matches(zMob)
 		if type(zMob) ~= "string" or zMob == "" then return false end
@@ -1368,42 +1369,48 @@ local function getSpawnZoneForMob(mobIdOrSet, maxLvlOpt, nearPosOpt)
 
 	for _, p in ipairs(sz:GetChildren()) do
 		if p:IsA("BasePart") then
-			local zMob = p:GetAttribute("Mob")
-			if mobIdOrSet == nil or matches(zMob) then
-				local info = (md and type(zMob) == "string") and md[zMob] or nil
-				local fbLvl = (type(info) == "table" and tonumber(info.level)) or 1
-				local zMin, zMax = parseZoneLevelRange(p:GetAttribute("Levels"), fbLvl)
-				local d = (p.Position - origin).Magnitude
+			if skipZoneNamesOpt and (tonumber(skipZoneNamesOpt[p.Name]) or 0) > now then
+				-- Blacklisted zone (e.g. unreachable cliff)
+			else
+				local zMob = p:GetAttribute("Mob")
+				if mobIdOrSet == nil or matches(zMob) then
+					local info = (md and type(zMob) == "string") and md[zMob] or nil
+					local fbLvl = (type(info) == "table" and tonumber(info.level)) or 1
+					local zMin, zMax = parseZoneLevelRange(p:GetAttribute("Levels"), fbLvl)
+					local d = (p.Position - origin).Magnitude
+					local yDiff = math.abs(p.Position.Y - origin.Y)
+					local effD = d + (yDiff > 25 and (yDiff * 6) or 0)
 
-				local tier, key = 1, 0
-				if maxLvl then
-					if zMax <= maxLvl then
-						tier = 1
-						key = 0
-					elseif zMin <= maxLvl then
-						tier = 2
-						key = zMax
-					else
-						tier = 3
-						key = zMin
+					local tier, key = 1, 0
+					if maxLvl then
+						if zMax <= maxLvl then
+							tier = 1
+							key = 0
+						elseif zMin <= maxLvl then
+							tier = 2
+							key = zMax
+						else
+							tier = 3
+							key = zMin
+						end
 					end
-				end
 
-				local better = false
-				if tier < bestTier then
-					better = true
-				elseif tier == bestTier then
-					if key < bestKey then
+					local better = false
+					if tier < bestTier then
 						better = true
-					elseif key == bestKey and d < bestD then
-						better = true
+					elseif tier == bestTier then
+						if key < bestKey then
+							better = true
+						elseif key == bestKey and effD < bestD then
+							better = true
+						end
 					end
-				end
-				if better then
-					bestTier, bestKey, bestD = tier, key, d
-					bestCF = p.CFrame
-					bestName = p.Name
-					bestMin, bestMax = zMin, zMax
+					if better then
+						bestTier, bestKey, bestD = tier, key, effD
+						bestCF = p.CFrame
+						bestName = p.Name
+						bestMin, bestMax = zMin, zMax
+					end
 				end
 			end
 		end
@@ -1653,8 +1660,8 @@ task.spawn(function()
 			while #_recentCorrections > 0 and (now - _recentCorrections[1]) > 8 do
 				table.remove(_recentCorrections, 1)
 			end
-			_moveToken = _moveToken + 1
 			if #_recentCorrections >= 3 then
+				_moveToken = _moveToken + 1
 				_movePausedUntil = now + 2.5
 				ms.quarantineState = "COOLDOWN"
 				-- Immediately drop noclip & physics hold so Roblox settles the character onto real solid terrain
@@ -2079,7 +2086,22 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 
 		while isAliveEpoch() and tok == _moveToken do
 			if os.clock() < _movePausedUntil then
-				break
+				local abortedPause = false
+				while os.clock() < _movePausedUntil and isAliveEpoch() and tok == _moveToken do
+					if type(abortFn) == "function" and abortFn() then
+						abortedPause = true
+						break
+					end
+					local pHrp = getHRP()
+					if pHrp then
+						pHrp.AssemblyLinearVelocity = Vector3.zero
+					end
+					RunService.Heartbeat:Wait()
+				end
+				if abortedPause or not isAliveEpoch() or tok ~= _moveToken then
+					break
+				end
+				lastT = os.clock()
 			end
 			if type(abortFn) == "function" and abortFn() then
 				break
@@ -2601,67 +2623,103 @@ local function glideDirectGroundedNoclip(mySeq, targetPos, speedOpt, faceTargetP
 	local hum = getHum(ch)
 	if not (ch and hrp and hum and hum.Health > 0) then return false end
 
+	local ms = ClientCtx.MovementStatus
 	setPhysicsHold("Glide", true)
 	setNoclipOwner("Glide", true)
 	_moveActive = true
-	ClientCtx.MovementStatus.active = true
-	ClientCtx.MovementStatus.quarantineState = "GLIDE"
-	ClientCtx.MovementStatus.lastMode = "NOCLIP_PASS"
+	ms.active = true
+	ms.quarantineState = "GLIDE"
+	ms.lastMode = "NOCLIP_PASS"
 
-	local spd = math.clamp(tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24, 14, 24)
+	local baseSpd = math.clamp(tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24, 14, 24)
 	local startPos = hrp.Position
 	local totalFlat = Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z).Magnitude
 	local lastT = os.clock()
-	local deadline = lastT + math.max(12, totalFlat / spd + 8)
+	local deadline = lastT + math.max(15, totalFlat / math.max(14, baseSpd * 0.75) + 12)
 	local arrived = false
+	local pauseCount = 0
 
-	while isAliveEpoch() and _bossTravelSeq == mySeq and os.clock() < deadline do
-		ch = getChar()
-		hrp = getHRP(ch)
-		hum = getHum(ch)
-		if not (ch and hrp and hum and hum.Health > 0) then break end
-		if os.clock() < _movePausedUntil then break end
-
-		local dt = math.clamp(os.clock() - lastT, 0.005, 0.06)
-		lastT = os.clock()
-		local cur = hrp.Position
-		local delta = Vector3.new(targetPos.X - cur.X, 0, targetPos.Z - cur.Z)
-		local dist = delta.Magnitude
-		if dist <= 3.0 then
-			local lookPt = faceTargetPos or (cur + Vector3.new(0, 0, 1))
-			local lookFlat = Vector3.new(lookPt.X - targetPos.X, 0, lookPt.Z - targetPos.Z)
-			local arrGy = findGroundY(targetPos.X, targetPos.Z, cur.Y + 3.5, false)
-			local arrY = arrGy and (arrGy + getStandHeight(ch)) or targetPos.Y
-			local arrPos = Vector3.new(targetPos.X, arrY, targetPos.Z)
-			if lookFlat.Magnitude > 0.05 then
-				hrp.CFrame = CFrame.lookAt(arrPos, arrPos + lookFlat.Unit)
-			else
-				hrp.CFrame = CFrame.new(arrPos)
+	pcall(function()
+		while isAliveEpoch() and _bossTravelSeq == mySeq and os.clock() < deadline do
+			ch = getChar()
+			hrp = getHRP(ch)
+			hum = getHum(ch)
+			if not (ch and hrp and hum and hum.Health > 0) then break end
+			if os.clock() < _movePausedUntil then
+				if ms.quarantineState == "COOLDOWN" or pauseCount >= 6 then
+					break
+				end
+				pauseCount = pauseCount + 1
+				local pauseStart = os.clock()
+				while os.clock() < _movePausedUntil and isAliveEpoch() and _bossTravelSeq == mySeq do
+					if ms.quarantineState == "COOLDOWN" then break end
+					local pHrp = getHRP()
+					if pHrp then
+						pHrp.AssemblyLinearVelocity = Vector3.zero
+						pHrp.AssemblyAngularVelocity = Vector3.zero
+					end
+					RunService.Heartbeat:Wait()
+				end
+				if ms.quarantineState == "COOLDOWN" or not isAliveEpoch() or _bossTravelSeq ~= mySeq then
+					break
+				end
+				deadline = deadline + (os.clock() - pauseStart) + 0.5
+				lastT = os.clock()
+				continue
 			end
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			arrived = true
-			break
-		end
 
-		local step = math.min(spd * dt, dist)
-		local dir = delta.Unit
-		local nx = cur.X + dir.X * step
-		local nz = cur.Z + dir.Z * step
-		local gy = findGroundY(nx, nz, cur.Y + 3.0, false)
-		local standH = getStandHeight(ch)
-		local frac = totalFlat > 1 and math.clamp(1 - dist / totalFlat, 0, 1) or 1
-		local interpY = startPos.Y + (targetPos.Y - startPos.Y) * frac
-		local tgtY = gy and (gy + standH) or interpY
-		local dy = math.clamp(tgtY - cur.Y, -2.5, 2.2)
-		local nextPos = Vector3.new(nx, cur.Y + dy, nz)
-		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		RunService.Heartbeat:Wait()
-	end
+			local now = os.clock()
+			local dt = math.clamp(now - lastT, 0.005, 0.05)
+			lastT = now
+			local cur = hrp.Position
+			local delta = Vector3.new(targetPos.X - cur.X, 0, targetPos.Z - cur.Z)
+			local dist = delta.Magnitude
+			if dist <= 3.0 then
+				local lookPt = faceTargetPos or (cur + Vector3.new(0, 0, 1))
+				local lookFlat = Vector3.new(lookPt.X - targetPos.X, 0, lookPt.Z - targetPos.Z)
+				local arrGy = findGroundY(targetPos.X, targetPos.Z, cur.Y + 3.5, false)
+				local arrY = arrGy and (arrGy + getStandHeight(ch)) or targetPos.Y
+				local arrPos = Vector3.new(targetPos.X, arrY, targetPos.Z)
+				for _, bp in ipairs(getCharBaseParts(ch)) do
+					bp.CanCollide = false
+				end
+				if lookFlat.Magnitude > 0.05 then
+					hrp.CFrame = CFrame.lookAt(arrPos, arrPos + lookFlat.Unit)
+				else
+					hrp.CFrame = CFrame.new(arrPos)
+				end
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+				arrived = true
+				break
+			end
+
+			local curSpd = math.clamp(math.min(baseSpd, type(ms.speedCap) == "number" and ms.speedCap or baseSpd), 14, 24)
+			local stepMax = tonumber(S.travel.safeStepMax) or 1.4
+			local step = math.min(curSpd * dt, dist, stepMax)
+			local dir = delta.Unit
+			local nx = cur.X + dir.X * step
+			local nz = cur.Z + dir.Z * step
+			local gy = findGroundY(nx, nz, cur.Y + 3.0, false)
+			local standH = getStandHeight(ch)
+			local frac = totalFlat > 1 and math.clamp(1 - dist / totalFlat, 0, 1) or 1
+			local interpY = startPos.Y + (targetPos.Y - startPos.Y) * frac
+			local tgtY = gy and (gy + standH) or interpY
+			local dy = math.clamp(tgtY - cur.Y, -2.2, 2.0)
+			local nextPos = Vector3.new(nx, cur.Y + dy, nz)
+			for _, bp in ipairs(getCharBaseParts(ch)) do
+				bp.CanCollide = false
+			end
+			hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			ms.effectiveSpeed = curSpd
+			RunService.Heartbeat:Wait()
+		end
+	end)
 
 	_moveActive = false
-	ClientCtx.MovementStatus.active = false
+	ms.active = false
 	setNoclipOwner("Glide", false)
 	setPhysicsHold("Glide", false)
 	return arrived and isAliveEpoch() and _bossTravelSeq == mySeq
