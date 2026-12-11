@@ -205,3 +205,65 @@ assert(not swingAlreadyCovered(mob,1,{}, {[mob]=.75},inside))
 """)
 print("PASS: action windows across modes, fallback, deathblow and NPCSwing suppression")
 
+charge_ttc = source_between("-- 2. ANALYTICAL PROJECTILE & 2D XZ SWEPT-CHARGE TTC", "PE.computeChargeTTC2D = computeChargeTTC2D") + "\nPE.computeChargeTTC2D = computeChargeTTC2D"
+charge_refresh = source_between("local function getChargeTrace", "local function updateHitboxVisuals")
+threat_fn = source_between("local function threatInside", "local function notifyAP")
+lua.execute("""
+math.clamp=function(x,lo,hi) return math.max(lo,math.min(hi,x)) end
+local vecMt = {}
+local function vec3(x,y,z)
+    local m=math.sqrt(x*x+y*y+z*z)
+    return setmetatable({X=x,Y=y,Z=z,Magnitude=m}, vecMt)
+end
+vecMt.__add=function(a,b) return vec3(a.X+b.X,a.Y+b.Y,a.Z+b.Z) end
+vecMt.__sub=function(a,b) return vec3(a.X-b.X,a.Y-b.Y,a.Z-b.Z) end
+vecMt.__mul=function(a,k) if type(a)=="number" then return vec3(k.X*a,k.Y*a,k.Z*a) end return vec3(a.X*k,a.Y*k,a.Z*k) end
+vecMt.__index=function(self,k)
+    if k=="Unit" then local m=self.Magnitude return m>1e-9 and vec3(self.X/m,self.Y/m,self.Z/m) or vec3(0,0,0)
+    elseif k=="Dot" then return function(a,b) return a.X*b.X+a.Y*b.Y+a.Z*b.Z end
+    elseif k=="Lerp" then return function(a,b,alpha) return vec3(a.X+(b.X-a.X)*alpha,a.Y+(b.Y-a.Y)*alpha,a.Z+(b.Z-a.Z)*alpha) end end
+end
+local Vector3={new=vec3,zero=vec3(0,0,0)}
+local PE,S,now,hrpPos,hrpVel,mobPos,mobVel,mobLook,dead={},{parry={hitboxCheck=true,predictVel=false,extraRange=3.5}},10,vec3(0,0,-40),vec3(0,0,0),vec3(0,0,0),vec3(0,0,-150),vec3(0,0,-1),false
+os.clock=function() return now end
+local getActorCF=function() return {Position=mobPos,LookVector=mobLook} end
+local getActorVel=function() return mobVel end
+local getHRP=function() return {Position=hrpPos,AssemblyLinearVelocity=hrpVel} end
+local isFriendlyOrDead=function() return dead end
+local isPointInThreatGeo=function() return true end
+local getCombatConsts=function() return {hitboxHeight=7,lagPadding=2} end
+local LocalPlayer={GetAttribute=function() return nil end}
+local Vector2={new=function(x,y) return {Magnitude=math.sqrt(x*x+y*y)} end}
+""" + charge_ttc + "\n" + charge_refresh + """
+local threatInside
+do
+    local ok
+    local function getLaneBoxBounds() return 0,0,0,0,7 end
+    local function getHitboxHalfHeight() return 3.5 end
+    local function applyGeoOffsetCF(cf) return cf end
+    """ + source_between("local function threatInside", "-- 2. ANALYTICAL PROJECTILE") + """
+    _G.__threatInside = threatInside
+end
+local cow={Parent=true}
+local ch={handle=cow,width=13,speed=50,frontExt=13.5,startsAt=10,endsAt=10.7,hitFired=true}
+local effTtc,_,vel=computeSweptChargeContact(cow,ch,hrpPos,hrpVel,2.0,10)
+-- 1) 150 st/s packet spike clamped to <=57.5 st/s: dist = 40 - 13.5 = 26.5, contactRad = 5.85+2.2=8.05 -> rem=18.45 -> effTtc ~ 0.321s (not 0.12s!)
+assert(effTtc and effTtc > 0.28 and effTtc < 0.38 and vel.Magnitude <= 57.6)
+-- 2) Dynamic refresh postpones hitAt if mob slows / dashes later instead of staying frozen
+local item={attacker=cow,geoSource="SWEPT_CHARGE_TTC",chargeRec=ch,chargeOnCourse=true,hitAt=10.2,geo={shape="lane",width=13,range=20}}
+mobVel=vec3(0,0,-35); now=10.1
+assert(refreshSweptChargeItem(item,hrpPos,hrpVel,now))
+assert(item.hitAt > 10.35 and item.chargeOnCourse and _G.__threatInside(item, 0.1))
+-- 3) Lateral miss clears chargeOnCourse and keeps threatInside false
+mobVel=vec3(50,0,0); hrpPos=vec3(-25,0,-40)
+assert(refreshSweptChargeItem(item,hrpPos,hrpVel,now) and not item.chargeOnCourse and not _G.__threatInside(item,0.1))
+-- 4) Inside snout-to-torso segment triggers immediate contact; behind mob does not
+local chClose={handle=cow,width=13,speed=50,frontExt=13.5,startsAt=10,endsAt=10.7}
+mobPos=vec3(0,0,0); mobVel=vec3(0,0,-50)
+assert(computeSweptChargeContact(cow,chClose,vec3(0,0,-6),vec3(0,0,0),2.0,10.05) == 0)
+assert(computeSweptChargeContact(cow,chClose,vec3(0,0,6),vec3(0,0,0),2.0,10.05) == nil)
+-- 5) Expired charge signals removal
+now=10.75
+assert(not refreshSweptChargeItem(item,hrpPos,hrpVel,now))
+""")
+print("PASS: swept charge velocity clamp, dynamic refresh, lateral miss and snout overlap")

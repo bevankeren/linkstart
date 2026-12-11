@@ -468,7 +468,7 @@ local S = {
 		autoSkills        = false,
 		skillMode         = "Priority",        -- "Priority" | "Sequence"
 		skillOrder        = "1,2,3,4",         -- Slot order for Priority / Sequence rotation
-		skillSlots        = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true },
+		skillSlots        = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true, ["5"] = true },
 		autoUnsheathe     = true,
 		autoCollectDrops  = true,
 		skipShelled       = true,
@@ -539,15 +539,16 @@ local S = {
 	level = {
 		enabled           = false,
 		mode              = "Smart (Quests + Mobs)", -- "Smart (Quests + Mobs)" | "Mobs Only"
-		targetLevel       = 0,                       -- 0 = No limit
+		targetLevel       = 0,                       -- 0 = current release cap
 		maxMobDelta       = 1,                       -- Max mob level above player level
 		includeBosses     = false,
 		autoSkills        = true,                    -- Automatically cast equipped hotbar weapon skills during Auto Leveling
-		autoRestock       = true,                    -- Auto restock Healing Potions when potions <= restockWhen
+		autoRestock       = false,                    -- Auto restock Healing Potions when potions <= restockWhen
 		restockWhen       = 1,                       -- Trigger restock when Healing Potions <= X
 		restockTarget     = 5,                       -- Buy up to Y Healing Potions on restock
-		autoSellForRestock= true,                    -- Auto sell safe junk if Col is short during restock
-		statBuild         = "Smart (Auto Trait)",    -- "Smart (Auto Trait)" | "Off" | "Balanced (Prowess+Survival)" | "Prowess" | "Survival" | "Agility" | "Intelligence" | ...
+		autoSellForRestock= false,                    -- Auto sell safe junk if Col is short during restock
+		allowGearChanges  = false,                    -- Session only: gear equip, craft/buy and repair
+		statBuild         = "Off",    -- "Smart (Auto Trait)" | "Off" | "Balanced (Prowess+Survival)" | "Prowess" | "Survival" | "Agility" | "Intelligence" | ...
 	},
 
 	gather = {
@@ -560,7 +561,7 @@ local S = {
 		autoSmeltMode     = "Off",             -- "Off" | "Craft Steel Pickaxe" | "Smelt Ores -> Ingots" | "Smelt Profitable Only"
 		forgeTriggerCnt   = 15,                -- Minimum primary ore/ingot stack (10..100) before Auto Forge triggers
 		maxRange          = 800,
-		autoBuyTool       = true,              -- Built-in: auto-buy Pickaxe (200 Col) / Axe when missing
+		autoBuyTool       = false,              -- Built-in: auto-buy Pickaxe (200 Col) / Axe when missing
 		autoDismount      = true,              -- Built-in: dismount non-mining mounts cleanly
 		patrolSpots       = true,              -- Built-in: patrol QuestPlaces ore spots for StreamingEnabled
 		avoidDanger       = true,              -- Skip mob aggro zones & evade ambushes ("YOU'RE IN DANGER!")
@@ -596,17 +597,17 @@ local S = {
 		autoHook          = true,
 		autoReel          = true,
 		perfectLand       = true,
-		autoBuyRod        = true,
+		autoBuyRod        = false,
 		autoHoldRod       = true,
 		autoMoveToWater   = true,
 		waterFilter       = "Any",             -- "Any" | "Lake / Pond" | "River / Stream"
 		underground       = false,             -- Tuck beneath solid shoreline (verified 0 ServerMove at 6.5m)
 		undergroundDepth  = 6.5,
-		autoCookFish      = true,              -- Auto-cook fish at nearest Campfire until Cooking 40, then cook BlueCarp -> GrilledCarp
-		autoEatLuckFood   = true,              -- Auto-eat GrilledCarp (+8 FishingLuck / 15m) if in bag
+		autoCookFish      = false,              -- Auto-cook fish at nearest Campfire until Cooking 40, then cook BlueCarp -> GrilledCarp
+		autoEatLuckFood   = false,              -- Auto-eat GrilledCarp (+8 FishingLuck / 15m) if in bag
 		autoFreshBait     = false,             -- Optional: auto unlock JoesSupper (3 Lake Perch) & turn in repeatable FreshBait (5 Minnows = +50 XP + 16 Col) at FishermanJoe
-		webhookEnabled    = true,
-		webhookUrl        = "",                -- Dedicated Fish Discord webhook (falls back to Safety Webhook URL)
+		webhookEnabled    = false,
+		webhookUrl        = "",                -- Dedicated session-only fish webhook
 		webhookMode       = "All Catches",     -- "All Catches" | "Rare & Records" | "Cardinal Only"
 	},
 

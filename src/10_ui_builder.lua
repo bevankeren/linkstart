@@ -43,7 +43,6 @@ do (function()
 		S.gather.perfectBiasMs    = 0
 		S.gather.autoMoveToNode   = true
 		S.gather.maxRange         = 800
-		S.gather.autoBuyTool      = true
 		S.gather.autoDismount     = true
 		S.gather.patrolSpots      = true
 		S.gather.bazaarMinFloor   = 0
@@ -388,18 +387,18 @@ do (function()
 				Callback = function(v) S.level.mode = v end,
 			})
 			gbL:AddSlider("LevelTarget", {
-				Text = "Target Level", Default = S.level.targetLevel, Min = 0, Max = 100, Rounding = 0,
+				Text = "Target Level", Default = S.level.targetLevel, Min = 0, Max = 40, Rounding = 0,
 				FormatDisplayValue = function(_, val)
-					return val <= 0 and "Unlimited" or ("Lv." .. tostring(val))
+					return val <= 0 and "Release cap (40)" or ("Lv." .. tostring(val))
 				end,
-				Callback = function(v) S.level.targetLevel = v end,
+				Callback = function(v) S.level.targetLevel = math.clamp(tonumber(v) or 0, 0, 40) end,
 			})
 			gbL:AddSlider("LevelMobDelta", {
 				Text = "Max Mob Level (+)", Default = S.level.maxMobDelta, Min = -2, Max = 5, Rounding = 0,
 				Tooltip = "Maximum mob level above your current level",
 				Callback = function(v) S.level.maxMobDelta = v end,
 			})
-			gbL:AddDropdown("LevelStatBuild", {
+			gbL:AddDropdown("SessionLevelStatBuild", {
 				Text = "Auto Stat Build", Default = S.level.statBuild,
 				Searchable = true, MaxVisibleDropdownItems = 6,
 				Values = { "Smart (Auto Trait)", "Off", "Balanced (Prowess+Survival)", "Prowess", "Survival", "Agility", "Intelligence", "Smithing", "Brewing", "Command", "Taming" },
@@ -415,7 +414,12 @@ do (function()
 				Text = "Include Floor Bosses", Default = S.level.includeBosses,
 				Callback = function(v) S.level.includeBosses = v end,
 			})
-			local tgRestock = gbL:AddToggle("LevelAutoRestock", {
+			gbL:AddToggle("SessionGearChanges", {
+				Text = "Allow gear changes this session", Default = false,
+				Tooltip = "Allows equip, crafting, buying and repairs. Can spend Col and materials.",
+				Callback = function(v) S.level.allowGearChanges = v end,
+			})
+			local tgRestock = gbL:AddToggle("SessionLevelAutoRestock", {
 				Text = "Auto Restock Potions", Default = S.level.autoRestock,
 				Tooltip = "Automatically glides to the nearest potion shop when Healing Potions drop to or below the threshold",
 				Callback = function(v) S.level.autoRestock = v end,
@@ -432,9 +436,9 @@ do (function()
 				Tooltip = "Target Healing Potion count to buy up to when restocking",
 				Callback = function(v) S.level.restockTarget = v end,
 			})
-			depRestock:AddToggle("LevelAutoSell", {
+			depRestock:AddToggle("SessionLevelAutoSell", {
 				Text = "Auto Sell Junk if Low Col", Default = S.level.autoSellForRestock,
-				Tooltip = "Sells low-value junk (never sells gear, crystals, tame food, memories, or rare drops >35 Col) if Col is short",
+				Tooltip = "Only a single Waterlogged Boot or Charred Mess. No fish or other materials. Restock only.",
 				Callback = function(v) S.level.autoSellForRestock = v end,
 			})
 
@@ -442,7 +446,7 @@ do (function()
 			ui.lblLevelTarget = gbR:AddLabel("Target: -", true)
 			gbR:AddDivider("Session")
 			ui.lblLevelXp     = gbR:AddLabel("Level: 1 | XP: 0 / 0 (0%)", true)
-			ui.lblLevelRate   = gbR:AddLabel("Rate: 0 XP/hr | Gained: +0 Lv", true)
+			ui.lblLevelRate   = gbR:AddLabel("Net: 0 XP/hr | Gained: +0 Lv", true)
 			ui.lblLevelStats  = gbR:AddLabel("Stat Points: 0 | Build: Off", true)
 		end
 
@@ -517,7 +521,7 @@ do (function()
 			gbR:AddDivider("Live Run")
 			ui.lblBossStatus = gbR:AddLabel("Status: Idle", true)
 			ui.lblBossTarget = gbR:AddLabel("Target: -", true)
-			ui.lblBossKills  = gbR:AddLabel("Session Clears: 0 | Floor: 1", true)
+			ui.lblBossKills  = gbR:AddLabel("Estimated clears: 0 | Floor: 1", true)
 			gbR:AddButton({ Text = "Travel to BossDoor", Func = function()
 				if type(ClientCtx.travelToBossDoor) == "function" then
 					ClientCtx.travelToBossDoor()
@@ -600,9 +604,7 @@ do (function()
 				{ "Telemetry HUD", "logHud" },
 			})
 			depDebug:AddButton({ Text = "Export Logs (JSON)", Func = function()
-				local ok = PE.saveLogsToFile()
-				if type(setclipboard) == "function" then pcall(setclipboard, PE.exportLogsJSON()) end
-				notify("AP Telemetry", ok and "Saved JSON + copied to clipboard." or "Copied JSON to clipboard.", 2.5)
+				notify("AP Telemetry", PE.exportStatus(), 2.5)
 			end })
 		end
 
@@ -651,7 +653,10 @@ do (function()
 					if v and S.level.enabled and ClientCtx.Toggles.LevelEnabled then
 						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
 					end
-					if not v then ClientCtx.cancelMove() end
+					if not v then
+						if ClientCtx.QuestRunner and not S.level.enabled then ClientCtx.QuestRunner.desiredQuestId = nil end
+						ClientCtx.cancelMove()
+					end
 				end,
 			})
 			ClientCtx.Toggles.QuestEnabled = tgQuest
@@ -695,7 +700,7 @@ do (function()
 
 			local tgGather = gbL:AddToggle("GatherEnabled", {
 				Text = "Auto Mine", Default = S.gather.enabled,
-				Tooltip = "Built-in: auto-buy Pickaxe, dismount, map patrol, raycast approach & perfect strikes",
+				Tooltip = "Tool purchases are off unless explicitly allowed for this session.",
 				Callback = function(v)
 					S.gather.enabled = v
 					if v then
@@ -716,6 +721,10 @@ do (function()
 			ClientCtx.Toggles.GatherEnabled = tgGather
 			tgGather:AddKeyPicker("GatherKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Mine" })
 
+			gbL:AddToggle("SessionBuyTool", {
+				Text = "Allow tool purchases this session", Default = false,
+				Callback = function(v) S.gather.autoBuyTool = v end,
+			})
 			local ddMineMode = gbL:AddDropdown("MineMode", {
 				Text = "Mine Mode", Default = S.gather.mineMode or "Smart Ores (Auto Train)",
 				Values = { "Smart Ores (Auto Train)", "Target Ores Only", "All Gathering" },
@@ -769,7 +778,7 @@ do (function()
 			})
 
 			gbR:AddDivider("Bazaar Auto Seller")
-			local tgBaz = gbR:AddToggle("BazaarAutoSell", {
+			local tgBaz = gbR:AddToggle("SessionBazaarAutoSell", {
 				Text = "Auto Sell at Bazaar", Default = S.gather.autoBazaarSell,
 				Tooltip = "Automatically glides to nearest Bazaar Broker & lists checked ores when stack reaches threshold",
 				Callback = function(v) S.gather.autoBazaarSell = v end,
@@ -798,7 +807,7 @@ do (function()
 
 			gbR:AddDivider("Market")
 			ui.lblBazaarPrices = gbR:AddLabel("Lowest: Syncing...", true)
-			ui.lblBazaarStatus = gbR:AddLabel("Bazaar: Syncing · Slots 0/10", true)
+			ui.lblBazaarStatus = gbR:AddLabel("Bazaar: Syncing · Slots unknown", true)
 		end
 
 		-- ====================================================================
@@ -811,7 +820,7 @@ do (function()
 
 			local tgFish = gbL:AddToggle("FishEnabled", {
 				Text = "Auto Fish", Default = S.fish.enabled,
-				Tooltip = "Auto-buy/hold Fishing Rod, glide to water, instant hook & 100% Perfect Catch (1.5x XP + 25% 2x drop)",
+				Tooltip = "Rod purchases and cooking require separate permission for each session.",
 				Callback = function(v)
 					S.fish.enabled = v
 					if v then
@@ -838,29 +847,32 @@ do (function()
 				Text = "Underground Depth", Default = S.fish.undergroundDepth, Min = 4.5, Max = 9.5, Rounding = 1, Suffix = "m",
 				Callback = function(v) S.fish.undergroundDepth = v end,
 			})
-			gbL:AddToggle("FishAutoBuyRod", {
-				Text = "Auto Buy Rod (0-Col Ready)", Default = S.fish.autoBuyRod,
-				Tooltip = "Auto-earns 160 Col on fresh Lv.1 accounts (Lost by the Lake) and buys Fishing Rod (150 Col)",
+			gbL:AddToggle("SessionFishAutoBuyRod", {
+				Text = "Allow rod purchase this session", Default = S.fish.autoBuyRod,
+				Tooltip = "Requires 150 Col already in hand. No automatic quests or repeat purchase on timeout.",
 				Callback = function(v) S.fish.autoBuyRod = v end,
 			})
-			gbL:AddToggle("FishAutoCook", {
+			gbL:AddToggle("SessionFishAutoCook", {
 				Text = "Auto Cook Fish (To 40 + Carp)", Default = S.fish.autoCookFish,
-				Tooltip = "Auto-visits nearest Campfire to batch-cook fish to Cooking 40, then cooks Blue Carp -> Grilled Blue Carp",
-				Callback = function(v) S.fish.autoCookFish = v end,
+				Tooltip = "Uses fish from your bag. After an unconfirmed batch, check inventory before toggling back on.",
+				Callback = function(v)
+					S.fish.autoCookFish = v
+					if v and ClientCtx.FishState then ClientCtx.FishState.cookUnconfirmed = false end
+				end,
 			})
-			gbL:AddToggle("FishAutoEatLuck", {
+			gbL:AddToggle("SessionFishAutoEatLuck", {
 				Text = "Auto Eat Grilled Carp (+8 Luck)", Default = S.fish.autoEatLuckFood,
 				Tooltip = "Automatically eats Grilled Blue Carp every 15m for +8 Fishing Luck if in inventory",
 				Callback = function(v) S.fish.autoEatLuckFood = v end,
 			})
-			gbL:AddToggle("FishAutoFreshBait", {
+			gbL:AddToggle("SessionFishAutoFreshBait", {
 				Text = "Auto Turn-In Fresh Bait (XP+Col)", Default = S.fish.autoFreshBait,
 				Tooltip = "Unlocks Supper for Joe (3 Perch) & turns in repeatable Fresh Bait (5 Minnows -> +50 XP & +16 Col) at Fisherman Joe next to Lake Campfire",
 				Callback = function(v) S.fish.autoFreshBait = v end,
 			})
-			local tgFishWh = gbR:AddToggle("FishWebhookOn", {
+			local tgFishWh = gbR:AddToggle("SessionFishWebhookOn", {
 				Text = "Fishing Discord Webhook", Default = S.fish.webhookEnabled,
-				Tooltip = "Sends Discord alerts for Cardinal Heart (LifeCrystal), Blue Carp, Records, or all catches",
+				Tooltip = "Sends catch, character, session and bag details to your dedicated URL. No group mentions.",
 				Callback = function(v) S.fish.webhookEnabled = v end,
 			})
 			local depFishWh = gbR:AddDependencyBox()
@@ -870,27 +882,15 @@ do (function()
 				Values = { "All Catches", "Rare & Records", "Cardinal Only" },
 				Callback = function(v) S.fish.webhookMode = v end,
 			})
-			depFishWh:AddInput("FishWebhookUrl", {
+			depFishWh:AddInput("SessionFishWebhookUrl", {
 				Text = "Fish Webhook URL", Default = S.fish.webhookUrl, ClearTextOnFocus = false,
-				Placeholder = "Blank = uses Safety Webhook URL",
+				Placeholder = "Dedicated Discord URL (session only)",
 				Callback = function(v) S.fish.webhookUrl = tostring(v or "") end,
 			})
 			depFishWh:AddButton({ Text = "Test Fish Webhook", Func = function()
-				local url = (tostring(S.fish.webhookUrl or "") ~= "" and S.fish.webhookUrl) or tostring(S.guard.webhookUrl or "")
-				local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
-				local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
-				local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
-				local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-				local ok = ClientCtx.sendWebhook("🎣 Fluffy Auto Fish · Webhook Test", "> Koneksi webhook aktif! Semua tangkapan akan tampil lengkap dengan berat, Perfect, Double x2, stok tas, dan `@everyone` khusus **Cardinal Heart**.", 3718648, {
-					url = url, force = true, username = "Fluffy · Auto Fish",
-					authorName = ("Fluffy Auto Fish · %s (Lv.%d)"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, lv),
-					fields = {
-						{ name = "🎣 Proficiency", value = ("Fish **Lv.%d** · Cook **Lv.%d**"):format(fProf, cProf), inline = true },
-						{ name = "💰 Karakter", value = ("Lv.**%d** · **%d Col**"):format(lv, col), inline = true },
-						{ name = "🔔 Alert Mode", value = ("**%s** (`@everyone` on ❤️)"):format(tostring(S.fish.webhookMode)), inline = true },
-					},
-				})
-				notify("Fish Webhook", ok and "Sent detailed test payload." or "Paste a Discord webhook URL first.", 2.5)
+				local ok = ClientCtx.sendWebhook("Fishing Webhook Test", "Test message; no catch or bag data.", 3718648,
+					{ channel = "fish", test = true, footerText = "Link Start" })
+				if not ok then notify("Fish Webhook", "Not queued. Check the toggle and dedicated URL.", 3) end
 			end })
 			gbR:AddButton({ Text = "Glide to Nearest Water", Func = function()
 				local hrp = ClientCtx.getHRP()
@@ -1103,13 +1103,13 @@ do (function()
 			gbL:AddDivider("Telemetry")
 			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 24 | Corrections: 0", true)
 
-			local tgWh = gbR:AddToggle("WebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
+			local tgWh = gbR:AddToggle("SessionWebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
 			local depWh = gbR:AddDependencyBox()
 			depWh:SetupDependencies({ { tgWh, true } })
-			depWh:AddInput("WebhookUrl", { Text = "Webhook URL", Default = S.guard.webhookUrl, ClearTextOnFocus = false, Placeholder = "https://discord.com/api/webhooks/...", Callback = function(v) S.guard.webhookUrl = tostring(v or "") end })
+			depWh:AddInput("SessionWebhookUrl", { Text = "Webhook URL", Default = S.guard.webhookUrl, ClearTextOnFocus = false, Placeholder = "https://discord.com/api/webhooks/...", Callback = function(v) S.guard.webhookUrl = tostring(v or "") end })
 			depWh:AddButton({ Text = "Test Webhook", Func = function()
-				local ok = ClientCtx.sendWebhook("Fluffy Test", "Link Start safety webhook is connected.", 10742325)
-				notify("Webhook", ok and "Sent test payload." or "Check webhook toggle & URL.", 2.5)
+				local ok = ClientCtx.sendWebhook("Webhook Test", "Test message.", 10742325, { test = true, footerText = "Link Start" })
+				if not ok then notify("Webhook", "Not queued. Check the toggle and URL.", 3) end
 			end })
 		end
 
@@ -1308,8 +1308,8 @@ do (function()
 			})
 
 			gbMulti:AddButton({
-				Text = "Save 5-Acc Auto Fish (Autoload All)",
-				Tooltip = "Enables Auto Fish + Underground + Auto Cook + Auto Eat + Auto Parry + Low-Power + Auto-Min, then saves 'MultiFish' as Autoload for ALL accounts (preserves your Webhook URL)",
+				Text = "Save MultiFish preset (no autoload)",
+				Tooltip = "Saves MultiFish without changing autoload. Purchases, cooking and webhooks require separate consent.",
 				Func = function()
 					local T = Library and Library.Toggles
 					local O = Library and Library.Options
@@ -1330,12 +1330,6 @@ do (function()
 					setT("ParryEnabled", true)
 					setT("FishEnabled", true)
 					setT("FishUnderground", true)
-					setT("FishAutoBuyRod", true)
-					setT("FishAutoCook", true)
-					setT("FishAutoEatLuck", true)
-					setT("FishAutoFreshBait", false)
-					setT("FishWebhookOn", true)
-					setO("FishWebhookMode", "All Catches")
 					setT("GuardStaff", true)
 					setO("GuardStaffAct", "Pause")
 					setT("PerfLowPower", true)
@@ -1356,7 +1350,6 @@ do (function()
 							notify("Multi-Account", "Save failed: " .. tostring(errS), 4)
 							return
 						end
-						local okA, errA = SaveManager:SaveAutoloadConfig("MultiFish", "All")
 						if SaveManager.RefreshConfigUI then
 							pcall(SaveManager.RefreshConfigUI)
 						elseif O and O.SaveManager_ConfigList then
@@ -1365,11 +1358,7 @@ do (function()
 								O.SaveManager_ConfigList:SetValue("MultiFish")
 							end)
 						end
-						if okA then
-							notify("Multi-Account", "Saved 'MultiFish' as Autoload (All Accounts)! All windows will auto-fish on join.", 4.5)
-						else
-							notify("Multi-Account", "Saved 'MultiFish', but autoload failed: " .. tostring(errA), 4)
-						end
+						notify("Multi-Account", "MultiFish saved. Autoload unchanged.", 4)
 					end)
 				end,
 			})
@@ -1403,7 +1392,14 @@ do (function()
 			pcall(function()
 				SaveManager:SetLibrary(Library)
 				SaveManager:IgnoreThemeSettings()
-				SaveManager:SetIgnoreIndexes({ "MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect", "QuickOreEsp" })
+				-- New IDs keep older autoload files from granting session-only permissions.
+				SaveManager:SetIgnoreIndexes({
+					"MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect", "QuickOreEsp",
+					"SessionGearChanges", "SessionBuyTool", "SessionLevelAutoSell", "SessionLevelStatBuild",
+					"SessionLevelAutoRestock", "SessionBazaarAutoSell", "SessionFishAutoBuyRod", "SessionFishAutoCook",
+					"SessionFishAutoEatLuck", "SessionFishAutoFreshBait", "SessionFishWebhookOn", "SessionWebhookOn",
+					"SessionFishWebhookUrl", "SessionWebhookUrl", "FishWebhookUrl", "WebhookUrl",
+				})
 				SaveManager:SetFolder("Fluffy/LinkStart")
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
@@ -1426,12 +1422,7 @@ do (function()
 				local tMap = {
 					autoFish        = "FishEnabled",
 					underground     = "FishUnderground",
-					autoBuyRod      = "FishAutoBuyRod",
-					autoCook        = "FishAutoCook",
-					autoEatLuck     = "FishAutoEatLuck",
-					autoFreshBait   = "FishAutoFreshBait",
 					autoParry       = "ParryEnabled",
-					webhookEnabled  = "FishWebhookOn",
 					lowPower        = "PerfLowPower",
 					disable3d       = "PerfDisable3d",
 					disable3dBgOnly = "PerfBgOnly",
@@ -1446,7 +1437,6 @@ do (function()
 					waterFilter      = "FishWaterFilter",
 					undergroundDepth = "FishUndergroundDepth",
 					webhookMode      = "FishWebhookMode",
-					webhookUrl       = "FishWebhookUrl",
 					fpsFocused       = "PerfFpsFocused",
 					fpsBackground    = "PerfFpsBg",
 					staffAction      = "GuardStaffAct",
@@ -1457,7 +1447,7 @@ do (function()
 					end
 				end
 				for k, id in pairs(oMap) do
-					if cfg[k] ~= nil and not (k == "webhookUrl" and tostring(cfg[k]) == "") and O and O[id] and type(O[id].SetValue) == "function" then
+					if cfg[k] ~= nil and O and O[id] and type(O[id].SetValue) == "function" then
 						pcall(O[id].SetValue, O[id], cfg[k])
 					end
 				end
@@ -1562,7 +1552,8 @@ do (function()
 							local b = ClientCtx.BazaarState
 							local st = tostring(b.status or "Syncing")
 							local listedTxt = (b.totalListedCol or 0) > 0 and (" · Listed " .. fmtCol(b.totalListedCol) .. " Col") or ""
-							setLbl(ui.lblBazaarStatus, ("Bazaar: %s · Slots %d/%d%s"):format(st, b.activeListings or 0, b.maxListings or 10, listedTxt))
+							local slots = b.slotsFresh and ("%d/%d"):format(b.activeListings, b.maxListings) or "unknown"
+							setLbl(ui.lblBazaarStatus, ("Bazaar: %s · Slots %s%s"):format(st, slots, listedTxt))
 						end
 					elseif activeName == "Fishing" then
 						if ClientCtx.FishState then
@@ -1599,7 +1590,7 @@ do (function()
 						setLbl(ui.lblLevelStatus, "Status: " .. tostring(lvState.status or "Idle"))
 						setLbl(ui.lblLevelTarget, "Target: " .. tostring(lvState.targetText or "-"))
 						setLbl(ui.lblLevelXp, ("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
-						setLbl(ui.lblLevelRate, ("Rate: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
+						setLbl(ui.lblLevelRate, ("Net: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
 						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
 					end
 
@@ -1607,7 +1598,7 @@ do (function()
 						local br = ClientCtx.BossRunner or {}
 						setLbl(ui.lblBossStatus, "Status: " .. tostring(br.status or "Idle"))
 						setLbl(ui.lblBossTarget, "Target: " .. tostring(br.targetText or "-"))
-						setLbl(ui.lblBossKills, ("Session Clears: %d | Floor: %d"):format(br.kills or 0, br.floor or ClientCtx.getCurrentFloor()))
+						setLbl(ui.lblBossKills, ("Estimated clears: %d | Floor: %d"):format(br.estimatedClears or 0, br.floor or ClientCtx.getCurrentFloor()))
 					end
 
 					local footerStr = ("%s · %dfps"):format(editionBadge, fpsInt)

@@ -113,7 +113,10 @@ do (function()
 
 	function PE.pushLog(evType, attacker, source, info)
 		if type(info) == "string" then info = { note = info } end
-		if evType == "SKIP" and not (S.parry.logSkips or S.parry.verboseLog) then return end
+		if evType == "SKIP" then
+			PE.stats.skip = (PE.stats.skip or 0) + 1
+			if not (S.parry.logSkips or S.parry.verboseLog) then return end
+		end
 
 		PE.logSeq = PE.logSeq + 1
 		local st = PE.stats
@@ -123,7 +126,6 @@ do (function()
 		elseif evType == "HIT" or evType == "GUARD_BREAK" then st.hit = st.hit + 1
 		elseif evType == "DEF_BLK" then st.defBlock = st.defBlock + 1
 		elseif evType == "DEF_DDG" then st.defDodge = st.defDodge + 1
-		elseif evType == "SKIP" then st.skip = st.skip + 1
 		end
 
 		local dMs = info and info.deltaMs or nil
@@ -210,9 +212,20 @@ do (function()
 	end
 
 	function PE.exportLogsJSON()
+		local retained = { events = {}, matches = {} }
+		for _, row in ipairs(PE.logs) do
+			retained.events[row.ev] = (retained.events[row.ev] or 0) + 1
+			if row.match then retained.matches[row.match] = (retained.matches[row.match] or 0) + 1 end
+		end
 		local payload = {
-			game         = "LinkStartBeta",
-			schemaVersion = 3, settingsAtExport = S.parry,
+			game         = "LinkStart",
+			schemaVersion = 4, settingsAtExport = S.parry,
+			scriptVersion = ClientCtx.Version,
+			firstSeq = PE.logs[1] and PE.logs[1].seq,
+			lastSeq = PE.logs[#PE.logs] and PE.logs[#PE.logs].seq,
+			exportedUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+			retainedStats = retained,
+			statsBasis = "session since reset; skip includes observed but unlogged skips; dropped counts evicted rows only",
 			retained = #PE.logs, dropped = PE.logSeq - #PE.logs,
 			stateBasis = "local observations; swingWaitMs is a client timer, not confirmed recovery; stall threshold 100ms",
 			deltaBasis = "estimated same-actor local action to outcome, max 800ms",
@@ -228,12 +241,14 @@ do (function()
 			logs         = PE.logs,
 		}
 		local ok, encoded = pcall(HttpService.JSONEncode, HttpService, payload)
-		return ok and encoded or "{}"
+		if not ok or type(encoded) ~= "string" or encoded == "" or encoded == "{}" then return nil end
+		return encoded
 	end
 
-	function PE.saveLogsToFile()
+	function PE.saveLogsToFile(json)
 		if type(writefile) ~= "function" then return false, "writefile unavailable" end
-		local json = PE.exportLogsJSON()
+		json = json or PE.exportLogsJSON()
+		if not json then return false, "could not encode logs" end
 		local ok, err = pcall(function()
 			if type(makefolder) == "function" and type(isfolder) == "function" then
 				if not isfolder("Fluffy") then makefolder("Fluffy") end
@@ -242,6 +257,18 @@ do (function()
 			writefile(LOG_PATH, json)
 		end)
 		return ok, ok and LOG_PATH or tostring(err)
+	end
+
+	function PE.exportStatus()
+		local encoded = PE.exportLogsJSON()
+		if not encoded then return "JSON encoding failed; previous export untouched." end
+		local saved = PE.saveLogsToFile(encoded)
+		local copied, result = false, nil
+		if type(setclipboard) == "function" then copied, result = pcall(setclipboard, encoded) end
+		if copied and result ~= false then
+			return saved and "JSON saved and copied." or "JSON copied; file not saved."
+		end
+		return saved and "JSON saved; clipboard unavailable." or "Export failed; file and clipboard unavailable."
 	end
 
 	-- ========================================================================

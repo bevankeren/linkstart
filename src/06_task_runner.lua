@@ -590,6 +590,7 @@ do (function()
 			QR.lastDialogueAt = now
 			task.delay(0.18, function()
 				if not isAliveEpoch() then return end
+				if not (S.quest.enabled or S.level.enabled or S.quest.autoDialogue or QR.desiredAction) then return end
 				local idx = pickDialogueChoice(npc, node, opts, questList)
 				if idx then
 					pcall(qr.FireServer, qr, "Choose", npc, node, idx)
@@ -776,7 +777,7 @@ do (function()
 		return nil
 	end
 
-	-- Background tracker & nearby turn-in (even when full Auto Quest is off)
+	-- Read-only tracker. Quest interactions belong to an explicitly active task.
 	spawnLoop("QuestTrackerSync", function()
 		local qs = LS.ps("QuestState")
 		local active, ready = 0, 0
@@ -787,23 +788,6 @@ do (function()
 						active = active + 1
 					elseif q.state == "ready" then
 						ready = ready + 1
-						if S.quest.autoTurnIn and not S.quest.enabled and not isGuardPaused() and isLocalAlive() then
-							local qd = LS.shared("QuestData")
-							local def = qd and qd[qId]
-							local giver = def and (def.turnIn or def.giver)
-							if type(giver) == "string" then
-								local m = findVillagerNPC(giver)
-								local hrp = getHRP()
-								if m and hrp and (m:GetPivot().Position - hrp.Position).Magnitude <= 14 then
-									local rem = LS.getRemotes()
-									if rem and rem.QuestRequest then
-										QR.desiredQuestId = qId
-										pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", giver)
-										task.wait(0.8)
-									end
-								end
-							end
-						end
 					end
 				end
 			end
@@ -1245,8 +1229,22 @@ do (function()
 		return true
 	end
 
-	-- Built-in: Auto-equip strictly stronger usable weapon & armor drops from InventoryState
+	-- Require a known non-limited tier; never trust just the displayed tier.
+	local function ordinaryGear(item, def, tiers)
+		if not item.uid or item.locked or item.favorite or item.bound or item.mark ~= nil then return false end
+		if item.tier == "Z" or def.tier == "Z" or item.rolled == "Z" then return false end
+		if def.kind ~= "Weapon" and def.slot ~= "Weapon" then return def.kind == "Armor" end
+		if not (tiers and type(tiers.of) == "function" and type(tiers.ItemTier) == "table") then return false end
+		local ok, tier = pcall(tiers.of, item)
+		if not ok or type(tier) ~= "string" or not tier:match("^[DCBAS]$") then return false end
+		local fixed = tiers.ItemTier[item.id]
+		return (not fixed or fixed == tier) and (not item.tier or item.tier == tier)
+			and (not def.tier or def.tier == tier) and (not item.rolled or item.rolled == tier)
+	end
+
 	local function tryAutoEquipBetterGear(now, myLevel, force)
+		if S.level.allowGearChanges ~= true then return end
+		local tiers = LS.shared("WeaponTiers")
 		if not force and (now - LV.lastEquipAt) < 4.5 then return end
 		LV.lastEquipAt = now
 		local inv = LS.ps("InventoryState")
@@ -1297,7 +1295,7 @@ do (function()
 		local bestUpgradeSlot, bestUpgradeItem, bestUpgradeDef = nil, nil, nil
 		for _, item in ipairs(inv.items) do
 			local def = idata.Items[item.id]
-			if type(def) == "table" and type(def.slot) == "string" and def.slot ~= "Shield" then
+			if type(def) == "table" and type(def.slot) == "string" and def.slot ~= "Shield" and ordinaryGear(item, def, tiers) then
 				local reqLvl = tonumber(def.level) or tonumber(def.minLevel) or 1
 				local dur = tonumber(item.durability)
 				if reqLvl <= myLevel and (dur == nil or dur > 0) then
@@ -1324,9 +1322,13 @@ do (function()
 			end
 		end
 
-		if bestUpgradeItem and bestUpgradeDef then
-			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Equip", bestUpgradeItem.uid)
-			notify("Auto Leveling", "Equipped better " .. tostring(bestUpgradeSlot) .. ": " .. tostring(bestUpgradeDef.name or bestUpgradeItem.id), 3)
+		if bestUpgradeItem and bestUpgradeDef and S.level.enabled and S.level.allowGearChanges == true
+			and ordinaryGear(bestUpgradeItem, bestUpgradeDef, tiers) then
+			local uid = bestUpgradeItem.uid
+			local ok = pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Equip", uid)
+			if ok and inv.equipment and inv.equipment[bestUpgradeSlot] == uid then
+				notify("Auto Leveling", "Equipped " .. tostring(bestUpgradeDef.name or bestUpgradeItem.id), 3)
+			end
 		end
 	end
 
@@ -1747,6 +1749,7 @@ do (function()
 		end
 
 		function GearMaint.tryUpgradeWeapon(now, myLevel)
+			if S.level.allowGearChanges ~= true then return false end
 			if now < (LV.upgradeFailUntil or 0) then return false end
 			if (now - (LV.lastUpgradeAt or 0)) < 4.5 then return false end
 			if (now - (LV.lastUpgradeCheckAt or 0)) < 2.0 then return false end
@@ -1777,6 +1780,7 @@ do (function()
 					LV.upgradeFailUntil = os.clock() + 30
 					return false
 				end
+				if abortFn() or not isAliveEpoch() or not S.level.allowGearChanges or hasItemIdInInv(inv, cand.itemId) then return false end
 				if cand.fuelItem then
 					pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "AddFuel", cand.fuelItem, 1)
 					task.wait(0.35)
@@ -1796,6 +1800,7 @@ do (function()
 					local okB, b = pcall(fdata.barFor, cand.forge, hrp.Position)
 					if okB then barCF = b end
 				end
+				if abortFn() or not isAliveEpoch() or not S.level.allowGearChanges or hasItemIdInInv(inv, cand.itemId) then return false end
 				pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Craft", cand.recipe.id, 1, barCF)
 				local deadline = os.clock() + 6.5
 				while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
@@ -1810,10 +1815,13 @@ do (function()
 						if curEq and curEq.item.id == cand.itemId then break end
 						task.wait(0.08)
 					end
-					notify("Auto Upgrade", "Crafted & equipped " .. tostring(cand.def.name or cand.itemId), 3.5)
+					local equipped = getEquippedWeapon()
+					local label = equipped and equipped.item.id == cand.itemId and "Equipped: " or "In inventory: "
+					notify("Auto Upgrade", label .. tostring(cand.def.name or cand.itemId), 3.5)
 					return true
 				end
-				LV.upgradeFailUntil = os.clock() + 45
+				LV.upgradeFailUntil = math.huge
+				notify("Gear", "Upgrade unconfirmed; check inventory. No automatic retry.", 4)
 				return false
 			elseif cand.mode == "buy" and rem.InventoryRequest then
 				LV.status = "Auto Buy Weapon"
@@ -1822,25 +1830,12 @@ do (function()
 					LV.upgradeFailUntil = os.clock() + 30
 					return false
 				end
+				if abortFn() or not isAliveEpoch() or not S.level.allowGearChanges or hasItemIdInInv(inv, cand.itemId) then return false end
 				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", cand.shopId, cand.itemId)
 				local deadline = os.clock() + 2.2
 				while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
 					if hasItemIdInInv(inv, cand.itemId) then break end
 					task.wait(0.15)
-				end
-				-- Fallback: if server requires opening shop dialogue first, talk + OpenShop + retry once
-				if not hasItemIdInInv(inv, cand.itemId) and rem.QuestRequest then
-					QR.desiredAction = "OpenShop"
-					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", cand.npcId)
-					task.wait(0.65)
-					QR.desiredAction = nil
-					pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", cand.shopId, cand.itemId)
-					local d2 = os.clock() + 2.0
-					while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
-						if hasItemIdInInv(inv, cand.itemId) then break end
-						task.wait(0.15)
-					end
-					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
 				end
 				if hasItemIdInInv(inv, cand.itemId) then
 					tryAutoEquipBetterGear(os.clock(), myLevel, true)
@@ -1850,10 +1845,13 @@ do (function()
 						if curEq and curEq.item.id == cand.itemId then break end
 						task.wait(0.08)
 					end
-					notify("Auto Upgrade", ("Bought & equipped %s (%d Col)"):format(tostring(cand.def.name or cand.itemId), cand.price), 3.5)
+					local equipped = getEquippedWeapon()
+					local label = equipped and equipped.item.id == cand.itemId and "Equipped: " or "In inventory: "
+					notify("Auto Upgrade", label .. tostring(cand.def.name or cand.itemId), 3.5)
 					return true
 				end
-				LV.upgradeFailUntil = os.clock() + 45
+				LV.upgradeFailUntil = math.huge
+				notify("Gear", "Upgrade unconfirmed; check inventory. No automatic retry.", 4)
 				return false
 			end
 			return false
@@ -1885,17 +1883,15 @@ do (function()
 			local keep = {}
 			local qs = LS.ps("QuestState")
 			local qd = LS.shared("QuestData")
-			if qs and type(qs.quests) == "table" and type(qd) == "table" then
-				for qId, q in pairs(qs.quests) do
-					if type(q) == "table" and (q.state == "active" or q.state == "ready" or q.state == "available") then
-						local def = qd[qId]
-						if type(def) == "table" and type(def.objectives) == "table" then
-							for _, o in ipairs(def.objectives) do
-								if type(o) == "table" and type(o.item) == "string" and o.item ~= "" then
-									keep[o.item] = true
-								end
-							end
-						end
+			if not (qs and type(qs.quests) == "table" and type(qd) == "table") then return nil end
+			for qId, q in pairs(qs.quests) do
+				if type(q) ~= "table" or type(q.state) ~= "string" then return nil end
+				if q.state == "active" or q.state == "ready" or q.state == "available" then
+					local def = qd[qId]
+					if type(def) ~= "table" or type(def.objectives) ~= "table" then return nil end
+					for _, objective in pairs(def.objectives) do
+						if type(objective) ~= "table" then return nil end
+						if objective.item then keep[objective.item] = true end
 					end
 				end
 			end
@@ -1903,7 +1899,7 @@ do (function()
 		end
 
 		local function isRawFishItem(itemId, def)
-			if type(def) == "table" and (def.kind == "Fish" or def.fish == true or def.cookable == true) then
+			if type(def) == "table" and (def.kind == "Fish" or def.icon == "fish" or def.fish == true or def.cookable == true) then
 				return true
 			end
 			local low = tostring(itemId or ""):lower()
@@ -1916,7 +1912,12 @@ do (function()
 		end
 
 		local function isProtectedMaterial(itemId, def)
-			if NEVER_SELL_IDS[itemId] then return true end
+			if NEVER_SELL_IDS[itemId] or type(def) ~= "table" then return true end
+			if def.bound or def.memory or def.memoryId or def.skillId or def.tier == "Z" or def.slot == "Cape" then return true end
+			if def.kind ~= "Material" and def.kind ~= "Fish" and def.kind ~= "Junk" then return true end
+			local label = (itemId .. " " .. tostring(def.name or "")):lower()
+			if label:find("memor", 1, true) or label:find("draught", 1, true)
+				or label:find("pouch", 1, true) or label:find("cape", 1, true) then return true end
 			local low = tostring(itemId or ""):lower()
 			if low:find("ore", 1, true) or low:find("ingot", 1, true) or low:find("crystal", 1, true)
 				or low:find("potion", 1, true) or low:find("shard", 1, true) or low:find("essence", 1, true)
@@ -1951,7 +1952,7 @@ do (function()
 				end
 				-- Protect high-value rare/boss materials (ItemData has no rarity field; rare drops have high sell prices)
 				local unitVal = tonumber(def.sell) or tonumber(def.sellPrice) or math.floor((tonumber(def.value) or tonumber(def.price) or 0) * 0.5)
-				if k == "Material" and unitVal > MAX_JUNK_UNIT_SELL then
+				if unitVal > MAX_JUNK_UNIT_SELL then
 					return true
 				end
 			end
@@ -1979,57 +1980,40 @@ do (function()
 			return total
 		end
 
-		function GearMaint.getSafeSellables(inv, allowRawFish)
-			local list = {}
-			local totalEst = 0
-			local idata = LS.shared("ItemData")
-			if not (inv and type(inv.items) == "table" and idata and type(idata.Items) == "table") then
-				return list, 0
-			end
-			local equipMap = type(inv.equipment) == "table" and inv.equipment or {}
-			local questKeep = buildQuestKeepSet()
+		local function isSingleItem(item)
+			return (item.count == nil or tonumber(item.count) == 1)
+				and (item.qty == nil or tonumber(item.qty) == 1)
+				and (item.count ~= nil or item.qty ~= nil)
+		end
 
+		-- Low sell value alone is not evidence of junk. Never expand this list for a shortfall.
+		local disposable = { WaterloggedBoot = true, CharredMess = true }
+		function GearMaint.getSafeSellables(inv)
+			local list, total = {}, 0
+			local idata = LS.shared("ItemData")
+			if not (inv and type(inv.items) == "table" and type(inv.isEquipped) == "function"
+				and idata and type(idata.Items) == "table") then return list, 0 end
+			local keep = buildQuestKeepSet()
+			if not keep then return list, 0 end
 			for _, item in ipairs(inv.items) do
-				if type(item) == "table" and type(item.id) == "string" and item.uid ~= nil then
+				if type(item) == "table" and disposable[item.id] and item.uid and not keep[item.id]
+					and not item.locked and not item.favorite and not item.bound and not item.equipped
+					and not item.memoryId and not item.tier and item.mark == nil and isSingleItem(item) then
 					local def = idata.Items[item.id]
-					if type(def) == "table" and not questKeep[item.id] then
-						local isEq = (type(inv.isEquipped) == "function" and select(2, pcall(inv.isEquipped, item.uid)) == true)
-						if not isEq and type(def.slot) == "string" and equipMap[def.slot] == item.uid then
-							isEq = true
-						end
-						if not isEq and not isProtectedMaterial(item.id, def) then
-							local rawFish = isRawFishItem(item.id, def)
-							if (not rawFish) or allowRawFish then
-								local unitVal = tonumber(def.sell) or tonumber(def.sellPrice) or math.floor((tonumber(def.value) or tonumber(def.price) or 0) * 0.5)
-								local cnt = math.max(1, tonumber(item.count) or tonumber(item.qty) or 1)
-								if unitVal > 0 then
-									local stackVal = unitVal * cnt
-									totalEst = totalEst + stackVal
-									list[#list + 1] = {
-										item = item,
-										def = def,
-										count = cnt,
-										unitVal = unitVal,
-										stackVal = stackVal,
-										isRawFish = rawFish,
-									}
-								end
-							end
+					local value = type(def) == "table" and tonumber(def.sell)
+					if value and value > 0 and value <= MAX_JUNK_UNIT_SELL and not def.slot
+						and not isRawFishItem(item.id, def) and not isProtectedMaterial(item.id, def) then
+						local checked, equipped = pcall(inv.isEquipped, item.uid)
+						if checked and equipped == false then
+							-- Copy primitive values, not the mutable inventory entry.
+							list[#list + 1] = { uid = item.uid, id = item.id, unitVal = value }
+							total = total + value
 						end
 					end
 				end
 			end
-
-			table.sort(list, function(a, b)
-				if a.isRawFish ~= b.isRawFish then
-					return (not a.isRawFish)
-				end
-				if a.unitVal ~= b.unitVal then
-					return a.unitVal < b.unitVal
-				end
-				return a.stackVal > b.stackVal
-			end)
-			return list, totalEst
+			table.sort(list, function(a, b) return a.unitVal < b.unitVal end)
+			return list, total
 		end
 
 		function GearMaint.sellAtShop(shopId, npcId, targetCol, abortFn)
@@ -2043,10 +2027,8 @@ do (function()
 				return true, curCol
 			end
 
-			local list, estJunk = GearMaint.getSafeSellables(inv, false)
-			if (curCol + estJunk) < targetCol then
-				list = GearMaint.getSafeSellables(inv, true)
-			end
+			if LV.sellUnconfirmed or S.level.autoSellForRestock ~= true or S.level.autoRestock ~= true then return false, curCol end
+			local list = GearMaint.getSafeSellables(inv)
 			if #list == 0 then
 				return false, curCol
 			end
@@ -2054,64 +2036,41 @@ do (function()
 			LV.status = "Auto Sell Junk"
 			local startCol = curCol
 			local soldStacks = 0
-			local shopOpened = false
-
-			local function hasUid(uid)
-				if not (inv and type(inv.items) == "table") then return false end
-				for _, it in ipairs(inv.items) do
-					if type(it) == "table" and it.uid == uid then return true end
-				end
-				return false
-			end
-
+			-- Revalidate after every yield. Never resend an unconfirmed sale.
 			for _, entry in ipairs(list) do
-				curCol = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-				if curCol >= targetCol then break end
-				if (not isAliveEpoch()) or (not S.level.enabled) or (type(abortFn) == "function" and abortFn()) then
-					break
-				end
-				if hasUid(entry.item.uid) then
-					LV.targetText = ("%s x%d (+%d Col)"):format(tostring(entry.def.name or entry.item.id), entry.count, entry.stackVal)
-					local beforeCol = curCol
-					local function sendSell()
-						if entry.count > 1 then
-							pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Sell", shopId, entry.item.uid, "All")
-						else
-							pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Sell", shopId, entry.item.uid)
-						end
-					end
-					sendSell()
-					local d1 = os.clock() + 1.2
-					while os.clock() < d1 and isAliveEpoch() and S.level.enabled do
-						if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
-							break
-						end
-						task.wait(0.12)
-					end
-					if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) <= beforeCol and hasUid(entry.item.uid) and (not shopOpened) and rem.QuestRequest and npcId then
-						QR.desiredAction = "OpenShop"
-						pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
-						task.wait(0.65)
-						QR.desiredAction = nil
-						shopOpened = true
-						sendSell()
-						local d2 = os.clock() + 1.4
-						while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
-							if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
-								break
-							end
-							task.wait(0.12)
-						end
-					end
-					if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
-						soldStacks = soldStacks + 1
-						task.wait(0.12)
+				if not isAliveEpoch() or not S.level.enabled or not S.level.autoRestock or S.level.autoSellForRestock ~= true
+					or (type(abortFn) == "function" and abortFn()) then break end
+				curCol = tonumber(LocalPlayer:GetAttribute("Col"))
+				if not curCol or curCol >= targetCol then break end
+				local eligible = false
+				for _, fresh in ipairs(GearMaint.getSafeSellables(inv)) do
+					if fresh.uid == entry.uid and fresh.id == entry.id and fresh.unitVal == entry.unitVal then
+						eligible = true
+						break
 					end
 				end
-			end
-
-			if shopOpened and rem.QuestRequest then
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+				if eligible then
+					local ok = pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Sell", shopId, entry.uid)
+					if not ok then break end
+					local deadline = os.clock() + 1.5
+					local confirmed = false
+					repeat
+						task.wait(0.12)
+						if not isAliveEpoch() or not S.level.enabled or not S.level.autoRestock or S.level.autoSellForRestock ~= true then break end
+						local present = false
+						if type(inv.items) ~= "table" then break end
+						for _, it in ipairs(inv.items) do
+							if it.uid == entry.uid then present = true; break end
+						end
+						confirmed = not present and (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > curCol
+					until confirmed or os.clock() >= deadline
+					if not confirmed then
+						LV.sellUnconfirmed = true
+						notify("Auto Sell", "Sale unconfirmed. Further sales paused for this session.", 4)
+						break
+					end
+					soldStacks = soldStacks + 1
+				end
 			end
 
 			local finalCol = tonumber(LocalPlayer:GetAttribute("Col")) or 0
@@ -2120,7 +2079,7 @@ do (function()
 				LV.lastSellAt = os.clock()
 				notify("Auto Sell", ("Sold %d junk stacks (+%d Col)"):format(soldStacks, earned), 3.0)
 			end
-			return earned > 0, finalCol
+			return soldStacks > 0, finalCol
 		end
 
 		local function findNearestPotionShop()
@@ -2161,7 +2120,7 @@ do (function()
 		end
 
 		function GearMaint.tryRestockPotions(now)
-			if S.level.autoRestock == false then
+			if S.level.autoRestock ~= true then
 				return false
 			end
 			if now < (LV.potBuyFailUntil or 0) or (now - (LV.lastPotBuyAt or 0)) < 10.0 then
@@ -2196,11 +2155,11 @@ do (function()
 
 			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 			if col < price then
-				if S.level.autoSellForRestock == false then
+				if S.level.autoSellForRestock ~= true then
 					LV.potBuyFailUntil = now + 45
 					return false
 				end
-				local _, estTotal = GearMaint.getSafeSellables(inv, true)
+				local _, estTotal = GearMaint.getSafeSellables(inv)
 				if (col + estTotal) < price then
 					LV.potBuyFailUntil = now + 45
 					return false
@@ -2219,7 +2178,7 @@ do (function()
 			-- If Col is short for full restock, liquidate safe junk/drops at this shop first
 			col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 			local desiredCol = needPots * price
-			if col < desiredCol and S.level.autoSellForRestock ~= false then
+			if col < desiredCol and S.level.autoSellForRestock == true then
 				_, col = GearMaint.sellAtShop(shopId, npcId, desiredCol, abortFn)
 			end
 
@@ -2231,9 +2190,9 @@ do (function()
 
 			LV.status = "Auto Restock"
 			local bought = 0
-			local shopOpened = false
 			for i = 1, canBuy do
 				if (not isAliveEpoch()) or (not S.level.enabled) or isGuardPaused() then break end
+				if not S.level.autoRestock then break end
 				local before = countHealingPotions(inv)
 				LV.targetText = ("Buying Potion %d/%d (%d Col)"):format(i, canBuy, price)
 				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", shopId, "HealingPotion")
@@ -2242,29 +2201,14 @@ do (function()
 					if countHealingPotions(inv) > before then break end
 					task.wait(0.12)
 				end
-				if countHealingPotions(inv) <= before and (not shopOpened) and rem.QuestRequest then
-					QR.desiredAction = "OpenShop"
-					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
-					task.wait(0.65)
-					QR.desiredAction = nil
-					shopOpened = true
-					pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", shopId, "HealingPotion")
-					local d2 = os.clock() + 1.5
-					while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
-						if countHealingPotions(inv) > before then break end
-						task.wait(0.12)
-					end
-				end
 				if countHealingPotions(inv) > before then
 					bought = bought + 1
 					task.wait(0.16)
 				else
-					break
+					LV.potBuyFailUntil = math.huge
+					notify("Restock", "Purchase unconfirmed; check inventory. No automatic retry.", 4)
+					return false
 				end
-			end
-
-			if shopOpened and rem.QuestRequest then
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
 			end
 
 			if bought > 0 then
@@ -2276,6 +2220,7 @@ do (function()
 		end
 
 		function GearMaint.tryRepairWeapon(now)
+			if S.level.allowGearChanges ~= true then return false end
 			if now < (LV.repairFailUntil or 0) or (now - (LV.lastRepairAt or 0)) < 8.0 then
 				return false
 			end
@@ -2306,27 +2251,8 @@ do (function()
 			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 			local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
 			if cost <= 0 then return false end
-			if col < cost then
-				local inv = LS.ps("InventoryState")
-				local _, estTotal = GearMaint.getSafeSellables(inv, true)
-				if (col + estTotal) < cost then
-					LV.repairFailUntil = now + 45
-					return false
-				end
-				local shopNpcId, _, shopNpcDef = findNearestFloorNPC(function(_, nDef)
-					return type(nDef.shop) == "string"
-				end)
-				if not (shopNpcId and shopNpcDef) then return false end
-				if not glideToNPC(shopNpcId, abortFn) then
-					LV.repairFailUntil = os.clock() + 30
-					return false
-				end
-				_, col = GearMaint.sellAtShop(shopNpcDef.shop, shopNpcId, cost, abortFn)
-				if col < cost then
-					LV.repairFailUntil = os.clock() + 45
-					return false
-				end
-			end
+			-- Restock permission never authorizes selling items to fund repairs.
+			if col < cost then return false end
 
 			local rem = LS.getRemotes()
 			if not (rem and rem.SmithRequest) then return false end
@@ -2343,6 +2269,9 @@ do (function()
 				return false
 			end
 
+			local current = getEquippedWeapon()
+			if abortFn() or not isAliveEpoch() or not S.level.allowGearChanges or not current
+				or current.item.uid ~= eq.item.uid or current.curDur ~= eq.curDur then return false end
 			local oldDur = eq.curDur
 			pcall(rem.SmithRequest.FireServer, rem.SmithRequest, "Repair", eq.item.uid)
 			local function isRepaired()
@@ -2354,24 +2283,12 @@ do (function()
 				if isRepaired() then break end
 				task.wait(0.15)
 			end
-			if not isRepaired() and rem.QuestRequest then
-				QR.desiredAction = "OpenSmith"
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
-				task.wait(0.65)
-				QR.desiredAction = nil
-				pcall(rem.SmithRequest.FireServer, rem.SmithRequest, "Repair", eq.item.uid)
-				local d2 = os.clock() + 2.0
-				while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
-					if isRepaired() then break end
-					task.wait(0.15)
-				end
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
-			end
 			if isRepaired() then
 				notify("Auto Repair", ("Repaired %s (%d Col)"):format(tostring(eq.def.name or eq.item.id), cost), 3.5)
 				return true
 			end
-			LV.repairFailUntil = os.clock() + 45
+			LV.repairFailUntil = math.huge
+			notify("Repair", "Repair unconfirmed; check weapon. No automatic retry.", 4)
 			return false
 		end
 	end
@@ -2436,31 +2353,25 @@ do (function()
 		return nil
 	end
 
-	-- Track XP & Level gains cleanly for live XP/hr telemetry
-	do
-		local prevLvl = getPlayerLevel()
-		local prevXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
-		local prevXpNext = tonumber(LocalPlayer:GetAttribute("XPToNext")) or 100
+	-- Net XP is measured against one baseline. Split Level/XP updates cannot double-count.
+	local function cumulativeXp(level, xp)
+		if not level or level % 1 ~= 0 or level < 1 or level > 40 then return nil end
+		if not xp or xp < 0 or xp % 1 ~= 0 or xp >= 144 * level * level then return nil end
+		local n = level - 1
+		return 24 * n * (n + 1) * (2 * n + 1) + xp
+	end
 
-		local function syncXpTelemetry()
-			local curLvl = getPlayerLevel()
-			local curXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
-			local curNext = tonumber(LocalPlayer:GetAttribute("XPToNext")) or prevXpNext
-			if S.level.enabled and LV.startTime > 0 then
-				if curLvl > prevLvl then
-					LV.totalXpGained = LV.totalXpGained + math.max(0, prevXpNext - prevXp) + curXp
-					LV.levelsGained = math.max(0, curLvl - LV.startLevel)
-				elseif curLvl == prevLvl and curXp > prevXp then
-					LV.totalXpGained = LV.totalXpGained + (curXp - prevXp)
-				end
-				local elapsed = math.max(1, os.clock() - LV.startTime)
-				LV.xpPerHour = math.floor((LV.totalXpGained / elapsed) * 3600)
-			end
-			prevLvl, prevXp, prevXpNext = curLvl, curXp, curNext
+	local function syncXpTelemetry(now)
+		if not S.level.enabled or LV.startTime <= 0 then return end
+		local level = tonumber(LocalPlayer:GetAttribute("Level"))
+		local absolute = cumulativeXp(level, tonumber(LocalPlayer:GetAttribute("XP")))
+		if not absolute then return end
+		if LV.xpBaseline == nil or level < LV.startLevel + LV.levelsGained then
+			LV.startLevel, LV.startTime, LV.xpBaseline = level, now, absolute
 		end
-
-		regConn(LocalPlayer:GetAttributeChangedSignal("XP"):Connect(syncXpTelemetry))
-		regConn(LocalPlayer:GetAttributeChangedSignal("Level"):Connect(syncXpTelemetry))
+		LV.totalXpGained = absolute - LV.xpBaseline
+		LV.levelsGained = level - LV.startLevel
+		LV.xpPerHour = math.floor(LV.totalXpGained * 3600 / math.max(1, now - LV.startTime))
 	end
 
 	-- Listen to DailyEvent for built-in Daily Board streak & contract auto-claim
@@ -2480,6 +2391,8 @@ do (function()
 		LV.totalXpGained = 0
 		LV.xpPerHour = 0
 		LV.levelsGained = 0
+		LV.xpBaseline = nil
+		syncXpTelemetry(LV.startTime)
 		LV.retreating = false
 		LV.committedQuestId = nil
 		LV.committedIsMain = false
@@ -3638,6 +3551,32 @@ do (function()
 	end
 	ClientCtx.pickBestLevelingMob = pickBestLevelingMob
 
+	-- Count occupied stacks, not units. Full bags may still accept compatible stacks.
+	local function occupiedSlots(items, defs)
+		local used = 0
+		for _, item in pairs(items) do
+			local def = type(item) == "table" and defs[item.id]
+			local kind = type(def) == "table" and def.kind
+			if kind ~= "Familiar" and kind ~= "Mount" then used = used + 1 end
+		end
+		return used
+	end
+
+	spawnLoop("BagCapacity", function()
+		task.wait(5)
+		if not isAliveEpoch() then return end
+		local bag = LS.ps("InventoryState")
+		local data = LS.shared("ItemData")
+		if not (bag and type(bag.items) == "table" and data and type(data.Items) == "table") then return end
+		local config = LS.shared("ProgressionConfig")
+		local limit = tonumber(config and config.BagSpaces) or 120
+		local used = occupiedSlots(bag.items, data.Items)
+		if used >= limit and not LV.bagWarned then
+			notify("Inventory", ("%d/%d slots occupied. Drops needing a new slot may be lost."):format(used, limit), 5)
+		end
+		LV.bagWarned = used >= limit
+	end)
+
 	spawnLoop("AutoLeveler", function()
 		local now = os.clock()
 		local dt = math.clamp(now - LV.lastLoopT, 0.01, 0.25)
@@ -3660,8 +3599,10 @@ do (function()
 		end
 
 		local myLevel = getPlayerLevel()
-		local targetLvl = tonumber(S.level.targetLevel) or 0
-		if targetLvl > 0 and myLevel >= targetLvl then
+		syncXpTelemetry(now)
+		local requested = tonumber(S.level.targetLevel) or 0
+		local targetLvl = requested > 0 and math.min(requested, 40) or 40
+		if myLevel >= targetLvl then
 			LV.status = "Reached Lv." .. tostring(myLevel)
 			LV.targetText = "Target Complete"
 			S.level.enabled = false
@@ -4158,7 +4099,7 @@ do (function()
 	local BR = {
 		status       = "Idle",
 		targetText   = "-",
-		kills        = 0,
+		estimatedClears = 0,
 		floor        = 1,
 		backingOff   = false,
 		sawBossAlive = false,
@@ -4384,6 +4325,7 @@ do (function()
 		if not inRoom then
 			BR.backingOff = false
 			BR.sawBossAlive = false
+			BR.countedRoom = false
 			BR.bossClearAt = 0
 			BR.targetText = "-"
 			if myLvl < (tonumber(S.boss.minLevel) or 12) then
@@ -4455,11 +4397,15 @@ do (function()
 			if BR.sawBossAlive then
 				if BR.bossClearAt == 0 then
 					BR.bossClearAt = now
-					BR.kills = BR.kills + 1
 				end
 				local clearElapsed = now - BR.bossClearAt
+				-- A lost target is not a reward acknowledgement. Count at most once per room.
+				if clearElapsed >= 8 and not BR.countedRoom then
+					BR.estimatedClears = BR.estimatedClears + 1
+					BR.countedRoom = true
+				end
 				if clearElapsed >= 8.0 and S.boss.autoLoop then
-					BR.status = "Boss Cleared! Exiting / Looping..."
+					BR.status = "Possible clear; reward unconfirmed"
 					if (now - BR.lastPromptAt) >= 1.5 then
 						BR.lastPromptAt = now
 						if type(ClientCtx.triggerNearestPrompt) == "function" then
@@ -4467,7 +4413,7 @@ do (function()
 						end
 					end
 				else
-					BR.status = ("Boss Defeated! Looting (%.0fs)"):format(clearElapsed)
+					BR.status = ("Target missing (%.0fs)"):format(clearElapsed)
 				end
 			else
 				BR.status = "Waiting Boss / Cutscene..."

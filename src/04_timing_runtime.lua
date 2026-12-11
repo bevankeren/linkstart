@@ -149,7 +149,7 @@ do (function()
 	local lastSwingCoverage = setmetatable({}, { __mode = "k" })
 	local rawHandleVel            = setmetatable({}, { __mode = "k" }) -- zero-lag handle.Value velocity samples
 	local activeProjectiles = {}
-	local activeCharges = {}    -- [handle] = { handle, width, speed, frontExt, startsAt, endsAt, unblockable, unparryable, preferDodge, source, hitFired }
+	local activeCharges = {}    -- [handle] = { handle, width, speed, frontExt, startsAt, endsAt, unblockable, unparryable, preferDodge, source, hitFired, smoothVel, lastVelAt, pendingThreat }
 	local activeWhirls = {}     -- [handle] = { handle, radius, again, nextTickAt, endsAt, source, autoParryWin, anyFacing }
 	local activePin = false
 	local activeClash = false
@@ -458,6 +458,9 @@ do (function()
 		if not S.parry.hitboxCheck then return true end
 		local hrp = getHRP()
 		if not hrp then return false end
+		if item.geoSource == "SWEPT_CHARGE_TTC" and item.chargeRec ~= nil then
+			return item.chargeOnCourse == true
+		end
 		local curPos = hrp.Position
 		local leadT = math.clamp(eta or 0, 0, 0.55)
 
@@ -2045,8 +2048,18 @@ do (function()
 				syncChargeStart(existing, now, dur)
 			else
 				local fExt = getMobBodyExtents(handle)
+				local mobId = typeof(handle) == "Instance" and handle:GetAttribute("MobId") or nil
+				local isFP = typeof(handle) == "Instance" and handle:GetAttribute("FinalPhase") == true
+				local atk = (type(mobId) == "string" and type(PE.getMobAttack) == "function")
+					and (PE.getMobAttack(mobId, "Charge", isFP) or PE.getMobAttack(mobId, "HornCharge", isFP))
+					or ((type(mobId) == "string" and PE.mobAttackDb[mobId]) and (PE.mobAttackDb[mobId].Charge or PE.mobAttackDb[mobId].HornCharge) or nil)
+				local scale = (typeof(handle) == "Instance" and tonumber(handle:GetAttribute("Scale"))) or 1
+				local defScale = (atk and tonumber(atk.defScale) and atk.defScale > 0) and atk.defScale or 1
+				local relScale = scale / defScale
+				local wid = ((atk and tonumber(atk.width)) or 8) * relScale
+				local spd = (atk and tonumber(atk.speed) and atk.speed > 0) and atk.speed or 42
 				activeCharges[handle] = {
-					handle = handle, source = "Charge", width = 8, speed = 42, frontExt = fExt,
+					handle = handle, source = "Charge", width = wid, speed = spd, frontExt = fExt,
 					startsAt = now, endsAt = now + dur + 0.1, unblockable = false, unparryable = false, preferDodge = false, hitFired = false,
 				}
 			end
@@ -3164,20 +3177,90 @@ do (function()
 	local COL_ARMED   = Color3.fromRGB(56, 189, 248)
 	local COL_DODGE   = Color3.fromRGB(244, 63, 94)
 
-	local function getChargeTrace(handle, ch)
+	local function getChargeTrace(handle, ch, now)
 		local acf = getActorCF(handle)
 		if not acf then return nil end
+		local tNow = now or os.clock()
 		local rawVel = getActorVel(handle)
 		local flatRawVel = Vector3.new(rawVel.X, 0, rawVel.Z)
 		local flatLook = Vector3.new(acf.LookVector.X, 0, acf.LookVector.Z)
-		local dir = (flatRawVel.Magnitude >= (ch.speed * 0.45)) and flatRawVel.Unit
-			or (flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1))
-		return acf.Position + dir * (ch.frontExt or 0), dir * math.max(flatRawVel.Magnitude, ch.speed),
-			math.clamp(ch.width * 0.45, 3.8, 14.0)
+		local vel
+		if tNow >= (ch.startsAt or 0) and flatRawVel.Magnitude >= (ch.speed * 0.35) then
+			local rawDir = flatRawVel.Unit
+			local clampedSpd = math.clamp(flatRawVel.Magnitude, ch.speed * 0.65, ch.speed * 1.15)
+			local sampleVel = rawDir * clampedSpd
+			if not ch.smoothVel then
+				ch.smoothVel = sampleVel
+				ch.lastVelAt = tNow
+			elseif (tNow - (ch.lastVelAt or 0)) >= 0.008 then
+				ch.smoothVel = ch.smoothVel:Lerp(sampleVel, 0.45)
+				ch.lastVelAt = tNow
+			end
+			vel = ch.smoothVel
+		else
+			ch.smoothVel = nil
+			ch.lastVelAt = nil
+			local lookDir = flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1)
+			vel = lookDir * ch.speed
+		end
+		local dir = vel.Magnitude > 0.05 and vel.Unit or (flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1))
+		return acf.Position + dir * (ch.frontExt or 0), vel,
+			math.clamp(ch.width * 0.45, 3.8, 14.0), acf.Position, dir
 	end
 
 	local function getChargeLookahead(parryWin)
 		return math.max(0.95, parryWin + 0.50)
+	end
+
+	local function computeSweptChargeContact(handle, ch, hrpPos, hrpVel, maxHorizon, now)
+		local frontPos, chargeVel, effRad, bodyCenter, dir = getChargeTrace(handle, ch, now)
+		if not frontPos or not bodyCenter then return nil end
+		if math.abs(frontPos.Y - hrpPos.Y) > 24 then return nil end
+		local waitBeforeStart = math.max(0, (ch.startsAt or now) - now)
+		local effTtc = nil
+		local rel = Vector3.new(hrpPos.X - bodyCenter.X, 0, hrpPos.Z - bodyCenter.Z)
+		local along = rel:Dot(dir)
+		local perpSq = math.max(0, rel:Dot(rel) - along * along)
+		local contactRad = effRad + 2.2
+		if waitBeforeStart <= 0.18 and along >= 0 and along <= ((ch.frontExt or 0) + contactRad * 0.65) and perpSq <= (contactRad * contactRad) then
+			effTtc = waitBeforeStart
+		else
+			local remHorizon = math.max(0.05, (maxHorizon or 2.0) - waitBeforeStart)
+			local ttc = computeChargeTTC2D(frontPos, chargeVel, effRad, hrpPos, hrpVel, 2.2, remHorizon, 24)
+			if ttc then
+				effTtc = ttc + waitBeforeStart
+			end
+		end
+		if not effTtc or (now + effTtc) > ((ch.endsAt or (now + 1.0)) + 0.12) then
+			return nil
+		end
+		return effTtc, bodyCenter, chargeVel, effRad
+	end
+
+	local function refreshSweptChargeItem(item, hrpPos, hrpVel, now)
+		local ch = item.chargeRec
+		if not ch or not ch.handle or not ch.handle.Parent or now >= (ch.endsAt or 0) or isFriendlyOrDead(ch.handle) then
+			if ch then ch.pendingThreat = nil end
+			return false
+		end
+		local effTtc, bodyCenter, chargeVel, effRad = computeSweptChargeContact(ch.handle, ch, hrpPos, hrpVel, 2.2, now)
+		if bodyCenter then
+			item.dist = Vector3.new(bodyCenter.X - hrpPos.X, 0, bodyCenter.Z - hrpPos.Z).Magnitude
+		end
+		if effTtc then
+			item.hitAt = now + math.max(0.01, effTtc)
+			item.chargeOnCourse = true
+			if item.geo then
+				item.geo.shape = "lane"
+				item.geo.width = ch.width
+				item.geo.range = math.clamp(effTtc * chargeVel.Magnitude + effRad + 2.5, 6, 42) + (ch.frontExt or 0)
+				item.geo.ignoreY = true
+			end
+		else
+			item.chargeOnCourse = false
+			item.hitAt = math.max(item.hitAt or now, ch.endsAt or now)
+		end
+		return true
 	end
 
 	local function updateHitboxVisuals(now, parryWin)
@@ -3365,31 +3448,24 @@ do (function()
 			if now >= ch.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
 				activeCharges[handle] = nil
 			elseif now >= ch.startsAt - math.max(0.30, parryOpenWindow + 0.12) and not ch.hitFired then
-				local frontPos, chargeVel, effRad = getChargeTrace(handle, ch)
-				if frontPos then
-					local waitBeforeStart = math.max(0, ch.startsAt - now)
-					local chargeLookahead = getChargeLookahead(parryOpenWindow)
-					local ttc = computeChargeTTC2D(frontPos, chargeVel, effRad, hrp.Position, hrp.AssemblyLinearVelocity, 2.2, chargeLookahead, 24)
-					local effTtc = ttc and (ttc + waitBeforeStart) or nil
-					local dXZ = Vector3.new(frontPos.X - hrp.Position.X, 0, frontPos.Z - hrp.Position.Z).Magnitude
-					if math.abs(frontPos.Y - hrp.Position.Y) <= 24 and waitBeforeStart <= 0.16 and now >= ch.startsAt - math.min(parryOpenWindow, 0.22) and dXZ <= math.clamp(ch.width * 0.5 + 1.5, 4.0, 10.0) then
-						effTtc = math.min(effTtc or waitBeforeStart, waitBeforeStart)
-					end
-					if effTtc and effTtc <= (parryOpenWindow + 0.07) then
-						local queued = enqueueThreat({
-							attacker    = handle,
-							source      = ch.source,
-							geoSource   = "SWEPT_CHARGE_TTC",
-							geo         = { shape = "circle", range = ch.width + 8, offset = 0, ignoreY = true },
-							hitAt       = now + math.max(0.02, effTtc),
-							forceDodge  = ch.unparryable == true,
-							preferDodge = ch.preferDodge == true,
-							unblockable = ch.unblockable == true,
-							unparryable = ch.unparryable == true,
-						})
-						ch.pendingThreat = queued
-						ch.hitFired = queued ~= nil
-					end
+				local chargeLookahead = math.max(getChargeLookahead(parryOpenWindow), 1.40)
+				local effTtc, _, chargeVel, effRad = computeSweptChargeContact(handle, ch, hrp.Position, hrp.AssemblyLinearVelocity, chargeLookahead, now)
+				if effTtc and effTtc <= math.max(parryOpenWindow + 0.22, 0.45) then
+					local queued = enqueueThreat({
+						attacker       = handle,
+						source         = ch.source,
+						geoSource      = "SWEPT_CHARGE_TTC",
+						geo            = { shape = "lane", range = math.clamp(effTtc * chargeVel.Magnitude + effRad + 2.5, 6, 42) + (ch.frontExt or 0), width = ch.width, offset = 0, ignoreY = true },
+						hitAt          = now + math.max(0.01, effTtc),
+						chargeRec      = ch,
+						chargeOnCourse = true,
+						forceDodge     = ch.unparryable == true,
+						preferDodge    = ch.preferDodge == true,
+						unblockable    = ch.unblockable == true,
+						unparryable    = ch.unparryable == true,
+					})
+					ch.pendingThreat = queued
+					ch.hitFired = queued ~= nil
 				end
 			end
 		end
@@ -3454,8 +3530,9 @@ do (function()
 			end
 		end
 
-		-- Refresh dynamic ring & wave arrival times BEFORE table.sort so queue priority is never stale!
-		for _, item in ipairs(queue) do
+		-- Refresh dynamic ring, wave & swept-charge arrival times BEFORE table.sort so queue priority is never stale!
+		for i = #queue, 1, -1 do
+			local item = queue[i]
 			if item.ringSpeed and item.ringStartAt and item.fixedOriginCF then
 				local dRing = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(item.fixedOriginCF.Position.X, 0, item.fixedOriginCF.Position.Z)).Magnitude
 				if item.ringInward == true then
@@ -3467,6 +3544,10 @@ do (function()
 			elseif item.waveSpeed and item.waveStartAt and item.fixedOriginCF then
 				local dWave = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(item.fixedOriginCF.Position.X, 0, item.fixedOriginCF.Position.Z)).Magnitude
 				item.hitAt = item.waveStartAt + math.max((dWave - (item.waveFrom or 0)) / math.max(item.waveSpeed, 1), 0)
+			elseif item.geoSource == "SWEPT_CHARGE_TTC" and item.chargeRec and not item.handled then
+				if not refreshSweptChargeItem(item, hrp.Position, hrp.AssemblyLinearVelocity, now) then
+					table.remove(queue, i)
+				end
 			end
 		end
 
@@ -3564,31 +3645,9 @@ do (function()
 		if hrp then
 			for handle, ch in pairs(activeCharges) do
 				if not ch.hitFired and now < ch.endsAt and handle.Parent and not isFriendlyOrDead(handle) then
-					local acf = getActorCF(handle)
-					if acf and math.abs(acf.Position.Y - hrp.Position.Y) <= 24 then
-						local waitStart = math.max(0, ch.startsAt - now)
-						if waitStart <= cap then
-							local curDistXZ = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z).Magnitude
-							if curDistXZ <= (ch.width * 0.5 + 8.5 + (ch.frontExt or 0)) then
-								if not soonest or waitStart < soonest then
-									soonest = waitStart
-								end
-							else
-								local rawVel = getActorVel(handle)
-								local flatRawVel = Vector3.new(rawVel.X, 0, rawVel.Z)
-								local flatLook = Vector3.new(acf.LookVector.X, 0, acf.LookVector.Z)
-								local dir = (flatRawVel.Magnitude >= (ch.speed * 0.45)) and flatRawVel.Unit or (flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1))
-								local chargeVel = dir * math.max(flatRawVel.Magnitude, ch.speed)
-								local frontPos = acf.Position + dir * (ch.frontExt or 0)
-								local ttc = computeChargeTTC2D(frontPos, chargeVel, ch.width * 0.5 + 1.5, hrp.Position, hrp.AssemblyLinearVelocity, 3.0, cap, 24)
-								if ttc then
-									local eta = ttc + waitStart
-									if eta <= cap and (not soonest or eta < soonest) then
-										soonest = eta
-									end
-								end
-							end
-						end
+					local eta = computeSweptChargeContact(handle, ch, hrp.Position, hrp.AssemblyLinearVelocity, cap, now)
+					if eta and eta <= cap and (not soonest or eta < soonest) then
+						soonest = eta
 					end
 				end
 			end
@@ -3689,9 +3748,7 @@ do (function()
 		end
 
 		mkBtn("Export", -136, 44, function()
-			local ok = PE.saveLogsToFile()
-			if type(setclipboard) == "function" then pcall(setclipboard, PE.exportLogsJSON()) end
-			notify("Parry Telemetry", ok and "Exported JSON to file + clipboard" or "Copied JSON to clipboard", 2.5)
+			notify("AP Telemetry", PE.exportStatus(), 2.5)
 		end)
 		mkBtn("Reset", -88, 42, function() PE.resetCalibrations() end)
 		mkBtn("Clear", -42, 36, function() PE.clearLogs() end)

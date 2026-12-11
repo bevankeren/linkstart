@@ -101,15 +101,8 @@ do (function()
 	end
 
 	local function getFishWebhookUrl()
-		local custom = tostring(S.fish.webhookUrl or "")
-		if custom ~= "" and custom:find("^https://discord") then
-			return custom
-		end
-		local globalUrl = tostring(S.guard.webhookUrl or "")
-		if globalUrl ~= "" and globalUrl:find("^https://discord") then
-			return globalUrl
-		end
-		return ""
+		-- Never redirect fishing details to an unrelated webhook.
+		return tostring(S.fish.webhookUrl or "")
 	end
 
 	local function formatFishInt(n)
@@ -163,13 +156,12 @@ do (function()
 		local corr = (ClientCtx.MovementStatus and ClientCtx.MovementStatus.serverCorrections) or 0
 		return ClientCtx.sendWebhook(title, desc, colorDec, {
 			url             = url,
-			force           = true,
+			channel         = "fish",
 			username        = isCardinal and "Fluffy · CARDINAL ALERT" or "Fluffy · Auto Fish",
 			authorName      = (ex and ex.authorName) or (("Fluffy Auto Fish · %s (Lv.%d)"):format(pName, lv)),
 			footerText      = (ex and ex.footerText) or (("Fluffy Link Start · Anti-Detect %d Corr · Place %s"):format(corr, tostring(game.PlaceId))),
 			fields          = fields,
-			content         = (type(contentStr) == "string" and contentStr ~= "") and contentStr or (isCardinal and "@everyone" or nil),
-			allowedMentions = isCardinal and { parse = { "everyone" } } or nil,
+			content         = contentStr,
 		})
 	end
 
@@ -453,14 +445,11 @@ do (function()
 						local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
 						local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
 						local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-						local floorN = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
 						local bagItem = countFishInv(itemId)
 						local bagCarp = countFishInv("BlueCarp")
 						local bagGrilled = countFishInv("GrilledCarp")
 						local bagHearts = countFishInv("LifeCrystal")
 						local perfPct = FS.catches > 0 and math.floor(((FS.perfects or 0) / FS.catches) * 100) or 0
-						local jobShort = tostring(game.JobId or ""):sub(1, 8)
-						if jobShort == "" then jobShort = "local" end
 						local uptimeStr = formatFishUptime(os.clock() - (FS.startTime > 0 and FS.startTime or now))
 
 						sendFishWebhook(whKind, title, desc, color, {
@@ -469,7 +458,6 @@ do (function()
 							{ name = "📈 Sesi & Perfect", value = ("**%d** fish (**%d**/hr) · Perf **%d%%**"):format(FS.catches, FS.fishPerHour, perfPct), inline = true },
 							{ name = "🎒 Stok Tas", value = ("%s: **%d** · Carp: **%d** · Grilled: **%d** · ❤️: **%d**"):format(dispName, bagItem, bagCarp, bagGrilled, bagHearts), inline = false },
 							{ name = "⏱️ Uptime & Mode", value = ("%s · %s"):format(uptimeStr, getFishModeBadge()), inline = true },
-							{ name = "🌐 Server", value = ("Floor **%d** · `%s`"):format(floorN, jobShort), inline = true },
 						})
 					end)
 				elseif evName == "Stop" then
@@ -505,8 +493,6 @@ do (function()
 							local bagCarp = countFishInv("BlueCarp")
 							local perfPct = FS.catches > 0 and math.floor(((FS.perfects or 0) / FS.catches) * 100) or 0
 							local uptimeStr = formatFishUptime(os.clock() - (FS.startTime > 0 and FS.startTime or now))
-							local jobShort = tostring(game.JobId or ""):sub(1, 8)
-							if jobShort == "" then jobShort = "local" end
 							notify("CARDINAL HEART!", "Fished up a Cardinal Heart (+1 Life Crystal)!", 8)
 							sendFishWebhook("cardinal", "❤️ CARDINAL HEART DROPPED! (0.2%)", ("> **%s** (Lv.%d) baru saja mendapatkan **Cardinal Heart (`LifeCrystal` x%d)** (+1 Extra Life)!\n> Segera cek akun atau pindahkan bila perlu."):format(pName, lv, cnt), 15418782, {
 								{ name = "👤 Account", value = ("**%s** (Lv.%d · F%d)"):format(pName, lv, floorN), inline = true },
@@ -516,9 +502,8 @@ do (function()
 								{ name = "📊 Sesi", value = ("**%d** fish (**%d**/hr) · Perf **%d%%**"):format(FS.catches, FS.fishPerHour, perfPct), inline = true },
 								{ name = "🐟 Rare & 2x", value = ("Carp: **%d** · 2x: **%d** · Hearts: **%d**"):format(bagCarp, FS.doubles or 0, FS.cardinals or 0), inline = true },
 								{ name = "⏱️ Uptime & Mode", value = ("%s · %s"):format(uptimeStr, getFishModeBadge()), inline = true },
-								{ name = "🌐 Server", value = ("`%s`"):format(jobShort), inline = true },
 							}, {
-								content = ("@everyone ❤️ **CARDINAL HEART (`LifeCrystal` x%d) DROPPED di %s!**"):format(cnt, pName),
+								content = ("❤️ **CARDINAL HEART (`LifeCrystal` x%d) DROPPED di %s!**"):format(cnt, pName),
 								authorName = "Fluffy Link Start · JACKPOT ALERT (0.2%)",
 							})
 						end
@@ -561,7 +546,7 @@ do (function()
 		skill = skill or "Mining"
 		local lsd = LS.shared("LifeSkillData")
 		local inv = LS.ps("InventoryState")
-		if not (lsd and inv and type(inv.items) == "table") then return false end
+		if not (lsd and inv and type(inv.items) == "table" and next(inv.items)) then return nil end
 		local needTool = lsd.Tools and lsd.Tools[skill]
 		if not needTool then return true end
 		local function hasItem(id)
@@ -572,14 +557,18 @@ do (function()
 		end
 		if type(lsd.bestTool) == "function" then
 			local ok, res = pcall(lsd.bestTool, skill, hasItem)
-			if ok then return res ~= nil end
+			if not ok then return nil end
+			return res ~= nil
 		end
-		return hasItem(needTool)
+		if hasItem(needTool) then return true end
+		return nil
 	end
 
 	local function ensureGatherTool(skill, abortFn)
 		skill = skill or "Mining"
-		if hasMiningTool(skill) then return true end
+		local owned = hasMiningTool(skill)
+		if owned == nil then return false end
+		if owned then return true end
 		local lsd = LS.shared("LifeSkillData")
 		local idata = LS.shared("ItemData")
 		local sdata = LS.shared("ShopData")
@@ -587,7 +576,7 @@ do (function()
 		local toolId = (lsd and lsd.Tools and lsd.Tools[skill]) or "Pickaxe"
 		local toolDef = idata and type(idata.Items) == "table" and idata.Items[toolId]
 		local price = (toolDef and (tonumber(toolDef.price) or tonumber(toolDef.cost))) or 200
-		if S.gather.autoBuyTool == false then
+		if S.gather.autoBuyTool ~= true then
 			GS.status = "Missing " .. toolId
 			return false
 		end
@@ -621,30 +610,22 @@ do (function()
 			toolBuyCooldownUntil = os.clock() + 20
 			return false
 		end
+		if not isAliveEpoch() or not S.gather.enabled or not S.gather.autoBuyTool
+			or (abortFn and abortFn()) or hasMiningTool(skill) ~= false then return false end
+		-- Never retry an unconfirmed purchase automatically.
+		toolBuyCooldownUntil = math.huge
 		pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", npcDef.shop, toolId)
 		local dl = os.clock() + 1.8
 		while os.clock() < dl and isAliveEpoch() do
 			if hasMiningTool(skill) then break end
 			task.wait(0.15)
 		end
-		if not hasMiningTool(skill) and rem.QuestRequest then
-			if ClientCtx.QuestRunner then ClientCtx.QuestRunner.desiredAction = "OpenShop" end
-			pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
-			task.wait(0.6)
-			if ClientCtx.QuestRunner then ClientCtx.QuestRunner.desiredAction = nil end
-			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", npcDef.shop, toolId)
-			local d2 = os.clock() + 1.8
-			while os.clock() < d2 and isAliveEpoch() do
-				if hasMiningTool(skill) then break end
-				task.wait(0.15)
-			end
-			pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
-		end
 		if hasMiningTool(skill) then
-			notify("Auto Mine", ("Bought %s (%d Col)!"):format(tostring(toolDef and toolDef.name or toolId), price), 3.5)
+			toolBuyCooldownUntil = 0
+			notify("Auto Mine", "Tool in inventory: " .. tostring(toolId), 3.5)
 			return true
 		end
-		toolBuyCooldownUntil = os.clock() + 25
+		GS.status = "Tool purchase unconfirmed; check bag"
 		return false
 	end
 
@@ -1164,7 +1145,12 @@ do (function()
 		return hrp ~= nil and flatDist(hrp.Position, bCF.Position) <= 22
 	end
 
+	local refreshRevision = 0
 	local function refreshBazaarPrices(allowTravel)
+		refreshRevision = refreshRevision + 1
+		local revision = refreshRevision
+		local bs = ClientCtx.BazaarState
+		bs.slotsFresh = false
 		local rem = LS.getRemotes()
 		local baz = rem and rem.BazaarRequest
 		if not baz then return false, "No BazaarRequest remote" end
@@ -1177,7 +1163,8 @@ do (function()
 		end
 		local mp = ClientCtx.MarketPrices
 		local okB, bRes = pcall(baz.InvokeServer, baz, "Browse", mp.version or 0)
-		if not (okB and type(bRes) == "table" and bRes.ok) then
+		if revision ~= refreshRevision then return false, "Refresh superseded" end
+		if not (okB and type(bRes) == "table" and bRes.ok and (bRes.same or type(bRes.groups) == "table")) then
 			local msg = (type(bRes) == "table" and bRes.message) or "Stand near Bazaar Broker (<=24m)"
 			ClientCtx.BazaarState.status = msg
 			return false, msg
@@ -1197,10 +1184,14 @@ do (function()
 		end
 		mp.updatedAt = os.clock()
 		local okM, mRes = pcall(baz.InvokeServer, baz, "Mine")
-		if okM and type(mRes) == "table" and mRes.ok then
-			ClientCtx.BazaarState.activeListings = type(mRes.listings) == "table" and #mRes.listings or 0
-			ClientCtx.BazaarState.maxListings = tonumber(mRes.max) or 10
+		if revision ~= refreshRevision then return false, "Refresh superseded" end
+		if not (okM and type(mRes) == "table" and mRes.ok and type(mRes.listings) == "table"
+			and tonumber(mRes.max) and tonumber(mRes.max) > 0) then
+			bs.status = "Listing slots unavailable"
+			return false, bs.status
 		end
+		bs.activeListings, bs.maxListings = #mRes.listings, tonumber(mRes.max)
+		bs.slotsFresh = true
 		local stNow = tostring(ClientCtx.BazaarState.status or "")
 		if stNow == "" or stNow == "Idle" or stNow == "Syncing" or stNow:find("Synced", 1, true) or stNow:find("Stand near", 1, true) then
 			ClientCtx.BazaarState.status = "Ready"
@@ -1235,18 +1226,17 @@ do (function()
 			if type(it) == "table" and type(it.id) == "string" and it.uid
 				and ClientCtx.BAZAAR_ORE_WHITELIST[it.id]
 				and S.gather.bazaarItems[it.id] == true
-				and not it.locked and it.mark == nil then
+				and not it.locked and not it.favorite and not it.bound and not it.equipped and it.mark == nil then
 				local def = itemsTbl[it.id]
-				if type(def) == "table" and def.kind ~= "Tool" and def.kind ~= "Weapon" and def.kind ~= "Armor" then
-					local why = nil
-					if bazCfg and type(bazCfg.whyNot) == "function" then
-						local okW, msgW = pcall(bazCfg.whyNot, def, false, nil, false, false)
-						if okW then why = msgW end
-					end
-					if not why then
-						local q = math.max(1, tonumber(it.count) or 1)
-						byItem[it.id] = (byItem[it.id] or 0) + q
-						eligible[#eligible + 1] = { item = it, def = def, count = q }
+				if type(def) == "table" and def.kind == "Material" and not def.memoryId and not def.slot then
+					local q = tonumber(it.count)
+					if q and q > 0 and q % 1 == 0 and (it.qty == nil or tonumber(it.qty) == q)
+						and not def.bound and bazCfg and type(bazCfg.whyNot) == "function" then
+						local ok, why = pcall(bazCfg.whyNot, def, false, nil, false, false)
+						if ok and why == nil then
+							byItem[it.id] = (byItem[it.id] or 0) + q
+							eligible[#eligible + 1] = { id = it.id, uid = it.uid, def = def, count = q }
+						end
 					end
 				end
 			end
@@ -1260,11 +1250,28 @@ do (function()
 		if not hasReadyItem then return {} end
 		local filtered = {}
 		for _, e in ipairs(eligible) do
-			if (byItem[e.item.id] or 0) >= minStack then
+			if (byItem[e.id] or 0) >= minStack then
 				filtered[#filtered + 1] = e
 			end
 		end
 		return filtered
+	end
+
+	local function stillEligible(entry, fresh)
+		for _, other in ipairs(fresh) do
+			if entry.uid == other.uid and entry.id == other.id and entry.count == other.count then return true end
+		end
+		return false
+	end
+
+	local function listingQuote(price, qty, config)
+		local floor = math.max(300, tonumber(config and config.MinListPrice) or 300)
+		if price < floor or price > (tonumber(config and config.MaxPrice) or 9999999)
+			or price % 1 ~= 0 or qty < 1 or qty % 1 ~= 0 then return nil end
+		local gross = price * qty
+		local fee = math.max(tonumber(config and config.FeeMin) or 25,
+			math.ceil(gross * (tonumber(config and config.FeeShare) or 0.03)))
+		return gross, fee
 	end
 
 	local function runBazaarOreSell(manual)
@@ -1309,24 +1316,15 @@ do (function()
 			local mp = ClientCtx.MarketPrices.items
 			local undercut = math.max(0, math.floor(tonumber(S.gather.bazaarUndercut) or 1))
 			local minPriceCfg = math.max(0, math.floor(tonumber(S.gather.bazaarMinFloor) or 0))
-			local capMin = (bazCfg and tonumber(bazCfg.MinPrice)) or 1
-			local capMax = (bazCfg and tonumber(bazCfg.MaxPrice)) or 9999999
+			local revision = refreshRevision
 			local slotsLeft = bs.maxListings - bs.activeListings
-			local listedStacks, listedQty, estTotal = 0, 0, 0
-			local inv = LS.ps("InventoryState")
-
-			local function stillHasUid(uid)
-				if not (inv and type(inv.items) == "table") then return false end
-				for _, it in ipairs(inv.items) do
-					if type(it) == "table" and it.uid == uid then return true end
-				end
-				return false
-			end
-
+			local listedStacks, listedQty, estTotal, fees = 0, 0, 0, 0
+			local warning
 			for _, entry in ipairs(stacks) do
 				if slotsLeft <= 0 or abortFn() then break end
-				if stillHasUid(entry.item.uid) then
-					local id = entry.item.id
+				if not bs.slotsFresh or revision ~= refreshRevision then break end
+				if stillEligible(entry, getEligibleBazaarOreStacks(manual == true)) then
+					local id = entry.id
 					local npcSell = tonumber(entry.def.sell) or 1
 					local safeFloor = minPriceCfg > 0 and minPriceCfg or math.max(npcSell * 4, 25)
 					local mLow = mp[id] and tonumber(mp[id].lowest)
@@ -1336,18 +1334,29 @@ do (function()
 					else
 						unitPrice = math.max(safeFloor, npcSell * 25)
 					end
-					unitPrice = math.clamp(math.floor(unitPrice), capMin, capMax)
+					unitPrice = math.floor(unitPrice)
+					local gross, fee = listingQuote(unitPrice, entry.count, bazCfg)
+					if not gross then
+						warning = "Price outside listing limits; price unchanged"
+						break
+					end
+					if abortFn() or not bs.slotsFresh or revision ~= refreshRevision then break end
 
 					bs.status = ("Listing %dx %s @ %dc"):format(entry.count, tostring(entry.def.name or id), unitPrice)
-					local okL, lRes = pcall(baz.InvokeServer, baz, "List", entry.item.uid, entry.count, unitPrice)
+					local okL, lRes = pcall(baz.InvokeServer, baz, "List", entry.uid, entry.count, unitPrice)
 					if okL and type(lRes) == "table" and lRes.ok then
 						listedStacks = listedStacks + 1
 						listedQty = listedQty + entry.count
-						estTotal = estTotal + (entry.count * unitPrice)
+						estTotal, fees = estTotal + gross, fees + fee
 						slotsLeft = slotsLeft - 1
 						bs.activeListings = bs.activeListings + 1
 						task.wait(0.28)
 					else
+						if not okL or type(lRes) ~= "table" or lRes.ok == nil then
+							warning = "Listing unconfirmed; review manually"
+							bazaarFullCooldownUntil = math.huge
+							break
+						end
 						bs.status = (type(lRes) == "table" and lRes.message) or "List Failed"
 						if tostring(bs.status):lower():find("max", 1, true) or tostring(bs.status):lower():find("full", 1, true) then
 							bazaarFullCooldownUntil = os.clock() + 120
@@ -1360,10 +1369,13 @@ do (function()
 			pcall(refreshBazaarPrices, false)
 			bs.lastTripAt = os.clock()
 			lastAutoBazaarAt = bs.lastTripAt
+			if warning then bs.status = warning end
 			if listedStacks > 0 then
 				bs.lastTripCol = estTotal
 				bs.totalListedCol = (bs.totalListedCol or 0) + estTotal
-				bs.status = ("Listed %d stacks (%d items) ~%d Col"):format(listedStacks, listedQty, estTotal)
+				bs.status = ("Listed %d stacks (%d items): gross %d, fee %d, net %d if sold"):format(
+					listedStacks, listedQty, estTotal, fees, estTotal - fees)
+				if warning then bs.status = bs.status .. " | " .. warning end
 				notify("Bazaar Auto Sell", bs.status, 4.5)
 				return true, bs.status
 			end
@@ -1807,16 +1819,33 @@ do (function()
 	end
 	ClientCtx.findNearestShoreSpot = findNearestShoreSpot
 
+	local rodIds = {
+		FishingRod = true, OakRod = true, SteelReelRod = true, MistwoodRod = true,
+		OxhornRod = true, MoonwakeRod = true, WorldboughRod = true,
+	}
+
+	-- Only explicit absence can authorize buying. Resolve the held rod before any other one.
 	local function findRodUidInInv()
 		local inv = LS.ps("InventoryState")
-		if type(inv) == "table" and type(inv.items) == "table" then
-			for _, it in ipairs(inv.items) do
-				if type(it) == "table" and it.id == "FishingRod" then
-					return it.uid
-				end
+		if not (inv and type(inv.items) == "table" and next(inv.items)) then return nil, "loading" end
+		local ch = getChar()
+		local held = ch and ch:GetAttribute("HeldItem")
+		local heldUid = ch and ch:GetAttribute("HeldUid")
+		local first
+		for _, it in pairs(inv.items) do
+			if type(it) ~= "table" or type(it.id) ~= "string" or it.id == "" or not it.uid then
+				return nil, "unknown"
+			end
+			if rodIds[it.id] then
+				if it.uid == heldUid or (not heldUid and it.id == held) then return it.uid, "held" end
+				first = first or it.uid
+			elseif it.id:match("Rod$") then
+				return nil, "unknown"
 			end
 		end
-		return nil
+		if first then return first, "owned" end
+		if not ch or rodIds[held] then return nil, "unknown" end
+		return nil, "none"
 	end
 
 	function countFishInv(itemId)
@@ -1832,106 +1861,10 @@ do (function()
 		return total
 	end
 
-	local fishStreakClaimed = false
 	local savedFishShoreCF = nil
 	local fishLastCookCheckAt = 0
 	local fishLastJoeCheckAt = 0
 	local tryTurnInFreshBait
-
-	-- Fresh-account 0-Col -> 150-Col bootstrap so Auto Fish works out-of-the-box at Lv.1!
-	-- 1) Free Daily Streak (+25 Col), 2) Zero-combat LostByTheLake (+160 Col + 800 XP + 3 Heal Potions!),
-	-- 3) Zero-combat LunchForTheWoodpile (+32 Col), 4) Fallback: Lv.1 FrenzyBoar outside North Gate.
-	local function tryBootstrapRodCol()
-		local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-		if col >= 150 then return true end
-		local rem = LS.getRemotes()
-		local abortFn = function() return (not S.fish.enabled) or isGuardPaused() end
-		releaseUndergroundFish(true)
-
-		-- Step 1: Instant free Daily Streak gift (+25 Col)
-		if not fishStreakClaimed and rem and rem.DailyRequest then
-			fishStreakClaimed = true
-			pcall(rem.DailyRequest.FireServer, rem.DailyRequest, "Streak")
-			task.wait(0.35)
-			if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) >= 150 then return true end
-		end
-
-		local qs = LS.ps("QuestState")
-		local qr = ClientCtx.QuestRunner
-		local talkNpc = ClientCtx.talkToNPC
-
-		-- Step 2: Zero-combat Lv.1 LostByTheLake (Ada -> LostNell -> Ada = +160 Col!)
-		if qs and type(qs.quests) == "table" and type(talkNpc) == "function" then
-			local lq = qs.quests.LostByTheLake
-			if type(lq) == "table" and lq.state ~= "done" then
-				if qr then qr.desiredQuestId = "LostByTheLake" end
-				if lq.state == "available" then
-					FS.status = "Bootstrap: Accept Lost by Lake (160 Col)"
-					talkNpc("Ada", abortFn)
-					task.wait(0.6)
-					return false
-				elseif lq.state == "active" then
-					local carrying = LocalPlayer:GetAttribute("Carrying")
-					if carrying == "Nell" then
-						FS.status = "Bootstrap: Carry Nell -> Ada (160 Col)"
-						talkNpc("Ada", abortFn)
-					else
-						FS.status = "Bootstrap: Pick Up Nell (160 Col)"
-						talkNpc("LostNell", abortFn)
-					end
-					task.wait(0.6)
-					return false
-				elseif lq.state == "ready" then
-					FS.status = "Bootstrap: Turn-In Lost by Lake"
-					talkNpc("Ada", abortFn)
-					task.wait(0.6)
-					return false
-				end
-			end
-
-			-- Step 3: Zero-combat LunchForTheWoodpile (Cook -> LumberjackRolf = +32 Col)
-			local lunch = qs.quests.LunchForTheWoodpile
-			if type(lunch) == "table" and lunch.state ~= "done" then
-				if qr then qr.desiredQuestId = "LunchForTheWoodpile" end
-				if lunch.state == "available" or lunch.state == "ready" then
-					FS.status = "Bootstrap: Lunch Delivery (+32 Col)"
-					talkNpc("Cook", abortFn)
-					task.wait(0.6)
-					return false
-				elseif lunch.state == "active" then
-					FS.status = "Bootstrap: Deliver Stew -> Rolf"
-					talkNpc("LumberjackRolf", abortFn)
-					task.wait(0.6)
-					return false
-				end
-			end
-		end
-
-		-- Step 4: Fallback grind Lv.1 FrenzyBoar at F1 North Gate until Col >= 150
-		FS.status = ("Bootstrap Col (%d/150)"):format(col)
-		local bestBoar, bestD = nil, math.huge
-		local hrp = getHRP()
-		local myPos = hrp and hrp.Position or Vector3.zero
-		for _, h in ipairs(ClientCtx.getAllMobs and ClientCtx.getAllMobs(nil) or {}) do
-			if ClientCtx.getMobId and ClientCtx.getMobId(h) == "FrenzyBoar" and ClientCtx.isMobAlive and ClientCtx.isMobAlive(h) then
-				local mcf = ClientCtx.getMobCF and ClientCtx.getMobCF(h)
-				if mcf then
-					local d = (mcf.Position - myPos).Magnitude
-					if d < bestD then bestBoar, bestD = h, d end
-				end
-			end
-		end
-		if bestBoar and ClientCtx.Combat and type(ClientCtx.Combat.engageTargetStep) == "function" then
-			ClientCtx.Combat.engageTargetStep(bestBoar, 0.05, function() return S.fish.enabled and (tonumber(LocalPlayer:GetAttribute("Col")) or 0) < 150 end)
-			return false
-		end
-		local zcf = ClientCtx.getSpawnZoneCFrame and ClientCtx.getSpawnZoneCFrame("F1 North Gate")
-		if zcf and hrp and (zcf.Position - hrp.Position).Magnitude > 25 then
-			moveToCFrame(zcf + Vector3.new(0, 2, 0), nil, abortFn)
-		end
-		task.wait(0.4)
-		return false
-	end
 
 	local function findNearestCookStationPos(myPos)
 		local bestPos, bestD = nil, math.huge
@@ -1967,7 +1900,7 @@ do (function()
 	--   and batch-cook up to 10 at a time until Cooking 40 is reached!
 	-- * Once CookingSkill >= 40: when GrilledCarp == 0 and BlueCarp >= 1 (or BlueCarp >= 5), batch-cook BlueCarp -> GrilledCarp (+8 FishingLuck)!
 	local function tryAutoCookFish()
-		if not S.fish.autoCookFish then return false end
+		if not S.fish.autoCookFish or FS.cookUnconfirmed then return false end
 		local now = os.clock()
 		if (now - fishLastCookCheckAt) < 4.0 then return false end
 		fishLastCookCheckAt = now
@@ -2023,16 +1956,23 @@ do (function()
 		local function cookBatch(recipeId, itemId, perMake, maxBatches)
 			local batches = math.min(math.floor(countFishInv(itemId) / perMake), maxBatches or maxBatch, maxBatch)
 			if batches < 1 then return false end
+			if not S.fish.autoCookFish or not S.fish.enabled or isGuardPaused() then return false end
 			local before = countFishInv(itemId)
+			local outputBefore = countFishInv(recipeId)
 			FS.status = ("Cooking %s x%d (Prof %d)"):format(recipeId, batches, tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0)
-			pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Craft", recipeId, batches)
+			local ok = pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Craft", recipeId, batches)
 			local dl = os.clock() + 3.2
-			while os.clock() < dl and isAliveEpoch() and S.fish.enabled do
-				if countFishInv(itemId) < before then break end
+			while ok and os.clock() < dl and isAliveEpoch() and S.fish.enabled and S.fish.autoCookFish do
+				if countFishInv(itemId) <= before - batches * perMake and countFishInv(recipeId) > outputBefore then
+					task.wait(0.25)
+					return true
+				end
 				task.wait(0.15)
 			end
-			task.wait(0.25)
-			return true
+			-- No acknowledgement: don't let the next polling cycle submit another batch.
+			FS.cookUnconfirmed = true
+			notify("Cooking", "Batch unconfirmed. Check inventory before re-enabling cooking.", 5)
+			return false
 		end
 
 		local safetyLoops = 0
@@ -2057,6 +1997,8 @@ do (function()
 				end
 			end
 		end
+
+		if FS.cookUnconfirmed then return true end
 
 		-- FishermanJoe sits right next to the Lake Campfire (~14 studs away): cash in JoesSupper/FreshBait before returning!
 		if S.fish.autoFreshBait and S.fish.enabled and not isGuardPaused() then
@@ -2214,12 +2156,11 @@ do (function()
 	end
 
 	local function tryAutoBuyFishingRod()
-		if os.clock() < fishBuyCooldownUntil then return nil end
+		if S.fish.autoBuyRod ~= true or os.clock() < fishBuyCooldownUntil then return nil end
 		local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 		if col < 150 then
-			if not tryBootstrapRodCol() then
-				return nil
-			end
+			FS.status = "Rod requires 150 Col; no purchase"
+			return nil
 		end
 		local rem = LS.getRemotes()
 		if not (rem and rem.InventoryRequest) then return nil end
@@ -2266,13 +2207,21 @@ do (function()
 				return (not S.fish.enabled) or isGuardPaused()
 			end)
 			task.wait(0.25)
+			if not isAliveEpoch() or not S.fish.enabled or S.fish.autoBuyRod ~= true or isGuardPaused() then return nil end
+			local existing, state = findRodUidInInv()
+			if state ~= "none" then return existing end
+			if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) < 150 then return nil end
+			fishBuyCooldownUntil = math.huge
 			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", bestShop, "FishingRod")
 			task.wait(0.8)
 			local uid = findRodUidInInv()
 			if uid then
-				notify("Auto Fish", "Purchased Fishing Rod (150 Col).", 3)
+				fishBuyCooldownUntil = 0
+				notify("Auto Fish", "Rod found in inventory.", 3)
 				return uid
 			end
+			FS.status = "Purchase unconfirmed; check bag"
+			return nil
 		end
 		fishBuyCooldownUntil = os.clock() + 20
 		return nil
@@ -2282,7 +2231,7 @@ do (function()
 		local ch = getChar()
 		local rem = LS.getRemotes()
 		if not (ch and rodUid and rem and rem.InventoryRequest) then return false end
-		if ch:GetAttribute("HeldItem") == "FishingRod" then return true end
+		if rodIds[ch:GetAttribute("HeldItem")] == true then return true end
 		if ch:GetAttribute("Sheathed") ~= true and rem.CombatRequest then
 			pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
 			task.wait(0.20)
@@ -2290,10 +2239,10 @@ do (function()
 		pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Hold", rodUid)
 		local dl = os.clock() + 1.5
 		while os.clock() < dl and isAliveEpoch() do
-			if ch:GetAttribute("HeldItem") == "FishingRod" then return true end
+			if rodIds[ch:GetAttribute("HeldItem")] == true then return true end
 			task.wait(0.08)
 		end
-		return ch:GetAttribute("HeldItem") == "FishingRod"
+		return rodIds[ch:GetAttribute("HeldItem")] == true
 	end
 
 	local function tryEatFishingLuckFood()
@@ -2535,9 +2484,14 @@ do (function()
 			return
 		end
 
-		local rodUid = findRodUidInInv()
+		local rodUid, rodState = findRodUidInInv()
 		if not rodUid then
-			if S.fish.autoBuyRod then
+			if rodState ~= "none" then
+				FS.status = "Checking rod inventory"
+				task.wait(0.6)
+				return
+			end
+			if S.fish.autoBuyRod == true then
 				rodUid = tryAutoBuyFishingRod()
 			end
 			if not rodUid then

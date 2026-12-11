@@ -468,7 +468,7 @@ local S = {
 		autoSkills        = false,
 		skillMode         = "Priority",        -- "Priority" | "Sequence"
 		skillOrder        = "1,2,3,4",         -- Slot order for Priority / Sequence rotation
-		skillSlots        = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true },
+		skillSlots        = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true, ["5"] = true },
 		autoUnsheathe     = true,
 		autoCollectDrops  = true,
 		skipShelled       = true,
@@ -539,15 +539,16 @@ local S = {
 	level = {
 		enabled           = false,
 		mode              = "Smart (Quests + Mobs)", -- "Smart (Quests + Mobs)" | "Mobs Only"
-		targetLevel       = 0,                       -- 0 = No limit
+		targetLevel       = 0,                       -- 0 = current release cap
 		maxMobDelta       = 1,                       -- Max mob level above player level
 		includeBosses     = false,
 		autoSkills        = true,                    -- Automatically cast equipped hotbar weapon skills during Auto Leveling
-		autoRestock       = true,                    -- Auto restock Healing Potions when potions <= restockWhen
+		autoRestock       = false,                    -- Auto restock Healing Potions when potions <= restockWhen
 		restockWhen       = 1,                       -- Trigger restock when Healing Potions <= X
 		restockTarget     = 5,                       -- Buy up to Y Healing Potions on restock
-		autoSellForRestock= true,                    -- Auto sell safe junk if Col is short during restock
-		statBuild         = "Smart (Auto Trait)",    -- "Smart (Auto Trait)" | "Off" | "Balanced (Prowess+Survival)" | "Prowess" | "Survival" | "Agility" | "Intelligence" | ...
+		autoSellForRestock= false,                    -- Auto sell safe junk if Col is short during restock
+		allowGearChanges  = false,                    -- Session only: gear equip, craft/buy and repair
+		statBuild         = "Off",    -- "Smart (Auto Trait)" | "Off" | "Balanced (Prowess+Survival)" | "Prowess" | "Survival" | "Agility" | "Intelligence" | ...
 	},
 
 	gather = {
@@ -560,7 +561,7 @@ local S = {
 		autoSmeltMode     = "Off",             -- "Off" | "Craft Steel Pickaxe" | "Smelt Ores -> Ingots" | "Smelt Profitable Only"
 		forgeTriggerCnt   = 15,                -- Minimum primary ore/ingot stack (10..100) before Auto Forge triggers
 		maxRange          = 800,
-		autoBuyTool       = true,              -- Built-in: auto-buy Pickaxe (200 Col) / Axe when missing
+		autoBuyTool       = false,              -- Built-in: auto-buy Pickaxe (200 Col) / Axe when missing
 		autoDismount      = true,              -- Built-in: dismount non-mining mounts cleanly
 		patrolSpots       = true,              -- Built-in: patrol QuestPlaces ore spots for StreamingEnabled
 		avoidDanger       = true,              -- Skip mob aggro zones & evade ambushes ("YOU'RE IN DANGER!")
@@ -596,17 +597,17 @@ local S = {
 		autoHook          = true,
 		autoReel          = true,
 		perfectLand       = true,
-		autoBuyRod        = true,
+		autoBuyRod        = false,
 		autoHoldRod       = true,
 		autoMoveToWater   = true,
 		waterFilter       = "Any",             -- "Any" | "Lake / Pond" | "River / Stream"
 		underground       = false,             -- Tuck beneath solid shoreline (verified 0 ServerMove at 6.5m)
 		undergroundDepth  = 6.5,
-		autoCookFish      = true,              -- Auto-cook fish at nearest Campfire until Cooking 40, then cook BlueCarp -> GrilledCarp
-		autoEatLuckFood   = true,              -- Auto-eat GrilledCarp (+8 FishingLuck / 15m) if in bag
+		autoCookFish      = false,              -- Auto-cook fish at nearest Campfire until Cooking 40, then cook BlueCarp -> GrilledCarp
+		autoEatLuckFood   = false,              -- Auto-eat GrilledCarp (+8 FishingLuck / 15m) if in bag
 		autoFreshBait     = false,             -- Optional: auto unlock JoesSupper (3 Lake Perch) & turn in repeatable FreshBait (5 Minnows = +50 XP + 16 Col) at FishermanJoe
-		webhookEnabled    = true,
-		webhookUrl        = "",                -- Dedicated Fish Discord webhook (falls back to Safety Webhook URL)
+		webhookEnabled    = false,
+		webhookUrl        = "",                -- Dedicated session-only fish webhook
 		webhookMode       = "All Catches",     -- "All Catches" | "Rare & Records" | "Cardinal Only"
 	},
 
@@ -3740,6 +3741,27 @@ do (function()
 		return true
 	end
 
+	local function readOpenSkill(hs, slot)
+		if type(hs) ~= "table" or type(hs.skillAt) ~= "function" then return nil end
+		local ok, sk = pcall(hs.skillAt, slot)
+		if not ok or type(sk) ~= "table" or type(sk.id) ~= "string" or sk.id == "" then return nil end
+		-- Module denial takes precedence. Unknown availability is not permission.
+		if hs.skillOpen ~= nil then
+			if type(hs.skillOpen) ~= "function" then return nil end
+			local checked, open = pcall(hs.skillOpen, sk)
+			if not checked or open ~= true then return nil end
+		elseif sk.skillOpen == nil then
+			return nil
+		end
+		if type(sk.skillOpen) == "function" then
+			local checked, open = pcall(sk.skillOpen, sk)
+			if not checked or open ~= true then return nil end
+		elseif sk.skillOpen ~= nil and sk.skillOpen ~= true then
+			return nil
+		end
+		return sk
+	end
+
 	local function fireCombatRotation(target)
 		local now = os.clock()
 		local char = getChar()
@@ -3832,7 +3854,7 @@ do (function()
 					local idx = ((startIdx + step - 1) % #order) + 1
 					local slot = order[idx]
 					if allowAllSlots or S.farm.skillSlots[tostring(slot)] then
-						local sk = hs.skillAt(slot)
+						local sk = readOpenSkill(hs, slot)
 						local spCost = baseSpCost
 						if sk then
 							if cc and type(cc.skillCost) == "function" then
@@ -3844,8 +3866,7 @@ do (function()
 								spCost = tonumber(sk.sp) or tonumber(sk.cost)
 							end
 						end
-						local isOpen = sk and (type(sk.skillOpen) ~= "function" or select(2, pcall(sk.skillOpen, sk)) ~= false)
-						if sk and sk.weapon == wType and isOpen and sp >= spCost then
+						if sk and sk.weapon == wType and sp >= spCost then
 							local cdAt = Combat.skillCooldowns[sk.id] or 0
 							if now >= cdAt then
 								chosenSlot = slot
@@ -4463,7 +4484,10 @@ do (function()
 
 	function PE.pushLog(evType, attacker, source, info)
 		if type(info) == "string" then info = { note = info } end
-		if evType == "SKIP" and not (S.parry.logSkips or S.parry.verboseLog) then return end
+		if evType == "SKIP" then
+			PE.stats.skip = (PE.stats.skip or 0) + 1
+			if not (S.parry.logSkips or S.parry.verboseLog) then return end
+		end
 
 		PE.logSeq = PE.logSeq + 1
 		local st = PE.stats
@@ -4473,7 +4497,6 @@ do (function()
 		elseif evType == "HIT" or evType == "GUARD_BREAK" then st.hit = st.hit + 1
 		elseif evType == "DEF_BLK" then st.defBlock = st.defBlock + 1
 		elseif evType == "DEF_DDG" then st.defDodge = st.defDodge + 1
-		elseif evType == "SKIP" then st.skip = st.skip + 1
 		end
 
 		local dMs = info and info.deltaMs or nil
@@ -4560,9 +4583,20 @@ do (function()
 	end
 
 	function PE.exportLogsJSON()
+		local retained = { events = {}, matches = {} }
+		for _, row in ipairs(PE.logs) do
+			retained.events[row.ev] = (retained.events[row.ev] or 0) + 1
+			if row.match then retained.matches[row.match] = (retained.matches[row.match] or 0) + 1 end
+		end
 		local payload = {
-			game         = "LinkStartBeta",
-			schemaVersion = 3, settingsAtExport = S.parry,
+			game         = "LinkStart",
+			schemaVersion = 4, settingsAtExport = S.parry,
+			scriptVersion = ClientCtx.Version,
+			firstSeq = PE.logs[1] and PE.logs[1].seq,
+			lastSeq = PE.logs[#PE.logs] and PE.logs[#PE.logs].seq,
+			exportedUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+			retainedStats = retained,
+			statsBasis = "session since reset; skip includes observed but unlogged skips; dropped counts evicted rows only",
 			retained = #PE.logs, dropped = PE.logSeq - #PE.logs,
 			stateBasis = "local observations; swingWaitMs is a client timer, not confirmed recovery; stall threshold 100ms",
 			deltaBasis = "estimated same-actor local action to outcome, max 800ms",
@@ -4578,12 +4612,14 @@ do (function()
 			logs         = PE.logs,
 		}
 		local ok, encoded = pcall(HttpService.JSONEncode, HttpService, payload)
-		return ok and encoded or "{}"
+		if not ok or type(encoded) ~= "string" or encoded == "" or encoded == "{}" then return nil end
+		return encoded
 	end
 
-	function PE.saveLogsToFile()
+	function PE.saveLogsToFile(json)
 		if type(writefile) ~= "function" then return false, "writefile unavailable" end
-		local json = PE.exportLogsJSON()
+		json = json or PE.exportLogsJSON()
+		if not json then return false, "could not encode logs" end
 		local ok, err = pcall(function()
 			if type(makefolder) == "function" and type(isfolder) == "function" then
 				if not isfolder("Fluffy") then makefolder("Fluffy") end
@@ -4592,6 +4628,18 @@ do (function()
 			writefile(LOG_PATH, json)
 		end)
 		return ok, ok and LOG_PATH or tostring(err)
+	end
+
+	function PE.exportStatus()
+		local encoded = PE.exportLogsJSON()
+		if not encoded then return "JSON encoding failed; previous export untouched." end
+		local saved = PE.saveLogsToFile(encoded)
+		local copied, result = false, nil
+		if type(setclipboard) == "function" then copied, result = pcall(setclipboard, encoded) end
+		if copied and result ~= false then
+			return saved and "JSON saved and copied." or "JSON copied; file not saved."
+		end
+		return saved and "JSON saved; clipboard unavailable." or "Export failed; file and clipboard unavailable."
 	end
 
 	-- ========================================================================
@@ -5390,7 +5438,7 @@ do (function()
 	local lastSwingCoverage = setmetatable({}, { __mode = "k" })
 	local rawHandleVel            = setmetatable({}, { __mode = "k" }) -- zero-lag handle.Value velocity samples
 	local activeProjectiles = {}
-	local activeCharges = {}    -- [handle] = { handle, width, speed, frontExt, startsAt, endsAt, unblockable, unparryable, preferDodge, source, hitFired }
+	local activeCharges = {}    -- [handle] = { handle, width, speed, frontExt, startsAt, endsAt, unblockable, unparryable, preferDodge, source, hitFired, smoothVel, lastVelAt, pendingThreat }
 	local activeWhirls = {}     -- [handle] = { handle, radius, again, nextTickAt, endsAt, source, autoParryWin, anyFacing }
 	local activePin = false
 	local activeClash = false
@@ -5699,6 +5747,9 @@ do (function()
 		if not S.parry.hitboxCheck then return true end
 		local hrp = getHRP()
 		if not hrp then return false end
+		if item.geoSource == "SWEPT_CHARGE_TTC" and item.chargeRec ~= nil then
+			return item.chargeOnCourse == true
+		end
 		local curPos = hrp.Position
 		local leadT = math.clamp(eta or 0, 0, 0.55)
 
@@ -7286,8 +7337,18 @@ do (function()
 				syncChargeStart(existing, now, dur)
 			else
 				local fExt = getMobBodyExtents(handle)
+				local mobId = typeof(handle) == "Instance" and handle:GetAttribute("MobId") or nil
+				local isFP = typeof(handle) == "Instance" and handle:GetAttribute("FinalPhase") == true
+				local atk = (type(mobId) == "string" and type(PE.getMobAttack) == "function")
+					and (PE.getMobAttack(mobId, "Charge", isFP) or PE.getMobAttack(mobId, "HornCharge", isFP))
+					or ((type(mobId) == "string" and PE.mobAttackDb[mobId]) and (PE.mobAttackDb[mobId].Charge or PE.mobAttackDb[mobId].HornCharge) or nil)
+				local scale = (typeof(handle) == "Instance" and tonumber(handle:GetAttribute("Scale"))) or 1
+				local defScale = (atk and tonumber(atk.defScale) and atk.defScale > 0) and atk.defScale or 1
+				local relScale = scale / defScale
+				local wid = ((atk and tonumber(atk.width)) or 8) * relScale
+				local spd = (atk and tonumber(atk.speed) and atk.speed > 0) and atk.speed or 42
 				activeCharges[handle] = {
-					handle = handle, source = "Charge", width = 8, speed = 42, frontExt = fExt,
+					handle = handle, source = "Charge", width = wid, speed = spd, frontExt = fExt,
 					startsAt = now, endsAt = now + dur + 0.1, unblockable = false, unparryable = false, preferDodge = false, hitFired = false,
 				}
 			end
@@ -8405,20 +8466,90 @@ do (function()
 	local COL_ARMED   = Color3.fromRGB(56, 189, 248)
 	local COL_DODGE   = Color3.fromRGB(244, 63, 94)
 
-	local function getChargeTrace(handle, ch)
+	local function getChargeTrace(handle, ch, now)
 		local acf = getActorCF(handle)
 		if not acf then return nil end
+		local tNow = now or os.clock()
 		local rawVel = getActorVel(handle)
 		local flatRawVel = Vector3.new(rawVel.X, 0, rawVel.Z)
 		local flatLook = Vector3.new(acf.LookVector.X, 0, acf.LookVector.Z)
-		local dir = (flatRawVel.Magnitude >= (ch.speed * 0.45)) and flatRawVel.Unit
-			or (flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1))
-		return acf.Position + dir * (ch.frontExt or 0), dir * math.max(flatRawVel.Magnitude, ch.speed),
-			math.clamp(ch.width * 0.45, 3.8, 14.0)
+		local vel
+		if tNow >= (ch.startsAt or 0) and flatRawVel.Magnitude >= (ch.speed * 0.35) then
+			local rawDir = flatRawVel.Unit
+			local clampedSpd = math.clamp(flatRawVel.Magnitude, ch.speed * 0.65, ch.speed * 1.15)
+			local sampleVel = rawDir * clampedSpd
+			if not ch.smoothVel then
+				ch.smoothVel = sampleVel
+				ch.lastVelAt = tNow
+			elseif (tNow - (ch.lastVelAt or 0)) >= 0.008 then
+				ch.smoothVel = ch.smoothVel:Lerp(sampleVel, 0.45)
+				ch.lastVelAt = tNow
+			end
+			vel = ch.smoothVel
+		else
+			ch.smoothVel = nil
+			ch.lastVelAt = nil
+			local lookDir = flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1)
+			vel = lookDir * ch.speed
+		end
+		local dir = vel.Magnitude > 0.05 and vel.Unit or (flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1))
+		return acf.Position + dir * (ch.frontExt or 0), vel,
+			math.clamp(ch.width * 0.45, 3.8, 14.0), acf.Position, dir
 	end
 
 	local function getChargeLookahead(parryWin)
 		return math.max(0.95, parryWin + 0.50)
+	end
+
+	local function computeSweptChargeContact(handle, ch, hrpPos, hrpVel, maxHorizon, now)
+		local frontPos, chargeVel, effRad, bodyCenter, dir = getChargeTrace(handle, ch, now)
+		if not frontPos or not bodyCenter then return nil end
+		if math.abs(frontPos.Y - hrpPos.Y) > 24 then return nil end
+		local waitBeforeStart = math.max(0, (ch.startsAt or now) - now)
+		local effTtc = nil
+		local rel = Vector3.new(hrpPos.X - bodyCenter.X, 0, hrpPos.Z - bodyCenter.Z)
+		local along = rel:Dot(dir)
+		local perpSq = math.max(0, rel:Dot(rel) - along * along)
+		local contactRad = effRad + 2.2
+		if waitBeforeStart <= 0.18 and along >= 0 and along <= ((ch.frontExt or 0) + contactRad * 0.65) and perpSq <= (contactRad * contactRad) then
+			effTtc = waitBeforeStart
+		else
+			local remHorizon = math.max(0.05, (maxHorizon or 2.0) - waitBeforeStart)
+			local ttc = computeChargeTTC2D(frontPos, chargeVel, effRad, hrpPos, hrpVel, 2.2, remHorizon, 24)
+			if ttc then
+				effTtc = ttc + waitBeforeStart
+			end
+		end
+		if not effTtc or (now + effTtc) > ((ch.endsAt or (now + 1.0)) + 0.12) then
+			return nil
+		end
+		return effTtc, bodyCenter, chargeVel, effRad
+	end
+
+	local function refreshSweptChargeItem(item, hrpPos, hrpVel, now)
+		local ch = item.chargeRec
+		if not ch or not ch.handle or not ch.handle.Parent or now >= (ch.endsAt or 0) or isFriendlyOrDead(ch.handle) then
+			if ch then ch.pendingThreat = nil end
+			return false
+		end
+		local effTtc, bodyCenter, chargeVel, effRad = computeSweptChargeContact(ch.handle, ch, hrpPos, hrpVel, 2.2, now)
+		if bodyCenter then
+			item.dist = Vector3.new(bodyCenter.X - hrpPos.X, 0, bodyCenter.Z - hrpPos.Z).Magnitude
+		end
+		if effTtc then
+			item.hitAt = now + math.max(0.01, effTtc)
+			item.chargeOnCourse = true
+			if item.geo then
+				item.geo.shape = "lane"
+				item.geo.width = ch.width
+				item.geo.range = math.clamp(effTtc * chargeVel.Magnitude + effRad + 2.5, 6, 42) + (ch.frontExt or 0)
+				item.geo.ignoreY = true
+			end
+		else
+			item.chargeOnCourse = false
+			item.hitAt = math.max(item.hitAt or now, ch.endsAt or now)
+		end
+		return true
 	end
 
 	local function updateHitboxVisuals(now, parryWin)
@@ -8606,31 +8737,24 @@ do (function()
 			if now >= ch.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
 				activeCharges[handle] = nil
 			elseif now >= ch.startsAt - math.max(0.30, parryOpenWindow + 0.12) and not ch.hitFired then
-				local frontPos, chargeVel, effRad = getChargeTrace(handle, ch)
-				if frontPos then
-					local waitBeforeStart = math.max(0, ch.startsAt - now)
-					local chargeLookahead = getChargeLookahead(parryOpenWindow)
-					local ttc = computeChargeTTC2D(frontPos, chargeVel, effRad, hrp.Position, hrp.AssemblyLinearVelocity, 2.2, chargeLookahead, 24)
-					local effTtc = ttc and (ttc + waitBeforeStart) or nil
-					local dXZ = Vector3.new(frontPos.X - hrp.Position.X, 0, frontPos.Z - hrp.Position.Z).Magnitude
-					if math.abs(frontPos.Y - hrp.Position.Y) <= 24 and waitBeforeStart <= 0.16 and now >= ch.startsAt - math.min(parryOpenWindow, 0.22) and dXZ <= math.clamp(ch.width * 0.5 + 1.5, 4.0, 10.0) then
-						effTtc = math.min(effTtc or waitBeforeStart, waitBeforeStart)
-					end
-					if effTtc and effTtc <= (parryOpenWindow + 0.07) then
-						local queued = enqueueThreat({
-							attacker    = handle,
-							source      = ch.source,
-							geoSource   = "SWEPT_CHARGE_TTC",
-							geo         = { shape = "circle", range = ch.width + 8, offset = 0, ignoreY = true },
-							hitAt       = now + math.max(0.02, effTtc),
-							forceDodge  = ch.unparryable == true,
-							preferDodge = ch.preferDodge == true,
-							unblockable = ch.unblockable == true,
-							unparryable = ch.unparryable == true,
-						})
-						ch.pendingThreat = queued
-						ch.hitFired = queued ~= nil
-					end
+				local chargeLookahead = math.max(getChargeLookahead(parryOpenWindow), 1.40)
+				local effTtc, _, chargeVel, effRad = computeSweptChargeContact(handle, ch, hrp.Position, hrp.AssemblyLinearVelocity, chargeLookahead, now)
+				if effTtc and effTtc <= math.max(parryOpenWindow + 0.22, 0.45) then
+					local queued = enqueueThreat({
+						attacker       = handle,
+						source         = ch.source,
+						geoSource      = "SWEPT_CHARGE_TTC",
+						geo            = { shape = "lane", range = math.clamp(effTtc * chargeVel.Magnitude + effRad + 2.5, 6, 42) + (ch.frontExt or 0), width = ch.width, offset = 0, ignoreY = true },
+						hitAt          = now + math.max(0.01, effTtc),
+						chargeRec      = ch,
+						chargeOnCourse = true,
+						forceDodge     = ch.unparryable == true,
+						preferDodge    = ch.preferDodge == true,
+						unblockable    = ch.unblockable == true,
+						unparryable    = ch.unparryable == true,
+					})
+					ch.pendingThreat = queued
+					ch.hitFired = queued ~= nil
 				end
 			end
 		end
@@ -8695,8 +8819,9 @@ do (function()
 			end
 		end
 
-		-- Refresh dynamic ring & wave arrival times BEFORE table.sort so queue priority is never stale!
-		for _, item in ipairs(queue) do
+		-- Refresh dynamic ring, wave & swept-charge arrival times BEFORE table.sort so queue priority is never stale!
+		for i = #queue, 1, -1 do
+			local item = queue[i]
 			if item.ringSpeed and item.ringStartAt and item.fixedOriginCF then
 				local dRing = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(item.fixedOriginCF.Position.X, 0, item.fixedOriginCF.Position.Z)).Magnitude
 				if item.ringInward == true then
@@ -8708,6 +8833,10 @@ do (function()
 			elseif item.waveSpeed and item.waveStartAt and item.fixedOriginCF then
 				local dWave = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(item.fixedOriginCF.Position.X, 0, item.fixedOriginCF.Position.Z)).Magnitude
 				item.hitAt = item.waveStartAt + math.max((dWave - (item.waveFrom or 0)) / math.max(item.waveSpeed, 1), 0)
+			elseif item.geoSource == "SWEPT_CHARGE_TTC" and item.chargeRec and not item.handled then
+				if not refreshSweptChargeItem(item, hrp.Position, hrp.AssemblyLinearVelocity, now) then
+					table.remove(queue, i)
+				end
 			end
 		end
 
@@ -8805,31 +8934,9 @@ do (function()
 		if hrp then
 			for handle, ch in pairs(activeCharges) do
 				if not ch.hitFired and now < ch.endsAt and handle.Parent and not isFriendlyOrDead(handle) then
-					local acf = getActorCF(handle)
-					if acf and math.abs(acf.Position.Y - hrp.Position.Y) <= 24 then
-						local waitStart = math.max(0, ch.startsAt - now)
-						if waitStart <= cap then
-							local curDistXZ = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z).Magnitude
-							if curDistXZ <= (ch.width * 0.5 + 8.5 + (ch.frontExt or 0)) then
-								if not soonest or waitStart < soonest then
-									soonest = waitStart
-								end
-							else
-								local rawVel = getActorVel(handle)
-								local flatRawVel = Vector3.new(rawVel.X, 0, rawVel.Z)
-								local flatLook = Vector3.new(acf.LookVector.X, 0, acf.LookVector.Z)
-								local dir = (flatRawVel.Magnitude >= (ch.speed * 0.45)) and flatRawVel.Unit or (flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1))
-								local chargeVel = dir * math.max(flatRawVel.Magnitude, ch.speed)
-								local frontPos = acf.Position + dir * (ch.frontExt or 0)
-								local ttc = computeChargeTTC2D(frontPos, chargeVel, ch.width * 0.5 + 1.5, hrp.Position, hrp.AssemblyLinearVelocity, 3.0, cap, 24)
-								if ttc then
-									local eta = ttc + waitStart
-									if eta <= cap and (not soonest or eta < soonest) then
-										soonest = eta
-									end
-								end
-							end
-						end
+					local eta = computeSweptChargeContact(handle, ch, hrp.Position, hrp.AssemblyLinearVelocity, cap, now)
+					if eta and eta <= cap and (not soonest or eta < soonest) then
+						soonest = eta
 					end
 				end
 			end
@@ -8930,9 +9037,7 @@ do (function()
 		end
 
 		mkBtn("Export", -136, 44, function()
-			local ok = PE.saveLogsToFile()
-			if type(setclipboard) == "function" then pcall(setclipboard, PE.exportLogsJSON()) end
-			notify("Parry Telemetry", ok and "Exported JSON to file + clipboard" or "Copied JSON to clipboard", 2.5)
+			notify("AP Telemetry", PE.exportStatus(), 2.5)
 		end)
 		mkBtn("Reset", -88, 42, function() PE.resetCalibrations() end)
 		mkBtn("Clear", -42, 36, function() PE.clearLogs() end)
@@ -9909,6 +10014,7 @@ do (function()
 			QR.lastDialogueAt = now
 			task.delay(0.18, function()
 				if not isAliveEpoch() then return end
+				if not (S.quest.enabled or S.level.enabled or S.quest.autoDialogue or QR.desiredAction) then return end
 				local idx = pickDialogueChoice(npc, node, opts, questList)
 				if idx then
 					pcall(qr.FireServer, qr, "Choose", npc, node, idx)
@@ -10095,7 +10201,7 @@ do (function()
 		return nil
 	end
 
-	-- Background tracker & nearby turn-in (even when full Auto Quest is off)
+	-- Read-only tracker. Quest interactions belong to an explicitly active task.
 	spawnLoop("QuestTrackerSync", function()
 		local qs = LS.ps("QuestState")
 		local active, ready = 0, 0
@@ -10106,23 +10212,6 @@ do (function()
 						active = active + 1
 					elseif q.state == "ready" then
 						ready = ready + 1
-						if S.quest.autoTurnIn and not S.quest.enabled and not isGuardPaused() and isLocalAlive() then
-							local qd = LS.shared("QuestData")
-							local def = qd and qd[qId]
-							local giver = def and (def.turnIn or def.giver)
-							if type(giver) == "string" then
-								local m = findVillagerNPC(giver)
-								local hrp = getHRP()
-								if m and hrp and (m:GetPivot().Position - hrp.Position).Magnitude <= 14 then
-									local rem = LS.getRemotes()
-									if rem and rem.QuestRequest then
-										QR.desiredQuestId = qId
-										pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", giver)
-										task.wait(0.8)
-									end
-								end
-							end
-						end
 					end
 				end
 			end
@@ -10564,8 +10653,22 @@ do (function()
 		return true
 	end
 
-	-- Built-in: Auto-equip strictly stronger usable weapon & armor drops from InventoryState
+	-- Require a known non-limited tier; never trust just the displayed tier.
+	local function ordinaryGear(item, def, tiers)
+		if not item.uid or item.locked or item.favorite or item.bound or item.mark ~= nil then return false end
+		if item.tier == "Z" or def.tier == "Z" or item.rolled == "Z" then return false end
+		if def.kind ~= "Weapon" and def.slot ~= "Weapon" then return def.kind == "Armor" end
+		if not (tiers and type(tiers.of) == "function" and type(tiers.ItemTier) == "table") then return false end
+		local ok, tier = pcall(tiers.of, item)
+		if not ok or type(tier) ~= "string" or not tier:match("^[DCBAS]$") then return false end
+		local fixed = tiers.ItemTier[item.id]
+		return (not fixed or fixed == tier) and (not item.tier or item.tier == tier)
+			and (not def.tier or def.tier == tier) and (not item.rolled or item.rolled == tier)
+	end
+
 	local function tryAutoEquipBetterGear(now, myLevel, force)
+		if S.level.allowGearChanges ~= true then return end
+		local tiers = LS.shared("WeaponTiers")
 		if not force and (now - LV.lastEquipAt) < 4.5 then return end
 		LV.lastEquipAt = now
 		local inv = LS.ps("InventoryState")
@@ -10616,7 +10719,7 @@ do (function()
 		local bestUpgradeSlot, bestUpgradeItem, bestUpgradeDef = nil, nil, nil
 		for _, item in ipairs(inv.items) do
 			local def = idata.Items[item.id]
-			if type(def) == "table" and type(def.slot) == "string" and def.slot ~= "Shield" then
+			if type(def) == "table" and type(def.slot) == "string" and def.slot ~= "Shield" and ordinaryGear(item, def, tiers) then
 				local reqLvl = tonumber(def.level) or tonumber(def.minLevel) or 1
 				local dur = tonumber(item.durability)
 				if reqLvl <= myLevel and (dur == nil or dur > 0) then
@@ -10643,9 +10746,13 @@ do (function()
 			end
 		end
 
-		if bestUpgradeItem and bestUpgradeDef then
-			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Equip", bestUpgradeItem.uid)
-			notify("Auto Leveling", "Equipped better " .. tostring(bestUpgradeSlot) .. ": " .. tostring(bestUpgradeDef.name or bestUpgradeItem.id), 3)
+		if bestUpgradeItem and bestUpgradeDef and S.level.enabled and S.level.allowGearChanges == true
+			and ordinaryGear(bestUpgradeItem, bestUpgradeDef, tiers) then
+			local uid = bestUpgradeItem.uid
+			local ok = pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Equip", uid)
+			if ok and inv.equipment and inv.equipment[bestUpgradeSlot] == uid then
+				notify("Auto Leveling", "Equipped " .. tostring(bestUpgradeDef.name or bestUpgradeItem.id), 3)
+			end
 		end
 	end
 
@@ -11066,6 +11173,7 @@ do (function()
 		end
 
 		function GearMaint.tryUpgradeWeapon(now, myLevel)
+			if S.level.allowGearChanges ~= true then return false end
 			if now < (LV.upgradeFailUntil or 0) then return false end
 			if (now - (LV.lastUpgradeAt or 0)) < 4.5 then return false end
 			if (now - (LV.lastUpgradeCheckAt or 0)) < 2.0 then return false end
@@ -11096,6 +11204,7 @@ do (function()
 					LV.upgradeFailUntil = os.clock() + 30
 					return false
 				end
+				if abortFn() or not isAliveEpoch() or not S.level.allowGearChanges or hasItemIdInInv(inv, cand.itemId) then return false end
 				if cand.fuelItem then
 					pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "AddFuel", cand.fuelItem, 1)
 					task.wait(0.35)
@@ -11115,6 +11224,7 @@ do (function()
 					local okB, b = pcall(fdata.barFor, cand.forge, hrp.Position)
 					if okB then barCF = b end
 				end
+				if abortFn() or not isAliveEpoch() or not S.level.allowGearChanges or hasItemIdInInv(inv, cand.itemId) then return false end
 				pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Craft", cand.recipe.id, 1, barCF)
 				local deadline = os.clock() + 6.5
 				while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
@@ -11129,10 +11239,13 @@ do (function()
 						if curEq and curEq.item.id == cand.itemId then break end
 						task.wait(0.08)
 					end
-					notify("Auto Upgrade", "Crafted & equipped " .. tostring(cand.def.name or cand.itemId), 3.5)
+					local equipped = getEquippedWeapon()
+					local label = equipped and equipped.item.id == cand.itemId and "Equipped: " or "In inventory: "
+					notify("Auto Upgrade", label .. tostring(cand.def.name or cand.itemId), 3.5)
 					return true
 				end
-				LV.upgradeFailUntil = os.clock() + 45
+				LV.upgradeFailUntil = math.huge
+				notify("Gear", "Upgrade unconfirmed; check inventory. No automatic retry.", 4)
 				return false
 			elseif cand.mode == "buy" and rem.InventoryRequest then
 				LV.status = "Auto Buy Weapon"
@@ -11141,25 +11254,12 @@ do (function()
 					LV.upgradeFailUntil = os.clock() + 30
 					return false
 				end
+				if abortFn() or not isAliveEpoch() or not S.level.allowGearChanges or hasItemIdInInv(inv, cand.itemId) then return false end
 				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", cand.shopId, cand.itemId)
 				local deadline = os.clock() + 2.2
 				while os.clock() < deadline and isAliveEpoch() and S.level.enabled do
 					if hasItemIdInInv(inv, cand.itemId) then break end
 					task.wait(0.15)
-				end
-				-- Fallback: if server requires opening shop dialogue first, talk + OpenShop + retry once
-				if not hasItemIdInInv(inv, cand.itemId) and rem.QuestRequest then
-					QR.desiredAction = "OpenShop"
-					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", cand.npcId)
-					task.wait(0.65)
-					QR.desiredAction = nil
-					pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", cand.shopId, cand.itemId)
-					local d2 = os.clock() + 2.0
-					while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
-						if hasItemIdInInv(inv, cand.itemId) then break end
-						task.wait(0.15)
-					end
-					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
 				end
 				if hasItemIdInInv(inv, cand.itemId) then
 					tryAutoEquipBetterGear(os.clock(), myLevel, true)
@@ -11169,10 +11269,13 @@ do (function()
 						if curEq and curEq.item.id == cand.itemId then break end
 						task.wait(0.08)
 					end
-					notify("Auto Upgrade", ("Bought & equipped %s (%d Col)"):format(tostring(cand.def.name or cand.itemId), cand.price), 3.5)
+					local equipped = getEquippedWeapon()
+					local label = equipped and equipped.item.id == cand.itemId and "Equipped: " or "In inventory: "
+					notify("Auto Upgrade", label .. tostring(cand.def.name or cand.itemId), 3.5)
 					return true
 				end
-				LV.upgradeFailUntil = os.clock() + 45
+				LV.upgradeFailUntil = math.huge
+				notify("Gear", "Upgrade unconfirmed; check inventory. No automatic retry.", 4)
 				return false
 			end
 			return false
@@ -11204,17 +11307,15 @@ do (function()
 			local keep = {}
 			local qs = LS.ps("QuestState")
 			local qd = LS.shared("QuestData")
-			if qs and type(qs.quests) == "table" and type(qd) == "table" then
-				for qId, q in pairs(qs.quests) do
-					if type(q) == "table" and (q.state == "active" or q.state == "ready" or q.state == "available") then
-						local def = qd[qId]
-						if type(def) == "table" and type(def.objectives) == "table" then
-							for _, o in ipairs(def.objectives) do
-								if type(o) == "table" and type(o.item) == "string" and o.item ~= "" then
-									keep[o.item] = true
-								end
-							end
-						end
+			if not (qs and type(qs.quests) == "table" and type(qd) == "table") then return nil end
+			for qId, q in pairs(qs.quests) do
+				if type(q) ~= "table" or type(q.state) ~= "string" then return nil end
+				if q.state == "active" or q.state == "ready" or q.state == "available" then
+					local def = qd[qId]
+					if type(def) ~= "table" or type(def.objectives) ~= "table" then return nil end
+					for _, objective in pairs(def.objectives) do
+						if type(objective) ~= "table" then return nil end
+						if objective.item then keep[objective.item] = true end
 					end
 				end
 			end
@@ -11222,7 +11323,7 @@ do (function()
 		end
 
 		local function isRawFishItem(itemId, def)
-			if type(def) == "table" and (def.kind == "Fish" or def.fish == true or def.cookable == true) then
+			if type(def) == "table" and (def.kind == "Fish" or def.icon == "fish" or def.fish == true or def.cookable == true) then
 				return true
 			end
 			local low = tostring(itemId or ""):lower()
@@ -11235,7 +11336,12 @@ do (function()
 		end
 
 		local function isProtectedMaterial(itemId, def)
-			if NEVER_SELL_IDS[itemId] then return true end
+			if NEVER_SELL_IDS[itemId] or type(def) ~= "table" then return true end
+			if def.bound or def.memory or def.memoryId or def.skillId or def.tier == "Z" or def.slot == "Cape" then return true end
+			if def.kind ~= "Material" and def.kind ~= "Fish" and def.kind ~= "Junk" then return true end
+			local label = (itemId .. " " .. tostring(def.name or "")):lower()
+			if label:find("memor", 1, true) or label:find("draught", 1, true)
+				or label:find("pouch", 1, true) or label:find("cape", 1, true) then return true end
 			local low = tostring(itemId or ""):lower()
 			if low:find("ore", 1, true) or low:find("ingot", 1, true) or low:find("crystal", 1, true)
 				or low:find("potion", 1, true) or low:find("shard", 1, true) or low:find("essence", 1, true)
@@ -11270,7 +11376,7 @@ do (function()
 				end
 				-- Protect high-value rare/boss materials (ItemData has no rarity field; rare drops have high sell prices)
 				local unitVal = tonumber(def.sell) or tonumber(def.sellPrice) or math.floor((tonumber(def.value) or tonumber(def.price) or 0) * 0.5)
-				if k == "Material" and unitVal > MAX_JUNK_UNIT_SELL then
+				if unitVal > MAX_JUNK_UNIT_SELL then
 					return true
 				end
 			end
@@ -11298,57 +11404,40 @@ do (function()
 			return total
 		end
 
-		function GearMaint.getSafeSellables(inv, allowRawFish)
-			local list = {}
-			local totalEst = 0
-			local idata = LS.shared("ItemData")
-			if not (inv and type(inv.items) == "table" and idata and type(idata.Items) == "table") then
-				return list, 0
-			end
-			local equipMap = type(inv.equipment) == "table" and inv.equipment or {}
-			local questKeep = buildQuestKeepSet()
+		local function isSingleItem(item)
+			return (item.count == nil or tonumber(item.count) == 1)
+				and (item.qty == nil or tonumber(item.qty) == 1)
+				and (item.count ~= nil or item.qty ~= nil)
+		end
 
+		-- Low sell value alone is not evidence of junk. Never expand this list for a shortfall.
+		local disposable = { WaterloggedBoot = true, CharredMess = true }
+		function GearMaint.getSafeSellables(inv)
+			local list, total = {}, 0
+			local idata = LS.shared("ItemData")
+			if not (inv and type(inv.items) == "table" and type(inv.isEquipped) == "function"
+				and idata and type(idata.Items) == "table") then return list, 0 end
+			local keep = buildQuestKeepSet()
+			if not keep then return list, 0 end
 			for _, item in ipairs(inv.items) do
-				if type(item) == "table" and type(item.id) == "string" and item.uid ~= nil then
+				if type(item) == "table" and disposable[item.id] and item.uid and not keep[item.id]
+					and not item.locked and not item.favorite and not item.bound and not item.equipped
+					and not item.memoryId and not item.tier and item.mark == nil and isSingleItem(item) then
 					local def = idata.Items[item.id]
-					if type(def) == "table" and not questKeep[item.id] then
-						local isEq = (type(inv.isEquipped) == "function" and select(2, pcall(inv.isEquipped, item.uid)) == true)
-						if not isEq and type(def.slot) == "string" and equipMap[def.slot] == item.uid then
-							isEq = true
-						end
-						if not isEq and not isProtectedMaterial(item.id, def) then
-							local rawFish = isRawFishItem(item.id, def)
-							if (not rawFish) or allowRawFish then
-								local unitVal = tonumber(def.sell) or tonumber(def.sellPrice) or math.floor((tonumber(def.value) or tonumber(def.price) or 0) * 0.5)
-								local cnt = math.max(1, tonumber(item.count) or tonumber(item.qty) or 1)
-								if unitVal > 0 then
-									local stackVal = unitVal * cnt
-									totalEst = totalEst + stackVal
-									list[#list + 1] = {
-										item = item,
-										def = def,
-										count = cnt,
-										unitVal = unitVal,
-										stackVal = stackVal,
-										isRawFish = rawFish,
-									}
-								end
-							end
+					local value = type(def) == "table" and tonumber(def.sell)
+					if value and value > 0 and value <= MAX_JUNK_UNIT_SELL and not def.slot
+						and not isRawFishItem(item.id, def) and not isProtectedMaterial(item.id, def) then
+						local checked, equipped = pcall(inv.isEquipped, item.uid)
+						if checked and equipped == false then
+							-- Copy primitive values, not the mutable inventory entry.
+							list[#list + 1] = { uid = item.uid, id = item.id, unitVal = value }
+							total = total + value
 						end
 					end
 				end
 			end
-
-			table.sort(list, function(a, b)
-				if a.isRawFish ~= b.isRawFish then
-					return (not a.isRawFish)
-				end
-				if a.unitVal ~= b.unitVal then
-					return a.unitVal < b.unitVal
-				end
-				return a.stackVal > b.stackVal
-			end)
-			return list, totalEst
+			table.sort(list, function(a, b) return a.unitVal < b.unitVal end)
+			return list, total
 		end
 
 		function GearMaint.sellAtShop(shopId, npcId, targetCol, abortFn)
@@ -11362,10 +11451,8 @@ do (function()
 				return true, curCol
 			end
 
-			local list, estJunk = GearMaint.getSafeSellables(inv, false)
-			if (curCol + estJunk) < targetCol then
-				list = GearMaint.getSafeSellables(inv, true)
-			end
+			if LV.sellUnconfirmed or S.level.autoSellForRestock ~= true or S.level.autoRestock ~= true then return false, curCol end
+			local list = GearMaint.getSafeSellables(inv)
 			if #list == 0 then
 				return false, curCol
 			end
@@ -11373,64 +11460,41 @@ do (function()
 			LV.status = "Auto Sell Junk"
 			local startCol = curCol
 			local soldStacks = 0
-			local shopOpened = false
-
-			local function hasUid(uid)
-				if not (inv and type(inv.items) == "table") then return false end
-				for _, it in ipairs(inv.items) do
-					if type(it) == "table" and it.uid == uid then return true end
-				end
-				return false
-			end
-
+			-- Revalidate after every yield. Never resend an unconfirmed sale.
 			for _, entry in ipairs(list) do
-				curCol = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-				if curCol >= targetCol then break end
-				if (not isAliveEpoch()) or (not S.level.enabled) or (type(abortFn) == "function" and abortFn()) then
-					break
-				end
-				if hasUid(entry.item.uid) then
-					LV.targetText = ("%s x%d (+%d Col)"):format(tostring(entry.def.name or entry.item.id), entry.count, entry.stackVal)
-					local beforeCol = curCol
-					local function sendSell()
-						if entry.count > 1 then
-							pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Sell", shopId, entry.item.uid, "All")
-						else
-							pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Sell", shopId, entry.item.uid)
-						end
-					end
-					sendSell()
-					local d1 = os.clock() + 1.2
-					while os.clock() < d1 and isAliveEpoch() and S.level.enabled do
-						if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
-							break
-						end
-						task.wait(0.12)
-					end
-					if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) <= beforeCol and hasUid(entry.item.uid) and (not shopOpened) and rem.QuestRequest and npcId then
-						QR.desiredAction = "OpenShop"
-						pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
-						task.wait(0.65)
-						QR.desiredAction = nil
-						shopOpened = true
-						sendSell()
-						local d2 = os.clock() + 1.4
-						while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
-							if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
-								break
-							end
-							task.wait(0.12)
-						end
-					end
-					if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > beforeCol or (not hasUid(entry.item.uid)) then
-						soldStacks = soldStacks + 1
-						task.wait(0.12)
+				if not isAliveEpoch() or not S.level.enabled or not S.level.autoRestock or S.level.autoSellForRestock ~= true
+					or (type(abortFn) == "function" and abortFn()) then break end
+				curCol = tonumber(LocalPlayer:GetAttribute("Col"))
+				if not curCol or curCol >= targetCol then break end
+				local eligible = false
+				for _, fresh in ipairs(GearMaint.getSafeSellables(inv)) do
+					if fresh.uid == entry.uid and fresh.id == entry.id and fresh.unitVal == entry.unitVal then
+						eligible = true
+						break
 					end
 				end
-			end
-
-			if shopOpened and rem.QuestRequest then
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
+				if eligible then
+					local ok = pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Sell", shopId, entry.uid)
+					if not ok then break end
+					local deadline = os.clock() + 1.5
+					local confirmed = false
+					repeat
+						task.wait(0.12)
+						if not isAliveEpoch() or not S.level.enabled or not S.level.autoRestock or S.level.autoSellForRestock ~= true then break end
+						local present = false
+						if type(inv.items) ~= "table" then break end
+						for _, it in ipairs(inv.items) do
+							if it.uid == entry.uid then present = true; break end
+						end
+						confirmed = not present and (tonumber(LocalPlayer:GetAttribute("Col")) or 0) > curCol
+					until confirmed or os.clock() >= deadline
+					if not confirmed then
+						LV.sellUnconfirmed = true
+						notify("Auto Sell", "Sale unconfirmed. Further sales paused for this session.", 4)
+						break
+					end
+					soldStacks = soldStacks + 1
+				end
 			end
 
 			local finalCol = tonumber(LocalPlayer:GetAttribute("Col")) or 0
@@ -11439,7 +11503,7 @@ do (function()
 				LV.lastSellAt = os.clock()
 				notify("Auto Sell", ("Sold %d junk stacks (+%d Col)"):format(soldStacks, earned), 3.0)
 			end
-			return earned > 0, finalCol
+			return soldStacks > 0, finalCol
 		end
 
 		local function findNearestPotionShop()
@@ -11480,7 +11544,7 @@ do (function()
 		end
 
 		function GearMaint.tryRestockPotions(now)
-			if S.level.autoRestock == false then
+			if S.level.autoRestock ~= true then
 				return false
 			end
 			if now < (LV.potBuyFailUntil or 0) or (now - (LV.lastPotBuyAt or 0)) < 10.0 then
@@ -11515,11 +11579,11 @@ do (function()
 
 			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 			if col < price then
-				if S.level.autoSellForRestock == false then
+				if S.level.autoSellForRestock ~= true then
 					LV.potBuyFailUntil = now + 45
 					return false
 				end
-				local _, estTotal = GearMaint.getSafeSellables(inv, true)
+				local _, estTotal = GearMaint.getSafeSellables(inv)
 				if (col + estTotal) < price then
 					LV.potBuyFailUntil = now + 45
 					return false
@@ -11538,7 +11602,7 @@ do (function()
 			-- If Col is short for full restock, liquidate safe junk/drops at this shop first
 			col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 			local desiredCol = needPots * price
-			if col < desiredCol and S.level.autoSellForRestock ~= false then
+			if col < desiredCol and S.level.autoSellForRestock == true then
 				_, col = GearMaint.sellAtShop(shopId, npcId, desiredCol, abortFn)
 			end
 
@@ -11550,9 +11614,9 @@ do (function()
 
 			LV.status = "Auto Restock"
 			local bought = 0
-			local shopOpened = false
 			for i = 1, canBuy do
 				if (not isAliveEpoch()) or (not S.level.enabled) or isGuardPaused() then break end
+				if not S.level.autoRestock then break end
 				local before = countHealingPotions(inv)
 				LV.targetText = ("Buying Potion %d/%d (%d Col)"):format(i, canBuy, price)
 				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", shopId, "HealingPotion")
@@ -11561,29 +11625,14 @@ do (function()
 					if countHealingPotions(inv) > before then break end
 					task.wait(0.12)
 				end
-				if countHealingPotions(inv) <= before and (not shopOpened) and rem.QuestRequest then
-					QR.desiredAction = "OpenShop"
-					pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
-					task.wait(0.65)
-					QR.desiredAction = nil
-					shopOpened = true
-					pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", shopId, "HealingPotion")
-					local d2 = os.clock() + 1.5
-					while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
-						if countHealingPotions(inv) > before then break end
-						task.wait(0.12)
-					end
-				end
 				if countHealingPotions(inv) > before then
 					bought = bought + 1
 					task.wait(0.16)
 				else
-					break
+					LV.potBuyFailUntil = math.huge
+					notify("Restock", "Purchase unconfirmed; check inventory. No automatic retry.", 4)
+					return false
 				end
-			end
-
-			if shopOpened and rem.QuestRequest then
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
 			end
 
 			if bought > 0 then
@@ -11595,6 +11644,7 @@ do (function()
 		end
 
 		function GearMaint.tryRepairWeapon(now)
+			if S.level.allowGearChanges ~= true then return false end
 			if now < (LV.repairFailUntil or 0) or (now - (LV.lastRepairAt or 0)) < 8.0 then
 				return false
 			end
@@ -11625,27 +11675,8 @@ do (function()
 			local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 			local abortFn = function() return (not S.level.enabled) or isGuardPaused() end
 			if cost <= 0 then return false end
-			if col < cost then
-				local inv = LS.ps("InventoryState")
-				local _, estTotal = GearMaint.getSafeSellables(inv, true)
-				if (col + estTotal) < cost then
-					LV.repairFailUntil = now + 45
-					return false
-				end
-				local shopNpcId, _, shopNpcDef = findNearestFloorNPC(function(_, nDef)
-					return type(nDef.shop) == "string"
-				end)
-				if not (shopNpcId and shopNpcDef) then return false end
-				if not glideToNPC(shopNpcId, abortFn) then
-					LV.repairFailUntil = os.clock() + 30
-					return false
-				end
-				_, col = GearMaint.sellAtShop(shopNpcDef.shop, shopNpcId, cost, abortFn)
-				if col < cost then
-					LV.repairFailUntil = os.clock() + 45
-					return false
-				end
-			end
+			-- Restock permission never authorizes selling items to fund repairs.
+			if col < cost then return false end
 
 			local rem = LS.getRemotes()
 			if not (rem and rem.SmithRequest) then return false end
@@ -11662,6 +11693,9 @@ do (function()
 				return false
 			end
 
+			local current = getEquippedWeapon()
+			if abortFn() or not isAliveEpoch() or not S.level.allowGearChanges or not current
+				or current.item.uid ~= eq.item.uid or current.curDur ~= eq.curDur then return false end
 			local oldDur = eq.curDur
 			pcall(rem.SmithRequest.FireServer, rem.SmithRequest, "Repair", eq.item.uid)
 			local function isRepaired()
@@ -11673,24 +11707,12 @@ do (function()
 				if isRepaired() then break end
 				task.wait(0.15)
 			end
-			if not isRepaired() and rem.QuestRequest then
-				QR.desiredAction = "OpenSmith"
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
-				task.wait(0.65)
-				QR.desiredAction = nil
-				pcall(rem.SmithRequest.FireServer, rem.SmithRequest, "Repair", eq.item.uid)
-				local d2 = os.clock() + 2.0
-				while os.clock() < d2 and isAliveEpoch() and S.level.enabled do
-					if isRepaired() then break end
-					task.wait(0.15)
-				end
-				pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
-			end
 			if isRepaired() then
 				notify("Auto Repair", ("Repaired %s (%d Col)"):format(tostring(eq.def.name or eq.item.id), cost), 3.5)
 				return true
 			end
-			LV.repairFailUntil = os.clock() + 45
+			LV.repairFailUntil = math.huge
+			notify("Repair", "Repair unconfirmed; check weapon. No automatic retry.", 4)
 			return false
 		end
 	end
@@ -11755,31 +11777,25 @@ do (function()
 		return nil
 	end
 
-	-- Track XP & Level gains cleanly for live XP/hr telemetry
-	do
-		local prevLvl = getPlayerLevel()
-		local prevXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
-		local prevXpNext = tonumber(LocalPlayer:GetAttribute("XPToNext")) or 100
+	-- Net XP is measured against one baseline. Split Level/XP updates cannot double-count.
+	local function cumulativeXp(level, xp)
+		if not level or level % 1 ~= 0 or level < 1 or level > 40 then return nil end
+		if not xp or xp < 0 or xp % 1 ~= 0 or xp >= 144 * level * level then return nil end
+		local n = level - 1
+		return 24 * n * (n + 1) * (2 * n + 1) + xp
+	end
 
-		local function syncXpTelemetry()
-			local curLvl = getPlayerLevel()
-			local curXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
-			local curNext = tonumber(LocalPlayer:GetAttribute("XPToNext")) or prevXpNext
-			if S.level.enabled and LV.startTime > 0 then
-				if curLvl > prevLvl then
-					LV.totalXpGained = LV.totalXpGained + math.max(0, prevXpNext - prevXp) + curXp
-					LV.levelsGained = math.max(0, curLvl - LV.startLevel)
-				elseif curLvl == prevLvl and curXp > prevXp then
-					LV.totalXpGained = LV.totalXpGained + (curXp - prevXp)
-				end
-				local elapsed = math.max(1, os.clock() - LV.startTime)
-				LV.xpPerHour = math.floor((LV.totalXpGained / elapsed) * 3600)
-			end
-			prevLvl, prevXp, prevXpNext = curLvl, curXp, curNext
+	local function syncXpTelemetry(now)
+		if not S.level.enabled or LV.startTime <= 0 then return end
+		local level = tonumber(LocalPlayer:GetAttribute("Level"))
+		local absolute = cumulativeXp(level, tonumber(LocalPlayer:GetAttribute("XP")))
+		if not absolute then return end
+		if LV.xpBaseline == nil or level < LV.startLevel + LV.levelsGained then
+			LV.startLevel, LV.startTime, LV.xpBaseline = level, now, absolute
 		end
-
-		regConn(LocalPlayer:GetAttributeChangedSignal("XP"):Connect(syncXpTelemetry))
-		regConn(LocalPlayer:GetAttributeChangedSignal("Level"):Connect(syncXpTelemetry))
+		LV.totalXpGained = absolute - LV.xpBaseline
+		LV.levelsGained = level - LV.startLevel
+		LV.xpPerHour = math.floor(LV.totalXpGained * 3600 / math.max(1, now - LV.startTime))
 	end
 
 	-- Listen to DailyEvent for built-in Daily Board streak & contract auto-claim
@@ -11799,6 +11815,8 @@ do (function()
 		LV.totalXpGained = 0
 		LV.xpPerHour = 0
 		LV.levelsGained = 0
+		LV.xpBaseline = nil
+		syncXpTelemetry(LV.startTime)
 		LV.retreating = false
 		LV.committedQuestId = nil
 		LV.committedIsMain = false
@@ -12957,6 +12975,32 @@ do (function()
 	end
 	ClientCtx.pickBestLevelingMob = pickBestLevelingMob
 
+	-- Count occupied stacks, not units. Full bags may still accept compatible stacks.
+	local function occupiedSlots(items, defs)
+		local used = 0
+		for _, item in pairs(items) do
+			local def = type(item) == "table" and defs[item.id]
+			local kind = type(def) == "table" and def.kind
+			if kind ~= "Familiar" and kind ~= "Mount" then used = used + 1 end
+		end
+		return used
+	end
+
+	spawnLoop("BagCapacity", function()
+		task.wait(5)
+		if not isAliveEpoch() then return end
+		local bag = LS.ps("InventoryState")
+		local data = LS.shared("ItemData")
+		if not (bag and type(bag.items) == "table" and data and type(data.Items) == "table") then return end
+		local config = LS.shared("ProgressionConfig")
+		local limit = tonumber(config and config.BagSpaces) or 120
+		local used = occupiedSlots(bag.items, data.Items)
+		if used >= limit and not LV.bagWarned then
+			notify("Inventory", ("%d/%d slots occupied. Drops needing a new slot may be lost."):format(used, limit), 5)
+		end
+		LV.bagWarned = used >= limit
+	end)
+
 	spawnLoop("AutoLeveler", function()
 		local now = os.clock()
 		local dt = math.clamp(now - LV.lastLoopT, 0.01, 0.25)
@@ -12979,8 +13023,10 @@ do (function()
 		end
 
 		local myLevel = getPlayerLevel()
-		local targetLvl = tonumber(S.level.targetLevel) or 0
-		if targetLvl > 0 and myLevel >= targetLvl then
+		syncXpTelemetry(now)
+		local requested = tonumber(S.level.targetLevel) or 0
+		local targetLvl = requested > 0 and math.min(requested, 40) or 40
+		if myLevel >= targetLvl then
 			LV.status = "Reached Lv." .. tostring(myLevel)
 			LV.targetText = "Target Complete"
 			S.level.enabled = false
@@ -13477,7 +13523,7 @@ do (function()
 	local BR = {
 		status       = "Idle",
 		targetText   = "-",
-		kills        = 0,
+		estimatedClears = 0,
 		floor        = 1,
 		backingOff   = false,
 		sawBossAlive = false,
@@ -13703,6 +13749,7 @@ do (function()
 		if not inRoom then
 			BR.backingOff = false
 			BR.sawBossAlive = false
+			BR.countedRoom = false
 			BR.bossClearAt = 0
 			BR.targetText = "-"
 			if myLvl < (tonumber(S.boss.minLevel) or 12) then
@@ -13774,11 +13821,15 @@ do (function()
 			if BR.sawBossAlive then
 				if BR.bossClearAt == 0 then
 					BR.bossClearAt = now
-					BR.kills = BR.kills + 1
 				end
 				local clearElapsed = now - BR.bossClearAt
+				-- A lost target is not a reward acknowledgement. Count at most once per room.
+				if clearElapsed >= 8 and not BR.countedRoom then
+					BR.estimatedClears = BR.estimatedClears + 1
+					BR.countedRoom = true
+				end
 				if clearElapsed >= 8.0 and S.boss.autoLoop then
-					BR.status = "Boss Cleared! Exiting / Looping..."
+					BR.status = "Possible clear; reward unconfirmed"
 					if (now - BR.lastPromptAt) >= 1.5 then
 						BR.lastPromptAt = now
 						if type(ClientCtx.triggerNearestPrompt) == "function" then
@@ -13786,7 +13837,7 @@ do (function()
 						end
 					end
 				else
-					BR.status = ("Boss Defeated! Looting (%.0fs)"):format(clearElapsed)
+					BR.status = ("Target missing (%.0fs)"):format(clearElapsed)
 				end
 			else
 				BR.status = "Waiting Boss / Cutscene..."
@@ -14018,15 +14069,8 @@ do (function()
 	end
 
 	local function getFishWebhookUrl()
-		local custom = tostring(S.fish.webhookUrl or "")
-		if custom ~= "" and custom:find("^https://discord") then
-			return custom
-		end
-		local globalUrl = tostring(S.guard.webhookUrl or "")
-		if globalUrl ~= "" and globalUrl:find("^https://discord") then
-			return globalUrl
-		end
-		return ""
+		-- Never redirect fishing details to an unrelated webhook.
+		return tostring(S.fish.webhookUrl or "")
 	end
 
 	local function formatFishInt(n)
@@ -14080,13 +14124,12 @@ do (function()
 		local corr = (ClientCtx.MovementStatus and ClientCtx.MovementStatus.serverCorrections) or 0
 		return ClientCtx.sendWebhook(title, desc, colorDec, {
 			url             = url,
-			force           = true,
+			channel         = "fish",
 			username        = isCardinal and "Fluffy · CARDINAL ALERT" or "Fluffy · Auto Fish",
 			authorName      = (ex and ex.authorName) or (("Fluffy Auto Fish · %s (Lv.%d)"):format(pName, lv)),
 			footerText      = (ex and ex.footerText) or (("Fluffy Link Start · Anti-Detect %d Corr · Place %s"):format(corr, tostring(game.PlaceId))),
 			fields          = fields,
-			content         = (type(contentStr) == "string" and contentStr ~= "") and contentStr or (isCardinal and "@everyone" or nil),
-			allowedMentions = isCardinal and { parse = { "everyone" } } or nil,
+			content         = contentStr,
 		})
 	end
 
@@ -14370,14 +14413,11 @@ do (function()
 						local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
 						local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
 						local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-						local floorN = (type(ClientCtx.getCurrentFloor) == "function") and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
 						local bagItem = countFishInv(itemId)
 						local bagCarp = countFishInv("BlueCarp")
 						local bagGrilled = countFishInv("GrilledCarp")
 						local bagHearts = countFishInv("LifeCrystal")
 						local perfPct = FS.catches > 0 and math.floor(((FS.perfects or 0) / FS.catches) * 100) or 0
-						local jobShort = tostring(game.JobId or ""):sub(1, 8)
-						if jobShort == "" then jobShort = "local" end
 						local uptimeStr = formatFishUptime(os.clock() - (FS.startTime > 0 and FS.startTime or now))
 
 						sendFishWebhook(whKind, title, desc, color, {
@@ -14386,7 +14426,6 @@ do (function()
 							{ name = "📈 Sesi & Perfect", value = ("**%d** fish (**%d**/hr) · Perf **%d%%**"):format(FS.catches, FS.fishPerHour, perfPct), inline = true },
 							{ name = "🎒 Stok Tas", value = ("%s: **%d** · Carp: **%d** · Grilled: **%d** · ❤️: **%d**"):format(dispName, bagItem, bagCarp, bagGrilled, bagHearts), inline = false },
 							{ name = "⏱️ Uptime & Mode", value = ("%s · %s"):format(uptimeStr, getFishModeBadge()), inline = true },
-							{ name = "🌐 Server", value = ("Floor **%d** · `%s`"):format(floorN, jobShort), inline = true },
 						})
 					end)
 				elseif evName == "Stop" then
@@ -14422,8 +14461,6 @@ do (function()
 							local bagCarp = countFishInv("BlueCarp")
 							local perfPct = FS.catches > 0 and math.floor(((FS.perfects or 0) / FS.catches) * 100) or 0
 							local uptimeStr = formatFishUptime(os.clock() - (FS.startTime > 0 and FS.startTime or now))
-							local jobShort = tostring(game.JobId or ""):sub(1, 8)
-							if jobShort == "" then jobShort = "local" end
 							notify("CARDINAL HEART!", "Fished up a Cardinal Heart (+1 Life Crystal)!", 8)
 							sendFishWebhook("cardinal", "❤️ CARDINAL HEART DROPPED! (0.2%)", ("> **%s** (Lv.%d) baru saja mendapatkan **Cardinal Heart (`LifeCrystal` x%d)** (+1 Extra Life)!\n> Segera cek akun atau pindahkan bila perlu."):format(pName, lv, cnt), 15418782, {
 								{ name = "👤 Account", value = ("**%s** (Lv.%d · F%d)"):format(pName, lv, floorN), inline = true },
@@ -14433,9 +14470,8 @@ do (function()
 								{ name = "📊 Sesi", value = ("**%d** fish (**%d**/hr) · Perf **%d%%**"):format(FS.catches, FS.fishPerHour, perfPct), inline = true },
 								{ name = "🐟 Rare & 2x", value = ("Carp: **%d** · 2x: **%d** · Hearts: **%d**"):format(bagCarp, FS.doubles or 0, FS.cardinals or 0), inline = true },
 								{ name = "⏱️ Uptime & Mode", value = ("%s · %s"):format(uptimeStr, getFishModeBadge()), inline = true },
-								{ name = "🌐 Server", value = ("`%s`"):format(jobShort), inline = true },
 							}, {
-								content = ("@everyone ❤️ **CARDINAL HEART (`LifeCrystal` x%d) DROPPED di %s!**"):format(cnt, pName),
+								content = ("❤️ **CARDINAL HEART (`LifeCrystal` x%d) DROPPED di %s!**"):format(cnt, pName),
 								authorName = "Fluffy Link Start · JACKPOT ALERT (0.2%)",
 							})
 						end
@@ -14478,7 +14514,7 @@ do (function()
 		skill = skill or "Mining"
 		local lsd = LS.shared("LifeSkillData")
 		local inv = LS.ps("InventoryState")
-		if not (lsd and inv and type(inv.items) == "table") then return false end
+		if not (lsd and inv and type(inv.items) == "table" and next(inv.items)) then return nil end
 		local needTool = lsd.Tools and lsd.Tools[skill]
 		if not needTool then return true end
 		local function hasItem(id)
@@ -14489,14 +14525,18 @@ do (function()
 		end
 		if type(lsd.bestTool) == "function" then
 			local ok, res = pcall(lsd.bestTool, skill, hasItem)
-			if ok then return res ~= nil end
+			if not ok then return nil end
+			return res ~= nil
 		end
-		return hasItem(needTool)
+		if hasItem(needTool) then return true end
+		return nil
 	end
 
 	local function ensureGatherTool(skill, abortFn)
 		skill = skill or "Mining"
-		if hasMiningTool(skill) then return true end
+		local owned = hasMiningTool(skill)
+		if owned == nil then return false end
+		if owned then return true end
 		local lsd = LS.shared("LifeSkillData")
 		local idata = LS.shared("ItemData")
 		local sdata = LS.shared("ShopData")
@@ -14504,7 +14544,7 @@ do (function()
 		local toolId = (lsd and lsd.Tools and lsd.Tools[skill]) or "Pickaxe"
 		local toolDef = idata and type(idata.Items) == "table" and idata.Items[toolId]
 		local price = (toolDef and (tonumber(toolDef.price) or tonumber(toolDef.cost))) or 200
-		if S.gather.autoBuyTool == false then
+		if S.gather.autoBuyTool ~= true then
 			GS.status = "Missing " .. toolId
 			return false
 		end
@@ -14538,30 +14578,22 @@ do (function()
 			toolBuyCooldownUntil = os.clock() + 20
 			return false
 		end
+		if not isAliveEpoch() or not S.gather.enabled or not S.gather.autoBuyTool
+			or (abortFn and abortFn()) or hasMiningTool(skill) ~= false then return false end
+		-- Never retry an unconfirmed purchase automatically.
+		toolBuyCooldownUntil = math.huge
 		pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", npcDef.shop, toolId)
 		local dl = os.clock() + 1.8
 		while os.clock() < dl and isAliveEpoch() do
 			if hasMiningTool(skill) then break end
 			task.wait(0.15)
 		end
-		if not hasMiningTool(skill) and rem.QuestRequest then
-			if ClientCtx.QuestRunner then ClientCtx.QuestRunner.desiredAction = "OpenShop" end
-			pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Talk", npcId)
-			task.wait(0.6)
-			if ClientCtx.QuestRunner then ClientCtx.QuestRunner.desiredAction = nil end
-			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", npcDef.shop, toolId)
-			local d2 = os.clock() + 1.8
-			while os.clock() < d2 and isAliveEpoch() do
-				if hasMiningTool(skill) then break end
-				task.wait(0.15)
-			end
-			pcall(rem.QuestRequest.FireServer, rem.QuestRequest, "Close")
-		end
 		if hasMiningTool(skill) then
-			notify("Auto Mine", ("Bought %s (%d Col)!"):format(tostring(toolDef and toolDef.name or toolId), price), 3.5)
+			toolBuyCooldownUntil = 0
+			notify("Auto Mine", "Tool in inventory: " .. tostring(toolId), 3.5)
 			return true
 		end
-		toolBuyCooldownUntil = os.clock() + 25
+		GS.status = "Tool purchase unconfirmed; check bag"
 		return false
 	end
 
@@ -15081,7 +15113,12 @@ do (function()
 		return hrp ~= nil and flatDist(hrp.Position, bCF.Position) <= 22
 	end
 
+	local refreshRevision = 0
 	local function refreshBazaarPrices(allowTravel)
+		refreshRevision = refreshRevision + 1
+		local revision = refreshRevision
+		local bs = ClientCtx.BazaarState
+		bs.slotsFresh = false
 		local rem = LS.getRemotes()
 		local baz = rem and rem.BazaarRequest
 		if not baz then return false, "No BazaarRequest remote" end
@@ -15094,7 +15131,8 @@ do (function()
 		end
 		local mp = ClientCtx.MarketPrices
 		local okB, bRes = pcall(baz.InvokeServer, baz, "Browse", mp.version or 0)
-		if not (okB and type(bRes) == "table" and bRes.ok) then
+		if revision ~= refreshRevision then return false, "Refresh superseded" end
+		if not (okB and type(bRes) == "table" and bRes.ok and (bRes.same or type(bRes.groups) == "table")) then
 			local msg = (type(bRes) == "table" and bRes.message) or "Stand near Bazaar Broker (<=24m)"
 			ClientCtx.BazaarState.status = msg
 			return false, msg
@@ -15114,10 +15152,14 @@ do (function()
 		end
 		mp.updatedAt = os.clock()
 		local okM, mRes = pcall(baz.InvokeServer, baz, "Mine")
-		if okM and type(mRes) == "table" and mRes.ok then
-			ClientCtx.BazaarState.activeListings = type(mRes.listings) == "table" and #mRes.listings or 0
-			ClientCtx.BazaarState.maxListings = tonumber(mRes.max) or 10
+		if revision ~= refreshRevision then return false, "Refresh superseded" end
+		if not (okM and type(mRes) == "table" and mRes.ok and type(mRes.listings) == "table"
+			and tonumber(mRes.max) and tonumber(mRes.max) > 0) then
+			bs.status = "Listing slots unavailable"
+			return false, bs.status
 		end
+		bs.activeListings, bs.maxListings = #mRes.listings, tonumber(mRes.max)
+		bs.slotsFresh = true
 		local stNow = tostring(ClientCtx.BazaarState.status or "")
 		if stNow == "" or stNow == "Idle" or stNow == "Syncing" or stNow:find("Synced", 1, true) or stNow:find("Stand near", 1, true) then
 			ClientCtx.BazaarState.status = "Ready"
@@ -15152,18 +15194,17 @@ do (function()
 			if type(it) == "table" and type(it.id) == "string" and it.uid
 				and ClientCtx.BAZAAR_ORE_WHITELIST[it.id]
 				and S.gather.bazaarItems[it.id] == true
-				and not it.locked and it.mark == nil then
+				and not it.locked and not it.favorite and not it.bound and not it.equipped and it.mark == nil then
 				local def = itemsTbl[it.id]
-				if type(def) == "table" and def.kind ~= "Tool" and def.kind ~= "Weapon" and def.kind ~= "Armor" then
-					local why = nil
-					if bazCfg and type(bazCfg.whyNot) == "function" then
-						local okW, msgW = pcall(bazCfg.whyNot, def, false, nil, false, false)
-						if okW then why = msgW end
-					end
-					if not why then
-						local q = math.max(1, tonumber(it.count) or 1)
-						byItem[it.id] = (byItem[it.id] or 0) + q
-						eligible[#eligible + 1] = { item = it, def = def, count = q }
+				if type(def) == "table" and def.kind == "Material" and not def.memoryId and not def.slot then
+					local q = tonumber(it.count)
+					if q and q > 0 and q % 1 == 0 and (it.qty == nil or tonumber(it.qty) == q)
+						and not def.bound and bazCfg and type(bazCfg.whyNot) == "function" then
+						local ok, why = pcall(bazCfg.whyNot, def, false, nil, false, false)
+						if ok and why == nil then
+							byItem[it.id] = (byItem[it.id] or 0) + q
+							eligible[#eligible + 1] = { id = it.id, uid = it.uid, def = def, count = q }
+						end
 					end
 				end
 			end
@@ -15177,11 +15218,28 @@ do (function()
 		if not hasReadyItem then return {} end
 		local filtered = {}
 		for _, e in ipairs(eligible) do
-			if (byItem[e.item.id] or 0) >= minStack then
+			if (byItem[e.id] or 0) >= minStack then
 				filtered[#filtered + 1] = e
 			end
 		end
 		return filtered
+	end
+
+	local function stillEligible(entry, fresh)
+		for _, other in ipairs(fresh) do
+			if entry.uid == other.uid and entry.id == other.id and entry.count == other.count then return true end
+		end
+		return false
+	end
+
+	local function listingQuote(price, qty, config)
+		local floor = math.max(300, tonumber(config and config.MinListPrice) or 300)
+		if price < floor or price > (tonumber(config and config.MaxPrice) or 9999999)
+			or price % 1 ~= 0 or qty < 1 or qty % 1 ~= 0 then return nil end
+		local gross = price * qty
+		local fee = math.max(tonumber(config and config.FeeMin) or 25,
+			math.ceil(gross * (tonumber(config and config.FeeShare) or 0.03)))
+		return gross, fee
 	end
 
 	local function runBazaarOreSell(manual)
@@ -15226,24 +15284,15 @@ do (function()
 			local mp = ClientCtx.MarketPrices.items
 			local undercut = math.max(0, math.floor(tonumber(S.gather.bazaarUndercut) or 1))
 			local minPriceCfg = math.max(0, math.floor(tonumber(S.gather.bazaarMinFloor) or 0))
-			local capMin = (bazCfg and tonumber(bazCfg.MinPrice)) or 1
-			local capMax = (bazCfg and tonumber(bazCfg.MaxPrice)) or 9999999
+			local revision = refreshRevision
 			local slotsLeft = bs.maxListings - bs.activeListings
-			local listedStacks, listedQty, estTotal = 0, 0, 0
-			local inv = LS.ps("InventoryState")
-
-			local function stillHasUid(uid)
-				if not (inv and type(inv.items) == "table") then return false end
-				for _, it in ipairs(inv.items) do
-					if type(it) == "table" and it.uid == uid then return true end
-				end
-				return false
-			end
-
+			local listedStacks, listedQty, estTotal, fees = 0, 0, 0, 0
+			local warning
 			for _, entry in ipairs(stacks) do
 				if slotsLeft <= 0 or abortFn() then break end
-				if stillHasUid(entry.item.uid) then
-					local id = entry.item.id
+				if not bs.slotsFresh or revision ~= refreshRevision then break end
+				if stillEligible(entry, getEligibleBazaarOreStacks(manual == true)) then
+					local id = entry.id
 					local npcSell = tonumber(entry.def.sell) or 1
 					local safeFloor = minPriceCfg > 0 and minPriceCfg or math.max(npcSell * 4, 25)
 					local mLow = mp[id] and tonumber(mp[id].lowest)
@@ -15253,18 +15302,29 @@ do (function()
 					else
 						unitPrice = math.max(safeFloor, npcSell * 25)
 					end
-					unitPrice = math.clamp(math.floor(unitPrice), capMin, capMax)
+					unitPrice = math.floor(unitPrice)
+					local gross, fee = listingQuote(unitPrice, entry.count, bazCfg)
+					if not gross then
+						warning = "Price outside listing limits; price unchanged"
+						break
+					end
+					if abortFn() or not bs.slotsFresh or revision ~= refreshRevision then break end
 
 					bs.status = ("Listing %dx %s @ %dc"):format(entry.count, tostring(entry.def.name or id), unitPrice)
-					local okL, lRes = pcall(baz.InvokeServer, baz, "List", entry.item.uid, entry.count, unitPrice)
+					local okL, lRes = pcall(baz.InvokeServer, baz, "List", entry.uid, entry.count, unitPrice)
 					if okL and type(lRes) == "table" and lRes.ok then
 						listedStacks = listedStacks + 1
 						listedQty = listedQty + entry.count
-						estTotal = estTotal + (entry.count * unitPrice)
+						estTotal, fees = estTotal + gross, fees + fee
 						slotsLeft = slotsLeft - 1
 						bs.activeListings = bs.activeListings + 1
 						task.wait(0.28)
 					else
+						if not okL or type(lRes) ~= "table" or lRes.ok == nil then
+							warning = "Listing unconfirmed; review manually"
+							bazaarFullCooldownUntil = math.huge
+							break
+						end
 						bs.status = (type(lRes) == "table" and lRes.message) or "List Failed"
 						if tostring(bs.status):lower():find("max", 1, true) or tostring(bs.status):lower():find("full", 1, true) then
 							bazaarFullCooldownUntil = os.clock() + 120
@@ -15277,10 +15337,13 @@ do (function()
 			pcall(refreshBazaarPrices, false)
 			bs.lastTripAt = os.clock()
 			lastAutoBazaarAt = bs.lastTripAt
+			if warning then bs.status = warning end
 			if listedStacks > 0 then
 				bs.lastTripCol = estTotal
 				bs.totalListedCol = (bs.totalListedCol or 0) + estTotal
-				bs.status = ("Listed %d stacks (%d items) ~%d Col"):format(listedStacks, listedQty, estTotal)
+				bs.status = ("Listed %d stacks (%d items): gross %d, fee %d, net %d if sold"):format(
+					listedStacks, listedQty, estTotal, fees, estTotal - fees)
+				if warning then bs.status = bs.status .. " | " .. warning end
 				notify("Bazaar Auto Sell", bs.status, 4.5)
 				return true, bs.status
 			end
@@ -15724,16 +15787,33 @@ do (function()
 	end
 	ClientCtx.findNearestShoreSpot = findNearestShoreSpot
 
+	local rodIds = {
+		FishingRod = true, OakRod = true, SteelReelRod = true, MistwoodRod = true,
+		OxhornRod = true, MoonwakeRod = true, WorldboughRod = true,
+	}
+
+	-- Only explicit absence can authorize buying. Resolve the held rod before any other one.
 	local function findRodUidInInv()
 		local inv = LS.ps("InventoryState")
-		if type(inv) == "table" and type(inv.items) == "table" then
-			for _, it in ipairs(inv.items) do
-				if type(it) == "table" and it.id == "FishingRod" then
-					return it.uid
-				end
+		if not (inv and type(inv.items) == "table" and next(inv.items)) then return nil, "loading" end
+		local ch = getChar()
+		local held = ch and ch:GetAttribute("HeldItem")
+		local heldUid = ch and ch:GetAttribute("HeldUid")
+		local first
+		for _, it in pairs(inv.items) do
+			if type(it) ~= "table" or type(it.id) ~= "string" or it.id == "" or not it.uid then
+				return nil, "unknown"
+			end
+			if rodIds[it.id] then
+				if it.uid == heldUid or (not heldUid and it.id == held) then return it.uid, "held" end
+				first = first or it.uid
+			elseif it.id:match("Rod$") then
+				return nil, "unknown"
 			end
 		end
-		return nil
+		if first then return first, "owned" end
+		if not ch or rodIds[held] then return nil, "unknown" end
+		return nil, "none"
 	end
 
 	function countFishInv(itemId)
@@ -15749,106 +15829,10 @@ do (function()
 		return total
 	end
 
-	local fishStreakClaimed = false
 	local savedFishShoreCF = nil
 	local fishLastCookCheckAt = 0
 	local fishLastJoeCheckAt = 0
 	local tryTurnInFreshBait
-
-	-- Fresh-account 0-Col -> 150-Col bootstrap so Auto Fish works out-of-the-box at Lv.1!
-	-- 1) Free Daily Streak (+25 Col), 2) Zero-combat LostByTheLake (+160 Col + 800 XP + 3 Heal Potions!),
-	-- 3) Zero-combat LunchForTheWoodpile (+32 Col), 4) Fallback: Lv.1 FrenzyBoar outside North Gate.
-	local function tryBootstrapRodCol()
-		local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-		if col >= 150 then return true end
-		local rem = LS.getRemotes()
-		local abortFn = function() return (not S.fish.enabled) or isGuardPaused() end
-		releaseUndergroundFish(true)
-
-		-- Step 1: Instant free Daily Streak gift (+25 Col)
-		if not fishStreakClaimed and rem and rem.DailyRequest then
-			fishStreakClaimed = true
-			pcall(rem.DailyRequest.FireServer, rem.DailyRequest, "Streak")
-			task.wait(0.35)
-			if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) >= 150 then return true end
-		end
-
-		local qs = LS.ps("QuestState")
-		local qr = ClientCtx.QuestRunner
-		local talkNpc = ClientCtx.talkToNPC
-
-		-- Step 2: Zero-combat Lv.1 LostByTheLake (Ada -> LostNell -> Ada = +160 Col!)
-		if qs and type(qs.quests) == "table" and type(talkNpc) == "function" then
-			local lq = qs.quests.LostByTheLake
-			if type(lq) == "table" and lq.state ~= "done" then
-				if qr then qr.desiredQuestId = "LostByTheLake" end
-				if lq.state == "available" then
-					FS.status = "Bootstrap: Accept Lost by Lake (160 Col)"
-					talkNpc("Ada", abortFn)
-					task.wait(0.6)
-					return false
-				elseif lq.state == "active" then
-					local carrying = LocalPlayer:GetAttribute("Carrying")
-					if carrying == "Nell" then
-						FS.status = "Bootstrap: Carry Nell -> Ada (160 Col)"
-						talkNpc("Ada", abortFn)
-					else
-						FS.status = "Bootstrap: Pick Up Nell (160 Col)"
-						talkNpc("LostNell", abortFn)
-					end
-					task.wait(0.6)
-					return false
-				elseif lq.state == "ready" then
-					FS.status = "Bootstrap: Turn-In Lost by Lake"
-					talkNpc("Ada", abortFn)
-					task.wait(0.6)
-					return false
-				end
-			end
-
-			-- Step 3: Zero-combat LunchForTheWoodpile (Cook -> LumberjackRolf = +32 Col)
-			local lunch = qs.quests.LunchForTheWoodpile
-			if type(lunch) == "table" and lunch.state ~= "done" then
-				if qr then qr.desiredQuestId = "LunchForTheWoodpile" end
-				if lunch.state == "available" or lunch.state == "ready" then
-					FS.status = "Bootstrap: Lunch Delivery (+32 Col)"
-					talkNpc("Cook", abortFn)
-					task.wait(0.6)
-					return false
-				elseif lunch.state == "active" then
-					FS.status = "Bootstrap: Deliver Stew -> Rolf"
-					talkNpc("LumberjackRolf", abortFn)
-					task.wait(0.6)
-					return false
-				end
-			end
-		end
-
-		-- Step 4: Fallback grind Lv.1 FrenzyBoar at F1 North Gate until Col >= 150
-		FS.status = ("Bootstrap Col (%d/150)"):format(col)
-		local bestBoar, bestD = nil, math.huge
-		local hrp = getHRP()
-		local myPos = hrp and hrp.Position or Vector3.zero
-		for _, h in ipairs(ClientCtx.getAllMobs and ClientCtx.getAllMobs(nil) or {}) do
-			if ClientCtx.getMobId and ClientCtx.getMobId(h) == "FrenzyBoar" and ClientCtx.isMobAlive and ClientCtx.isMobAlive(h) then
-				local mcf = ClientCtx.getMobCF and ClientCtx.getMobCF(h)
-				if mcf then
-					local d = (mcf.Position - myPos).Magnitude
-					if d < bestD then bestBoar, bestD = h, d end
-				end
-			end
-		end
-		if bestBoar and ClientCtx.Combat and type(ClientCtx.Combat.engageTargetStep) == "function" then
-			ClientCtx.Combat.engageTargetStep(bestBoar, 0.05, function() return S.fish.enabled and (tonumber(LocalPlayer:GetAttribute("Col")) or 0) < 150 end)
-			return false
-		end
-		local zcf = ClientCtx.getSpawnZoneCFrame and ClientCtx.getSpawnZoneCFrame("F1 North Gate")
-		if zcf and hrp and (zcf.Position - hrp.Position).Magnitude > 25 then
-			moveToCFrame(zcf + Vector3.new(0, 2, 0), nil, abortFn)
-		end
-		task.wait(0.4)
-		return false
-	end
 
 	local function findNearestCookStationPos(myPos)
 		local bestPos, bestD = nil, math.huge
@@ -15884,7 +15868,7 @@ do (function()
 	--   and batch-cook up to 10 at a time until Cooking 40 is reached!
 	-- * Once CookingSkill >= 40: when GrilledCarp == 0 and BlueCarp >= 1 (or BlueCarp >= 5), batch-cook BlueCarp -> GrilledCarp (+8 FishingLuck)!
 	local function tryAutoCookFish()
-		if not S.fish.autoCookFish then return false end
+		if not S.fish.autoCookFish or FS.cookUnconfirmed then return false end
 		local now = os.clock()
 		if (now - fishLastCookCheckAt) < 4.0 then return false end
 		fishLastCookCheckAt = now
@@ -15940,16 +15924,23 @@ do (function()
 		local function cookBatch(recipeId, itemId, perMake, maxBatches)
 			local batches = math.min(math.floor(countFishInv(itemId) / perMake), maxBatches or maxBatch, maxBatch)
 			if batches < 1 then return false end
+			if not S.fish.autoCookFish or not S.fish.enabled or isGuardPaused() then return false end
 			local before = countFishInv(itemId)
+			local outputBefore = countFishInv(recipeId)
 			FS.status = ("Cooking %s x%d (Prof %d)"):format(recipeId, batches, tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0)
-			pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Craft", recipeId, batches)
+			local ok = pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Craft", recipeId, batches)
 			local dl = os.clock() + 3.2
-			while os.clock() < dl and isAliveEpoch() and S.fish.enabled do
-				if countFishInv(itemId) < before then break end
+			while ok and os.clock() < dl and isAliveEpoch() and S.fish.enabled and S.fish.autoCookFish do
+				if countFishInv(itemId) <= before - batches * perMake and countFishInv(recipeId) > outputBefore then
+					task.wait(0.25)
+					return true
+				end
 				task.wait(0.15)
 			end
-			task.wait(0.25)
-			return true
+			-- No acknowledgement: don't let the next polling cycle submit another batch.
+			FS.cookUnconfirmed = true
+			notify("Cooking", "Batch unconfirmed. Check inventory before re-enabling cooking.", 5)
+			return false
 		end
 
 		local safetyLoops = 0
@@ -15974,6 +15965,8 @@ do (function()
 				end
 			end
 		end
+
+		if FS.cookUnconfirmed then return true end
 
 		-- FishermanJoe sits right next to the Lake Campfire (~14 studs away): cash in JoesSupper/FreshBait before returning!
 		if S.fish.autoFreshBait and S.fish.enabled and not isGuardPaused() then
@@ -16131,12 +16124,11 @@ do (function()
 	end
 
 	local function tryAutoBuyFishingRod()
-		if os.clock() < fishBuyCooldownUntil then return nil end
+		if S.fish.autoBuyRod ~= true or os.clock() < fishBuyCooldownUntil then return nil end
 		local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
 		if col < 150 then
-			if not tryBootstrapRodCol() then
-				return nil
-			end
+			FS.status = "Rod requires 150 Col; no purchase"
+			return nil
 		end
 		local rem = LS.getRemotes()
 		if not (rem and rem.InventoryRequest) then return nil end
@@ -16183,13 +16175,21 @@ do (function()
 				return (not S.fish.enabled) or isGuardPaused()
 			end)
 			task.wait(0.25)
+			if not isAliveEpoch() or not S.fish.enabled or S.fish.autoBuyRod ~= true or isGuardPaused() then return nil end
+			local existing, state = findRodUidInInv()
+			if state ~= "none" then return existing end
+			if (tonumber(LocalPlayer:GetAttribute("Col")) or 0) < 150 then return nil end
+			fishBuyCooldownUntil = math.huge
 			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Buy", bestShop, "FishingRod")
 			task.wait(0.8)
 			local uid = findRodUidInInv()
 			if uid then
-				notify("Auto Fish", "Purchased Fishing Rod (150 Col).", 3)
+				fishBuyCooldownUntil = 0
+				notify("Auto Fish", "Rod found in inventory.", 3)
 				return uid
 			end
+			FS.status = "Purchase unconfirmed; check bag"
+			return nil
 		end
 		fishBuyCooldownUntil = os.clock() + 20
 		return nil
@@ -16199,7 +16199,7 @@ do (function()
 		local ch = getChar()
 		local rem = LS.getRemotes()
 		if not (ch and rodUid and rem and rem.InventoryRequest) then return false end
-		if ch:GetAttribute("HeldItem") == "FishingRod" then return true end
+		if rodIds[ch:GetAttribute("HeldItem")] == true then return true end
 		if ch:GetAttribute("Sheathed") ~= true and rem.CombatRequest then
 			pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
 			task.wait(0.20)
@@ -16207,10 +16207,10 @@ do (function()
 		pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Hold", rodUid)
 		local dl = os.clock() + 1.5
 		while os.clock() < dl and isAliveEpoch() do
-			if ch:GetAttribute("HeldItem") == "FishingRod" then return true end
+			if rodIds[ch:GetAttribute("HeldItem")] == true then return true end
 			task.wait(0.08)
 		end
-		return ch:GetAttribute("HeldItem") == "FishingRod"
+		return rodIds[ch:GetAttribute("HeldItem")] == true
 	end
 
 	local function tryEatFishingLuckFood()
@@ -16452,9 +16452,14 @@ do (function()
 			return
 		end
 
-		local rodUid = findRodUidInInv()
+		local rodUid, rodState = findRodUidInInv()
 		if not rodUid then
-			if S.fish.autoBuyRod then
+			if rodState ~= "none" then
+				FS.status = "Checking rod inventory"
+				task.wait(0.6)
+				return
+			end
+			if S.fish.autoBuyRod == true then
 				rodUid = tryAutoBuyFishingRod()
 			end
 			if not rodUid then
@@ -18648,16 +18653,19 @@ do
 	local notify            = ClientCtx.notify
 
 	-- ========================================================================
-	-- 1. DISCORD WEBHOOK HELPER (Supports custom URL, rich embed fields & force)
-	-- ========================================================================
+	-- Session-only destinations. An explicit invalid URL must never fall back to another channel.
 	local httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
+	local function validWebhook(url)
+		return type(url) == "string" and url:match("^https://discord%.com/api/webhooks/%d+/[%w_%.%-]+$") ~= nil
+			and not url:match("/%.%.?$")
+	end
+
 	function ClientCtx.sendWebhook(title, desc, colorDec, opts)
 		local opt = type(opts) == "table" and opts or nil
-		local url = (opt and type(opt.url) == "string" and opt.url ~= "") and opt.url or tostring(S.guard.webhookUrl or "")
-		if not (opt and opt.force) and not S.guard.webhookEnabled then
-			return false
-		end
-		if url == "" or not url:find("^https://discord") then return false end
+		local channel = opt and opt.channel == "fish" and S.fish or S.guard
+		local url = channel.webhookUrl
+		if channel.webhookEnabled ~= true or not validWebhook(url) then return false end
+		if opt and opt.url ~= nil and opt.url ~= url then return false end
 		if type(httpRequest) ~= "function" then return false end
 
 		local footerTxt = (opt and type(opt.footerText) == "string" and opt.footerText ~= "")
@@ -18688,36 +18696,22 @@ do
 		if opt and type(opt.content) == "string" and opt.content ~= "" then
 			bodyTbl.content = opt.content
 		end
-		if opt and type(opt.allowedMentions) == "table" then
-			bodyTbl.allowed_mentions = opt.allowedMentions
-		end
-
-		local payload = HttpService:JSONEncode(bodyTbl)
+		bodyTbl.allowed_mentions = { parse = {} }
+		local encoded, payload = pcall(HttpService.JSONEncode, HttpService, bodyTbl)
+		if not encoded then return false end
 		local th = task.spawn(function()
-			if not isAliveEpoch() then return end
+			if not isAliveEpoch() or not channel.webhookEnabled or channel.webhookUrl ~= url then return end
 			local ok, res = pcall(httpRequest, {
 				Url     = url,
 				Method  = "POST",
 				Headers = { ["Content-Type"] = "application/json" },
 				Body    = payload,
 			})
-			-- Auto-retry once on Discord 429 rate-limit (multi-account safety)
-			if ok and type(res) == "table" and (res.StatusCode == 429 or res.status_code == 429) then
-				local waitSec = 1.5
-				if type(res.Body) == "string" then
-					local okJ, d = pcall(HttpService.JSONDecode, HttpService, res.Body)
-					if okJ and type(d) == "table" and tonumber(d.retry_after) then
-						waitSec = math.clamp(tonumber(d.retry_after) + 0.15, 0.5, 5.0)
-					end
-				end
-				task.wait(waitSec)
-				if not isAliveEpoch() then return end
-				pcall(httpRequest, {
-					Url     = url,
-					Method  = "POST",
-					Headers = { ["Content-Type"] = "application/json" },
-					Body    = payload,
-				})
+			-- No automatic retry or cross-channel fallback. Never display URLs or raw error text.
+			if opt and opt.test and isAliveEpoch() then
+				local status = ok and type(res) == "table" and tonumber(res.StatusCode or res.status_code)
+				local delivered = status and status >= 200 and status < 300
+				notify("Webhook", delivered and "Test delivered." or "Test delivery failed or unconfirmed.", 3)
 			end
 		end)
 		regTask(th)
@@ -18733,8 +18727,8 @@ do
 		if not gr then return false end
 		local n = tonumber(floorNum) or 1
 		notify("Floor Travel", "Requesting travel to Floor " .. tostring(n) .. "...", 3)
-		pcall(gr.FireServer, gr, "Travel", n)
-		return true
+		local submitted = pcall(gr.FireServer, gr, "Travel", n)
+		return submitted, submitted and "pending" or "failed"
 	end
 
 	function ClientCtx.rejoinServer()
@@ -19095,7 +19089,6 @@ do (function()
 		S.gather.perfectBiasMs    = 0
 		S.gather.autoMoveToNode   = true
 		S.gather.maxRange         = 800
-		S.gather.autoBuyTool      = true
 		S.gather.autoDismount     = true
 		S.gather.patrolSpots      = true
 		S.gather.bazaarMinFloor   = 0
@@ -19440,18 +19433,18 @@ do (function()
 				Callback = function(v) S.level.mode = v end,
 			})
 			gbL:AddSlider("LevelTarget", {
-				Text = "Target Level", Default = S.level.targetLevel, Min = 0, Max = 100, Rounding = 0,
+				Text = "Target Level", Default = S.level.targetLevel, Min = 0, Max = 40, Rounding = 0,
 				FormatDisplayValue = function(_, val)
-					return val <= 0 and "Unlimited" or ("Lv." .. tostring(val))
+					return val <= 0 and "Release cap (40)" or ("Lv." .. tostring(val))
 				end,
-				Callback = function(v) S.level.targetLevel = v end,
+				Callback = function(v) S.level.targetLevel = math.clamp(tonumber(v) or 0, 0, 40) end,
 			})
 			gbL:AddSlider("LevelMobDelta", {
 				Text = "Max Mob Level (+)", Default = S.level.maxMobDelta, Min = -2, Max = 5, Rounding = 0,
 				Tooltip = "Maximum mob level above your current level",
 				Callback = function(v) S.level.maxMobDelta = v end,
 			})
-			gbL:AddDropdown("LevelStatBuild", {
+			gbL:AddDropdown("SessionLevelStatBuild", {
 				Text = "Auto Stat Build", Default = S.level.statBuild,
 				Searchable = true, MaxVisibleDropdownItems = 6,
 				Values = { "Smart (Auto Trait)", "Off", "Balanced (Prowess+Survival)", "Prowess", "Survival", "Agility", "Intelligence", "Smithing", "Brewing", "Command", "Taming" },
@@ -19467,7 +19460,12 @@ do (function()
 				Text = "Include Floor Bosses", Default = S.level.includeBosses,
 				Callback = function(v) S.level.includeBosses = v end,
 			})
-			local tgRestock = gbL:AddToggle("LevelAutoRestock", {
+			gbL:AddToggle("SessionGearChanges", {
+				Text = "Allow gear changes this session", Default = false,
+				Tooltip = "Allows equip, crafting, buying and repairs. Can spend Col and materials.",
+				Callback = function(v) S.level.allowGearChanges = v end,
+			})
+			local tgRestock = gbL:AddToggle("SessionLevelAutoRestock", {
 				Text = "Auto Restock Potions", Default = S.level.autoRestock,
 				Tooltip = "Automatically glides to the nearest potion shop when Healing Potions drop to or below the threshold",
 				Callback = function(v) S.level.autoRestock = v end,
@@ -19484,9 +19482,9 @@ do (function()
 				Tooltip = "Target Healing Potion count to buy up to when restocking",
 				Callback = function(v) S.level.restockTarget = v end,
 			})
-			depRestock:AddToggle("LevelAutoSell", {
+			depRestock:AddToggle("SessionLevelAutoSell", {
 				Text = "Auto Sell Junk if Low Col", Default = S.level.autoSellForRestock,
-				Tooltip = "Sells low-value junk (never sells gear, crystals, tame food, memories, or rare drops >35 Col) if Col is short",
+				Tooltip = "Only a single Waterlogged Boot or Charred Mess. No fish or other materials. Restock only.",
 				Callback = function(v) S.level.autoSellForRestock = v end,
 			})
 
@@ -19494,7 +19492,7 @@ do (function()
 			ui.lblLevelTarget = gbR:AddLabel("Target: -", true)
 			gbR:AddDivider("Session")
 			ui.lblLevelXp     = gbR:AddLabel("Level: 1 | XP: 0 / 0 (0%)", true)
-			ui.lblLevelRate   = gbR:AddLabel("Rate: 0 XP/hr | Gained: +0 Lv", true)
+			ui.lblLevelRate   = gbR:AddLabel("Net: 0 XP/hr | Gained: +0 Lv", true)
 			ui.lblLevelStats  = gbR:AddLabel("Stat Points: 0 | Build: Off", true)
 		end
 
@@ -19569,7 +19567,7 @@ do (function()
 			gbR:AddDivider("Live Run")
 			ui.lblBossStatus = gbR:AddLabel("Status: Idle", true)
 			ui.lblBossTarget = gbR:AddLabel("Target: -", true)
-			ui.lblBossKills  = gbR:AddLabel("Session Clears: 0 | Floor: 1", true)
+			ui.lblBossKills  = gbR:AddLabel("Estimated clears: 0 | Floor: 1", true)
 			gbR:AddButton({ Text = "Travel to BossDoor", Func = function()
 				if type(ClientCtx.travelToBossDoor) == "function" then
 					ClientCtx.travelToBossDoor()
@@ -19652,9 +19650,7 @@ do (function()
 				{ "Telemetry HUD", "logHud" },
 			})
 			depDebug:AddButton({ Text = "Export Logs (JSON)", Func = function()
-				local ok = PE.saveLogsToFile()
-				if type(setclipboard) == "function" then pcall(setclipboard, PE.exportLogsJSON()) end
-				notify("AP Telemetry", ok and "Saved JSON + copied to clipboard." or "Copied JSON to clipboard.", 2.5)
+				notify("AP Telemetry", PE.exportStatus(), 2.5)
 			end })
 		end
 
@@ -19703,7 +19699,10 @@ do (function()
 					if v and S.level.enabled and ClientCtx.Toggles.LevelEnabled then
 						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
 					end
-					if not v then ClientCtx.cancelMove() end
+					if not v then
+						if ClientCtx.QuestRunner and not S.level.enabled then ClientCtx.QuestRunner.desiredQuestId = nil end
+						ClientCtx.cancelMove()
+					end
 				end,
 			})
 			ClientCtx.Toggles.QuestEnabled = tgQuest
@@ -19747,7 +19746,7 @@ do (function()
 
 			local tgGather = gbL:AddToggle("GatherEnabled", {
 				Text = "Auto Mine", Default = S.gather.enabled,
-				Tooltip = "Built-in: auto-buy Pickaxe, dismount, map patrol, raycast approach & perfect strikes",
+				Tooltip = "Tool purchases are off unless explicitly allowed for this session.",
 				Callback = function(v)
 					S.gather.enabled = v
 					if v then
@@ -19768,6 +19767,10 @@ do (function()
 			ClientCtx.Toggles.GatherEnabled = tgGather
 			tgGather:AddKeyPicker("GatherKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Mine" })
 
+			gbL:AddToggle("SessionBuyTool", {
+				Text = "Allow tool purchases this session", Default = false,
+				Callback = function(v) S.gather.autoBuyTool = v end,
+			})
 			local ddMineMode = gbL:AddDropdown("MineMode", {
 				Text = "Mine Mode", Default = S.gather.mineMode or "Smart Ores (Auto Train)",
 				Values = { "Smart Ores (Auto Train)", "Target Ores Only", "All Gathering" },
@@ -19821,7 +19824,7 @@ do (function()
 			})
 
 			gbR:AddDivider("Bazaar Auto Seller")
-			local tgBaz = gbR:AddToggle("BazaarAutoSell", {
+			local tgBaz = gbR:AddToggle("SessionBazaarAutoSell", {
 				Text = "Auto Sell at Bazaar", Default = S.gather.autoBazaarSell,
 				Tooltip = "Automatically glides to nearest Bazaar Broker & lists checked ores when stack reaches threshold",
 				Callback = function(v) S.gather.autoBazaarSell = v end,
@@ -19850,7 +19853,7 @@ do (function()
 
 			gbR:AddDivider("Market")
 			ui.lblBazaarPrices = gbR:AddLabel("Lowest: Syncing...", true)
-			ui.lblBazaarStatus = gbR:AddLabel("Bazaar: Syncing · Slots 0/10", true)
+			ui.lblBazaarStatus = gbR:AddLabel("Bazaar: Syncing · Slots unknown", true)
 		end
 
 		-- ====================================================================
@@ -19863,7 +19866,7 @@ do (function()
 
 			local tgFish = gbL:AddToggle("FishEnabled", {
 				Text = "Auto Fish", Default = S.fish.enabled,
-				Tooltip = "Auto-buy/hold Fishing Rod, glide to water, instant hook & 100% Perfect Catch (1.5x XP + 25% 2x drop)",
+				Tooltip = "Rod purchases and cooking require separate permission for each session.",
 				Callback = function(v)
 					S.fish.enabled = v
 					if v then
@@ -19890,29 +19893,32 @@ do (function()
 				Text = "Underground Depth", Default = S.fish.undergroundDepth, Min = 4.5, Max = 9.5, Rounding = 1, Suffix = "m",
 				Callback = function(v) S.fish.undergroundDepth = v end,
 			})
-			gbL:AddToggle("FishAutoBuyRod", {
-				Text = "Auto Buy Rod (0-Col Ready)", Default = S.fish.autoBuyRod,
-				Tooltip = "Auto-earns 160 Col on fresh Lv.1 accounts (Lost by the Lake) and buys Fishing Rod (150 Col)",
+			gbL:AddToggle("SessionFishAutoBuyRod", {
+				Text = "Allow rod purchase this session", Default = S.fish.autoBuyRod,
+				Tooltip = "Requires 150 Col already in hand. No automatic quests or repeat purchase on timeout.",
 				Callback = function(v) S.fish.autoBuyRod = v end,
 			})
-			gbL:AddToggle("FishAutoCook", {
+			gbL:AddToggle("SessionFishAutoCook", {
 				Text = "Auto Cook Fish (To 40 + Carp)", Default = S.fish.autoCookFish,
-				Tooltip = "Auto-visits nearest Campfire to batch-cook fish to Cooking 40, then cooks Blue Carp -> Grilled Blue Carp",
-				Callback = function(v) S.fish.autoCookFish = v end,
+				Tooltip = "Uses fish from your bag. After an unconfirmed batch, check inventory before toggling back on.",
+				Callback = function(v)
+					S.fish.autoCookFish = v
+					if v and ClientCtx.FishState then ClientCtx.FishState.cookUnconfirmed = false end
+				end,
 			})
-			gbL:AddToggle("FishAutoEatLuck", {
+			gbL:AddToggle("SessionFishAutoEatLuck", {
 				Text = "Auto Eat Grilled Carp (+8 Luck)", Default = S.fish.autoEatLuckFood,
 				Tooltip = "Automatically eats Grilled Blue Carp every 15m for +8 Fishing Luck if in inventory",
 				Callback = function(v) S.fish.autoEatLuckFood = v end,
 			})
-			gbL:AddToggle("FishAutoFreshBait", {
+			gbL:AddToggle("SessionFishAutoFreshBait", {
 				Text = "Auto Turn-In Fresh Bait (XP+Col)", Default = S.fish.autoFreshBait,
 				Tooltip = "Unlocks Supper for Joe (3 Perch) & turns in repeatable Fresh Bait (5 Minnows -> +50 XP & +16 Col) at Fisherman Joe next to Lake Campfire",
 				Callback = function(v) S.fish.autoFreshBait = v end,
 			})
-			local tgFishWh = gbR:AddToggle("FishWebhookOn", {
+			local tgFishWh = gbR:AddToggle("SessionFishWebhookOn", {
 				Text = "Fishing Discord Webhook", Default = S.fish.webhookEnabled,
-				Tooltip = "Sends Discord alerts for Cardinal Heart (LifeCrystal), Blue Carp, Records, or all catches",
+				Tooltip = "Sends catch, character, session and bag details to your dedicated URL. No group mentions.",
 				Callback = function(v) S.fish.webhookEnabled = v end,
 			})
 			local depFishWh = gbR:AddDependencyBox()
@@ -19922,27 +19928,15 @@ do (function()
 				Values = { "All Catches", "Rare & Records", "Cardinal Only" },
 				Callback = function(v) S.fish.webhookMode = v end,
 			})
-			depFishWh:AddInput("FishWebhookUrl", {
+			depFishWh:AddInput("SessionFishWebhookUrl", {
 				Text = "Fish Webhook URL", Default = S.fish.webhookUrl, ClearTextOnFocus = false,
-				Placeholder = "Blank = uses Safety Webhook URL",
+				Placeholder = "Dedicated Discord URL (session only)",
 				Callback = function(v) S.fish.webhookUrl = tostring(v or "") end,
 			})
 			depFishWh:AddButton({ Text = "Test Fish Webhook", Func = function()
-				local url = (tostring(S.fish.webhookUrl or "") ~= "" and S.fish.webhookUrl) or tostring(S.guard.webhookUrl or "")
-				local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
-				local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
-				local lv = tonumber(LocalPlayer:GetAttribute("Level")) or 1
-				local col = tonumber(LocalPlayer:GetAttribute("Col")) or 0
-				local ok = ClientCtx.sendWebhook("🎣 Fluffy Auto Fish · Webhook Test", "> Koneksi webhook aktif! Semua tangkapan akan tampil lengkap dengan berat, Perfect, Double x2, stok tas, dan `@everyone` khusus **Cardinal Heart**.", 3718648, {
-					url = url, force = true, username = "Fluffy · Auto Fish",
-					authorName = ("Fluffy Auto Fish · %s (Lv.%d)"):format(S.ui.hideName and "Hidden" or LocalPlayer.Name, lv),
-					fields = {
-						{ name = "🎣 Proficiency", value = ("Fish **Lv.%d** · Cook **Lv.%d**"):format(fProf, cProf), inline = true },
-						{ name = "💰 Karakter", value = ("Lv.**%d** · **%d Col**"):format(lv, col), inline = true },
-						{ name = "🔔 Alert Mode", value = ("**%s** (`@everyone` on ❤️)"):format(tostring(S.fish.webhookMode)), inline = true },
-					},
-				})
-				notify("Fish Webhook", ok and "Sent detailed test payload." or "Paste a Discord webhook URL first.", 2.5)
+				local ok = ClientCtx.sendWebhook("Fishing Webhook Test", "Test message; no catch or bag data.", 3718648,
+					{ channel = "fish", test = true, footerText = "Link Start" })
+				if not ok then notify("Fish Webhook", "Not queued. Check the toggle and dedicated URL.", 3) end
 			end })
 			gbR:AddButton({ Text = "Glide to Nearest Water", Func = function()
 				local hrp = ClientCtx.getHRP()
@@ -20155,13 +20149,13 @@ do (function()
 			gbL:AddDivider("Telemetry")
 			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 24 | Corrections: 0", true)
 
-			local tgWh = gbR:AddToggle("WebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
+			local tgWh = gbR:AddToggle("SessionWebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
 			local depWh = gbR:AddDependencyBox()
 			depWh:SetupDependencies({ { tgWh, true } })
-			depWh:AddInput("WebhookUrl", { Text = "Webhook URL", Default = S.guard.webhookUrl, ClearTextOnFocus = false, Placeholder = "https://discord.com/api/webhooks/...", Callback = function(v) S.guard.webhookUrl = tostring(v or "") end })
+			depWh:AddInput("SessionWebhookUrl", { Text = "Webhook URL", Default = S.guard.webhookUrl, ClearTextOnFocus = false, Placeholder = "https://discord.com/api/webhooks/...", Callback = function(v) S.guard.webhookUrl = tostring(v or "") end })
 			depWh:AddButton({ Text = "Test Webhook", Func = function()
-				local ok = ClientCtx.sendWebhook("Fluffy Test", "Link Start safety webhook is connected.", 10742325)
-				notify("Webhook", ok and "Sent test payload." or "Check webhook toggle & URL.", 2.5)
+				local ok = ClientCtx.sendWebhook("Webhook Test", "Test message.", 10742325, { test = true, footerText = "Link Start" })
+				if not ok then notify("Webhook", "Not queued. Check the toggle and URL.", 3) end
 			end })
 		end
 
@@ -20360,8 +20354,8 @@ do (function()
 			})
 
 			gbMulti:AddButton({
-				Text = "Save 5-Acc Auto Fish (Autoload All)",
-				Tooltip = "Enables Auto Fish + Underground + Auto Cook + Auto Eat + Auto Parry + Low-Power + Auto-Min, then saves 'MultiFish' as Autoload for ALL accounts (preserves your Webhook URL)",
+				Text = "Save MultiFish preset (no autoload)",
+				Tooltip = "Saves MultiFish without changing autoload. Purchases, cooking and webhooks require separate consent.",
 				Func = function()
 					local T = Library and Library.Toggles
 					local O = Library and Library.Options
@@ -20382,12 +20376,6 @@ do (function()
 					setT("ParryEnabled", true)
 					setT("FishEnabled", true)
 					setT("FishUnderground", true)
-					setT("FishAutoBuyRod", true)
-					setT("FishAutoCook", true)
-					setT("FishAutoEatLuck", true)
-					setT("FishAutoFreshBait", false)
-					setT("FishWebhookOn", true)
-					setO("FishWebhookMode", "All Catches")
 					setT("GuardStaff", true)
 					setO("GuardStaffAct", "Pause")
 					setT("PerfLowPower", true)
@@ -20408,7 +20396,6 @@ do (function()
 							notify("Multi-Account", "Save failed: " .. tostring(errS), 4)
 							return
 						end
-						local okA, errA = SaveManager:SaveAutoloadConfig("MultiFish", "All")
 						if SaveManager.RefreshConfigUI then
 							pcall(SaveManager.RefreshConfigUI)
 						elseif O and O.SaveManager_ConfigList then
@@ -20417,11 +20404,7 @@ do (function()
 								O.SaveManager_ConfigList:SetValue("MultiFish")
 							end)
 						end
-						if okA then
-							notify("Multi-Account", "Saved 'MultiFish' as Autoload (All Accounts)! All windows will auto-fish on join.", 4.5)
-						else
-							notify("Multi-Account", "Saved 'MultiFish', but autoload failed: " .. tostring(errA), 4)
-						end
+						notify("Multi-Account", "MultiFish saved. Autoload unchanged.", 4)
 					end)
 				end,
 			})
@@ -20455,7 +20438,14 @@ do (function()
 			pcall(function()
 				SaveManager:SetLibrary(Library)
 				SaveManager:IgnoreThemeSettings()
-				SaveManager:SetIgnoreIndexes({ "MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect", "QuickOreEsp" })
+				-- New IDs keep older autoload files from granting session-only permissions.
+				SaveManager:SetIgnoreIndexes({
+					"MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect", "QuickOreEsp",
+					"SessionGearChanges", "SessionBuyTool", "SessionLevelAutoSell", "SessionLevelStatBuild",
+					"SessionLevelAutoRestock", "SessionBazaarAutoSell", "SessionFishAutoBuyRod", "SessionFishAutoCook",
+					"SessionFishAutoEatLuck", "SessionFishAutoFreshBait", "SessionFishWebhookOn", "SessionWebhookOn",
+					"SessionFishWebhookUrl", "SessionWebhookUrl", "FishWebhookUrl", "WebhookUrl",
+				})
 				SaveManager:SetFolder("Fluffy/LinkStart")
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
@@ -20478,12 +20468,7 @@ do (function()
 				local tMap = {
 					autoFish        = "FishEnabled",
 					underground     = "FishUnderground",
-					autoBuyRod      = "FishAutoBuyRod",
-					autoCook        = "FishAutoCook",
-					autoEatLuck     = "FishAutoEatLuck",
-					autoFreshBait   = "FishAutoFreshBait",
 					autoParry       = "ParryEnabled",
-					webhookEnabled  = "FishWebhookOn",
 					lowPower        = "PerfLowPower",
 					disable3d       = "PerfDisable3d",
 					disable3dBgOnly = "PerfBgOnly",
@@ -20498,7 +20483,6 @@ do (function()
 					waterFilter      = "FishWaterFilter",
 					undergroundDepth = "FishUndergroundDepth",
 					webhookMode      = "FishWebhookMode",
-					webhookUrl       = "FishWebhookUrl",
 					fpsFocused       = "PerfFpsFocused",
 					fpsBackground    = "PerfFpsBg",
 					staffAction      = "GuardStaffAct",
@@ -20509,7 +20493,7 @@ do (function()
 					end
 				end
 				for k, id in pairs(oMap) do
-					if cfg[k] ~= nil and not (k == "webhookUrl" and tostring(cfg[k]) == "") and O and O[id] and type(O[id].SetValue) == "function" then
+					if cfg[k] ~= nil and O and O[id] and type(O[id].SetValue) == "function" then
 						pcall(O[id].SetValue, O[id], cfg[k])
 					end
 				end
@@ -20614,7 +20598,8 @@ do (function()
 							local b = ClientCtx.BazaarState
 							local st = tostring(b.status or "Syncing")
 							local listedTxt = (b.totalListedCol or 0) > 0 and (" · Listed " .. fmtCol(b.totalListedCol) .. " Col") or ""
-							setLbl(ui.lblBazaarStatus, ("Bazaar: %s · Slots %d/%d%s"):format(st, b.activeListings or 0, b.maxListings or 10, listedTxt))
+							local slots = b.slotsFresh and ("%d/%d"):format(b.activeListings, b.maxListings) or "unknown"
+							setLbl(ui.lblBazaarStatus, ("Bazaar: %s · Slots %s%s"):format(st, slots, listedTxt))
 						end
 					elseif activeName == "Fishing" then
 						if ClientCtx.FishState then
@@ -20651,7 +20636,7 @@ do (function()
 						setLbl(ui.lblLevelStatus, "Status: " .. tostring(lvState.status or "Idle"))
 						setLbl(ui.lblLevelTarget, "Target: " .. tostring(lvState.targetText or "-"))
 						setLbl(ui.lblLevelXp, ("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
-						setLbl(ui.lblLevelRate, ("Rate: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
+						setLbl(ui.lblLevelRate, ("Net: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
 						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
 					end
 
@@ -20659,7 +20644,7 @@ do (function()
 						local br = ClientCtx.BossRunner or {}
 						setLbl(ui.lblBossStatus, "Status: " .. tostring(br.status or "Idle"))
 						setLbl(ui.lblBossTarget, "Target: " .. tostring(br.targetText or "-"))
-						setLbl(ui.lblBossKills, ("Session Clears: %d | Floor: %d"):format(br.kills or 0, br.floor or ClientCtx.getCurrentFloor()))
+						setLbl(ui.lblBossKills, ("Estimated clears: %d | Floor: %d"):format(br.estimatedClears or 0, br.floor or ClientCtx.getCurrentFloor()))
 					end
 
 					local footerStr = ("%s · %dfps"):format(editionBadge, fpsInt)

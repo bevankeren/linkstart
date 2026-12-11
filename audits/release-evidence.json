@@ -1,0 +1,148 @@
+{
+  "release": {
+    "placeName": "Link Start [RELEASE!]",
+    "placeId": 126607615038559,
+    "placeVersion": null,
+    "exportedAt": "2026-12-11T21:08:36.558Z",
+    "directSharedFiles": 185
+  },
+  "baseline": {
+    "placeName": "Floor 2",
+    "placeId": 79696697291467,
+    "placeVersion": null,
+    "exportedAt": "2026-12-11T11:51:05.171Z",
+    "directSharedFiles": 28
+  },
+  "method": "Static IDs only: QuestData and SkillData use 1 tab or 4 spaces for record IDs. ItemData includes nested ID lines. Differences describe the supplied files, not the entire live catalog. Values in added/absent are line numbers in the corresponding export.",
+  "sha256": "fac44e71b7449e3143706451785a8cb1f58c1e23a858867f7a71bf0e3e989d09",
+  "modules": {
+    "01_core_state.lua": 3349,
+    "02_action_loop.lua": 1010,
+    "03_anim_catalog.lua": 890,
+    "04_timing_runtime.lua": 3892,
+    "05_target_progression.lua": 243,
+    "06_task_runner.lua": 4597,
+    "07_world_tasks.lua": 2647,
+    "07b_taming_tasks.lua": 627,
+    "08_overlay_guards.lua": 1431,
+    "09_hud_lifecycle.lua": 351,
+    "09_logo_asset.lua": 74,
+    "10_ui_builder.lua": 1662
+  },
+  "catalogs": {
+    "ItemData": {
+      "before": 463,
+      "after": 497,
+      "added": {
+        "AnglersDraught": 4557,
+        "BakedPike": 5413,
+        "BronzeBream": 6906,
+        "CatfishStew": 5429,
+        "ColPouch": 7005,
+        "Crayfish": 6895,
+        "CrayfishBoil": 5381,
+        "EelskinDraught": 4573,
+        "FriedBlindfish": 5445,
+        "GlazedEel": 5460,
+        "GreenTench": 6884,
+        "GrottoBlindfish": 6939,
+        "LakePike": 6862,
+        "MistfallSturgeon": 6994,
+        "Mistfin": 6961,
+        "MistfinSoup": 5476,
+        "MistscaleDraught": 4589,
+        "MistwoodRod": 7578,
+        "MoonwakeRod": 7598,
+        "MossPike": 6983,
+        "Mudskipper": 6917,
+        "OakRod": 7558,
+        "OxhornRod": 7588,
+        "PineSmokedBream": 5397,
+        "PlankSalmon": 5492,
+        "SandCatfish": 6928,
+        "SilverPickaxe": 7699,
+        "SilverWoodcutterAxe": 7717,
+        "SilverscaleSalmon": 6972,
+        "SteelReelRod": 7568,
+        "StoneLoach": 6873,
+        "StormEel": 6950,
+        "SturgeonSteak": 5508,
+        "WorldboughRod": 7608
+      },
+      "absent": {}
+    },
+    "SkillData": {
+      "before": 35,
+      "after": 57,
+      "added": {
+        "Aftershock": 673,
+        "Anvil": 715,
+        "BatteringRam": 693,
+        "BucklerBreaker": 870,
+        "CrossEdge": 1430,
+        "Earthdrum": 844,
+        "EnGarde": 310,
+        "LordsCleave": 926,
+        "LordsRush": 1055,
+        "MirageFang": 1481,
+        "MothersRosario": 366,
+        "NeriusLunge": 1082,
+        "NeriusSkewer": 1106,
+        "Oblique": 212,
+        "Recoil": 766,
+        "ShadowStitch": 1453,
+        "ShootingStar": 251,
+        "Stonespray": 650,
+        "StormCall": 1028,
+        "Thunderfall": 973,
+        "TriPierce": 1406,
+        "Upthrust": 745
+      },
+      "absent": {}
+    },
+    "QuestData": {
+      "before": 225,
+      "after": 234,
+      "added": {
+        "BlindInTheGrotto": 1668,
+        "CrayfishForThePot": 412,
+        "JoesPike": 423,
+        "MistfinForTheSmokehouse": 3109,
+        "PikeBait": 401,
+        "SalmonForTheInn": 3120,
+        "SturgeonFromTheMist": 3131,
+        "TheEelInTheStorm": 1679,
+        "WhiskersInTheWaterhole": 1657
+      },
+      "absent": {}
+    }
+  },
+  "localProbes": {
+    "fishCandidateDespiteAllowRawFishFalse": {
+      "BronzeBream": true,
+      "Crayfish": true,
+      "GreenTench": true,
+      "GrottoBlindfish": true,
+      "LakePike": true,
+      "MistfallSturgeon": false,
+      "Mistfin": true,
+      "MossPike": true,
+      "Mudskipper": true,
+      "SandCatfish": true,
+      "SilverscaleSalmon": false,
+      "StoneLoach": true,
+      "StormEel": false
+    },
+    "rodDetectedWhenOnlyOneInBag": {
+      "FishingRod": true,
+      "OakRod": false,
+      "SteelReelRod": false,
+      "MistwoodRod": false,
+      "OxhornRod": false,
+      "MoonwakeRod": false,
+      "WorldboughRod": false
+    },
+    "skillReturnedDespiteModuleCheckFalse": true,
+    "scope": "Lupa; actual local helper functions, synthetic inputs. One unequipped count=1 item per fish, no active quests, copied name, sell, kind, stack and icon. Candidate only, not an actual sale. No exported code executed."
+  }
+}

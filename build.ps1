@@ -32,7 +32,6 @@ foreach ($File in $Files) {
 
 $Bundle = $Sb.ToString().TrimEnd("`n") + "`n"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText($OutPath, $Bundle, $Utf8NoBom)
 
 $CSharpSource = @'
 using System;
@@ -279,6 +278,21 @@ if (Test-Path $UiPath) {
     $TabCount = ([regex]::Matches($UiText, ':AddSubTab\(|\bcat\w+:AddTab\(')).Count
     $ToggleCount = ([regex]::Matches($UiText, ':AddToggle\(|:AddCheckbox\(')).Count
     $DepBoxCount = ([regex]::Matches($UiText, ':AddDependencyBox\(')).Count
+}
+
+# Publish only a validated candidate, on the same volume as the last good bundle.
+$TempPath = Join-Path $Root (".main-" + [guid]::NewGuid().ToString("N") + ".tmp")
+try {
+    [System.IO.File]::WriteAllText($TempPath, $Bundle, $Utf8NoBom)
+    if ([System.IO.File]::Exists($OutPath)) {
+        [System.IO.File]::Replace($TempPath, $OutPath, [NullString]::Value)
+    } else {
+        [System.IO.File]::Move($TempPath, $OutPath)
+    }
+} finally {
+    if ([System.IO.File]::Exists($TempPath)) {
+        [System.IO.File]::Delete($TempPath)
+    }
 }
 
 if (-not $Quiet) {

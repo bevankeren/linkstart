@@ -390,6 +390,27 @@ do (function()
 		return true
 	end
 
+	local function readOpenSkill(hs, slot)
+		if type(hs) ~= "table" or type(hs.skillAt) ~= "function" then return nil end
+		local ok, sk = pcall(hs.skillAt, slot)
+		if not ok or type(sk) ~= "table" or type(sk.id) ~= "string" or sk.id == "" then return nil end
+		-- Module denial takes precedence. Unknown availability is not permission.
+		if hs.skillOpen ~= nil then
+			if type(hs.skillOpen) ~= "function" then return nil end
+			local checked, open = pcall(hs.skillOpen, sk)
+			if not checked or open ~= true then return nil end
+		elseif sk.skillOpen == nil then
+			return nil
+		end
+		if type(sk.skillOpen) == "function" then
+			local checked, open = pcall(sk.skillOpen, sk)
+			if not checked or open ~= true then return nil end
+		elseif sk.skillOpen ~= nil and sk.skillOpen ~= true then
+			return nil
+		end
+		return sk
+	end
+
 	local function fireCombatRotation(target)
 		local now = os.clock()
 		local char = getChar()
@@ -482,7 +503,7 @@ do (function()
 					local idx = ((startIdx + step - 1) % #order) + 1
 					local slot = order[idx]
 					if allowAllSlots or S.farm.skillSlots[tostring(slot)] then
-						local sk = hs.skillAt(slot)
+						local sk = readOpenSkill(hs, slot)
 						local spCost = baseSpCost
 						if sk then
 							if cc and type(cc.skillCost) == "function" then
@@ -494,8 +515,7 @@ do (function()
 								spCost = tonumber(sk.sp) or tonumber(sk.cost)
 							end
 						end
-						local isOpen = sk and (type(sk.skillOpen) ~= "function" or select(2, pcall(sk.skillOpen, sk)) ~= false)
-						if sk and sk.weapon == wType and isOpen and sp >= spCost then
+						if sk and sk.weapon == wType and sp >= spCost then
 							local cdAt = Combat.skillCooldowns[sk.id] or 0
 							if now >= cdAt then
 								chosenSlot = slot

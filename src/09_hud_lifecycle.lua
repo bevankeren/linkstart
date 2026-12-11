@@ -23,16 +23,19 @@ do
 	local notify            = ClientCtx.notify
 
 	-- ========================================================================
-	-- 1. DISCORD WEBHOOK HELPER (Supports custom URL, rich embed fields & force)
-	-- ========================================================================
+	-- Session-only destinations. An explicit invalid URL must never fall back to another channel.
 	local httpRequest = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
+	local function validWebhook(url)
+		return type(url) == "string" and url:match("^https://discord%.com/api/webhooks/%d+/[%w_%.%-]+$") ~= nil
+			and not url:match("/%.%.?$")
+	end
+
 	function ClientCtx.sendWebhook(title, desc, colorDec, opts)
 		local opt = type(opts) == "table" and opts or nil
-		local url = (opt and type(opt.url) == "string" and opt.url ~= "") and opt.url or tostring(S.guard.webhookUrl or "")
-		if not (opt and opt.force) and not S.guard.webhookEnabled then
-			return false
-		end
-		if url == "" or not url:find("^https://discord") then return false end
+		local channel = opt and opt.channel == "fish" and S.fish or S.guard
+		local url = channel.webhookUrl
+		if channel.webhookEnabled ~= true or not validWebhook(url) then return false end
+		if opt and opt.url ~= nil and opt.url ~= url then return false end
 		if type(httpRequest) ~= "function" then return false end
 
 		local footerTxt = (opt and type(opt.footerText) == "string" and opt.footerText ~= "")
@@ -63,36 +66,22 @@ do
 		if opt and type(opt.content) == "string" and opt.content ~= "" then
 			bodyTbl.content = opt.content
 		end
-		if opt and type(opt.allowedMentions) == "table" then
-			bodyTbl.allowed_mentions = opt.allowedMentions
-		end
-
-		local payload = HttpService:JSONEncode(bodyTbl)
+		bodyTbl.allowed_mentions = { parse = {} }
+		local encoded, payload = pcall(HttpService.JSONEncode, HttpService, bodyTbl)
+		if not encoded then return false end
 		local th = task.spawn(function()
-			if not isAliveEpoch() then return end
+			if not isAliveEpoch() or not channel.webhookEnabled or channel.webhookUrl ~= url then return end
 			local ok, res = pcall(httpRequest, {
 				Url     = url,
 				Method  = "POST",
 				Headers = { ["Content-Type"] = "application/json" },
 				Body    = payload,
 			})
-			-- Auto-retry once on Discord 429 rate-limit (multi-account safety)
-			if ok and type(res) == "table" and (res.StatusCode == 429 or res.status_code == 429) then
-				local waitSec = 1.5
-				if type(res.Body) == "string" then
-					local okJ, d = pcall(HttpService.JSONDecode, HttpService, res.Body)
-					if okJ and type(d) == "table" and tonumber(d.retry_after) then
-						waitSec = math.clamp(tonumber(d.retry_after) + 0.15, 0.5, 5.0)
-					end
-				end
-				task.wait(waitSec)
-				if not isAliveEpoch() then return end
-				pcall(httpRequest, {
-					Url     = url,
-					Method  = "POST",
-					Headers = { ["Content-Type"] = "application/json" },
-					Body    = payload,
-				})
+			-- No automatic retry or cross-channel fallback. Never display URLs or raw error text.
+			if opt and opt.test and isAliveEpoch() then
+				local status = ok and type(res) == "table" and tonumber(res.StatusCode or res.status_code)
+				local delivered = status and status >= 200 and status < 300
+				notify("Webhook", delivered and "Test delivered." or "Test delivery failed or unconfirmed.", 3)
 			end
 		end)
 		regTask(th)
@@ -108,8 +97,8 @@ do
 		if not gr then return false end
 		local n = tonumber(floorNum) or 1
 		notify("Floor Travel", "Requesting travel to Floor " .. tostring(n) .. "...", 3)
-		pcall(gr.FireServer, gr, "Travel", n)
-		return true
+		local submitted = pcall(gr.FireServer, gr, "Travel", n)
+		return submitted, submitted and "pending" or "failed"
 	end
 
 	function ClientCtx.rejoinServer()

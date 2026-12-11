@@ -1,0 +1,1795 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Link Start • Audit Release untuk edit manual</title>
+<style>
+:root{--ink:#192f40;--blue:#115374;--teal:#07685d;--line:#d7e3e7;--pale:#eef5f6;--muted:#52697a;font:16px/1.65 system-ui,sans-serif;color:var(--ink);background:#f3f6f7}
+*{box-sizing:border-box}body{margin:0}aside{position:fixed;inset:0 auto 0 0;overflow:auto;background:#102b39;width:260px;padding:28px 19px;color:#f5fafb}aside small{color:#86e4cc;text-transform:uppercase;letter-spacing:.13em;font-weight:bold}aside h2{font-size:23px;margin:10px 0 20px;line-height:1.2}
+aside a,button{display:block;font-size:14px;line-height:1.42;padding:8px 9px;border-radius:6px;color:#d8e9ee;text-decoration:none}aside a:hover,aside a:focus,aside a.active{background:#25485b;color:#fff}aside nav{margin:15px 0;border-block:1px solid #375365;padding:10px 0}button{font:inherit;font-size:14px;background:#1c504d;color:white;cursor:pointer;border:0}
+main{margin-left:260px;padding:32px clamp(12px,3vw,48px);max-width:1430px}
+section{background:white;border:1px solid var(--line);border-radius:12px;margin:0 0 24px;padding:clamp(18px,3vw,46px);overflow-wrap:anywhere}
+section:first-of-type{border-top:6px solid #0b8978}h1,h2,h3{line-height:1.23;scroll-margin-top:18px}h1{font-size:clamp(30px,3vw,48px);letter-spacing:-.04em;margin:0 0 20px}
+h1+p{font-size:.9em;color:var(--muted)}section h2{margin:0;font-size:clamp(23px,2vw,32px);color:var(--teal)}h3{font-size:20px;padding-top:1.25em;margin:1.7em 0 .5em;border-top:1px solid var(--line);color:var(--blue)}h3:target,h2:target{background:#fff2cc}p,ul{max-width:95ch}li{margin-bottom:7px}blockquote,#verify{margin:20px 0;padding:13px 21px;background:#e9f8f3;color:#12554a;border-left:4px solid #15947c}blockquote p{margin:0}
+main a{color:var(--blue);font-weight:650}code{font: .9em/1.5 Consolas,monospace;border-radius:4px;background:var(--pale);padding:2px 4px}pre{overflow:auto;padding:19px;background:#112d3d;color:#d8f7f2;border-radius:8px}pre code{background:none;padding:0}
+.scroll{overflow:auto;margin:20px 0;border-radius:7px;border:1px solid var(--line)}table{border-collapse:collapse;width:100%;text-align:left;font-size:14px;line-height:1.5;overflow-wrap:normal}th,td{padding:9px 12px;vertical-align:top}th{background:#1e4153;color:white;white-space:nowrap;font-weight:600}td{border-top:1px solid var(--line)}td:first-child{font-weight:600;min-width:115px}tr:nth-child(even){background:#f6f9fa}tbody tr:hover{background:#edf7f4}td.yes{font-weight:bold}td.no{color:var(--muted)}input{accent-color:#0b786c}tr:has(input:checked){background:#d6f4e7}#verify+.scroll td:first-child{white-space:nowrap}
+@media(max-width:920px){aside{position:static;width:auto;padding:20px}aside nav{display:grid;grid-template-columns:1fr 1fr}main{margin:0;padding:12px}aside a,button{display:inline-block}body{font-size:15px}}
+@media print{aside{display:none}main{margin:0;padding:0}section{border:0;padding:0}section+section{break-before:page}h2,h3{break-after:avoid}table{font-size:9pt;overflow-wrap:anywhere;table-layout:auto}th,td{white-space:normal!important;padding:4px;min-width:0!important}tr,pre{break-inside:avoid}pre{white-space:pre-wrap}pre,th{background:white;color:black}body{font-size:10pt;background:white}.scroll{overflow:visible}}
+</style>
+<body><aside><small>BeverlyHub / 12 Des 2026</small><h2>Link Start<br>Audit Release</h2>
+<a href="#top">Ringkasan · 12 modul</a><nav><a href="#p-01-rute-kerja">01 &nbsp; Rute kerja</a><a href="#p-02-p0-izin-preset-dan-privasi">02 &nbsp; P0 — Izin, preset dan privasi</a><a href="#p-03-p0-inventaris-dan-perlindungan-bahan">03 &nbsp; P0 — Inventaris dan perlindungan bahan</a><a href="#p-04-p0-bazaar-dan-transaksi-tertunda">04 &nbsp; P0 — Bazaar dan transaksi tertunda</a><a href="#p-05-p1-fishing-crafting-dan-quest">05 &nbsp; P1 — Fishing, crafting dan quest</a><a href="#p-06-p1-skills-memories-karakter-dan-xp">06 &nbsp; P1 — Skills, Memories, karakter dan XP</a><a href="#p-07-floor-2-greatsword-dan-kualitas-telemetri">07 &nbsp; Floor 2, Greatsword dan kualitas telemetri</a><a href="#p-08-status-perjalanan-dan-fitur-yang-belum-lengkap">08 &nbsp; Status, perjalanan dan fitur yang belum lengkap</a><a href="#p-09-urutan-verifikasi-sesudah-kamu-edit">09 &nbsp; Urutan verifikasi sesudah kamu edit</a></nav>
+<a href="release-manual.md">Markdown untuk editor ↗</a>
+<a href="release-manual-evidence.json">Bukti JSON ↗</a>
+<a href="#verify">Checklist · 26 tes</a><button onclick="window.print()">Cetak / simpan PDF</button></aside><main id="top"><section><h1>Link Start Release • Panduan audit untuk edit manual</h1>
+<p>12 Desember 2026 · BeverlyHub / linkstart · Snapshot sebelum perbaikan · 12 modul + build + 3 lampiran log</p>
+<p><strong>Mulai dari izin transaksi, bukan angka timing.</strong> Satu bug klasifikasi ikut memengaruhi jual, restock, repair dan persediaan resep. Di sisi lain, lima HIT pada log terakhir semuanya memakai Greatsword, tetapi timer swing lokal bernilai nol di kelimanya. Tidak ada pembanding senjata lain maupun log dari Release Floor 2.</p>
+<blockquote>
+<p>Dokumen ini untuk mengedit <code>src/</code> secara manual. Tidak ada perubahan pada kode aplikasi, preset, atau bundle. Tidak ada transaksi, webhook, atau sesi game yang dijalankan. Nomor baris berlaku untuk snapshot ini; jika bergeser cari nama fungsi. Hasil yang diharapkan di bawah adalah <strong>target pengujian</strong>, bukan klaim sudah diperbaiki.</p>
+</blockquote>
+</section><section><h2 id="p-01-rute-kerja">01 • Rute kerja</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Urutan</th>
+<th>Kelompok</th>
+<th>Lakukan dulu</th>
+<th>Syarat selesai</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>BLD, CFG, PRIV</td>
+<td>Amankan bundle dan preset. Pisahkan izin jual, beli dan kirim data.</td>
+<td>Gagal build tidak merusak file; preset tidak menyimpan URL atau memberi izin baru.</td>
+</tr>
+<tr>
+<td>2</td>
+<td>INV, EQ, QST</td>
+<td>Satukan definisi item terlindungi dan cadangan bahan.</td>
+<td>Item berharga, bahan reservasi dan data tidak lengkap ditolak, termasuk saat Col kurang.</td>
+</tr>
+<tr>
+<td>3</td>
+<td>BZR, FSH</td>
+<td>Periksa ulang keputusan sesudah ada jeda.</td>
+<td>Tidak ada aksi kedua jika hasil pertama belum pasti.</td>
+</tr>
+<tr>
+<td>4</td>
+<td>SK, MEM, XP</td>
+<td>Bedakan model slot dan hitung statistik dari snapshot yang konsisten.</td>
+<td>Status terkunci dihormati, XP lintas level cocok dengan fixture.</td>
+</tr>
+<tr>
+<td>5</td>
+<td>TEL, BOSS, LIFE</td>
+<td>Bedakan observasi, estimasi dan konfirmasi.</td>
+<td>Tidak ada label sukses hanya karena aksi dijadwalkan atau target hilang.</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Fitur baru</td>
+<td>Tambahkan tampilan baca-saja sebelum pengelolaan Memories, Data, Guild atau Bank.</td>
+<td>Perubahan karakter tidak membawa data karakter lama.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Bukti</strong>: Uji = helper asli dijalankan dalam Lua terisolasi dengan input buatan; Statis = cabang dibaca di berkas; Data = perbandingan field literal; Log = hitungan ulang lampiran. P0 = berpotensi mengubah inventaris/izin tanpa keputusan yang sesuai, bukan bukti kerugian aktual. P1 = kesalahan fungsional atau statistik yang memengaruhi keputusan. P2 = kelengkapan dan pemeliharaan.</p>
+<h3 id="p-peta-file">Peta file</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Modul</th>
+<th>Baris</th>
+<th>Fokus review</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>01_core_state.lua</td>
+<td>3349</td>
+<td>Versi, default, lifecycle · CFG-02 / LIFE-01</td>
+</tr>
+<tr>
+<td>02_action_loop.lua</td>
+<td>1010</td>
+<td>Model dan validasi skill · SK-01</td>
+</tr>
+<tr>
+<td>03_anim_catalog.lua</td>
+<td>890</td>
+<td>Katalog, agregasi, ekspor · TEL-01–04</td>
+</tr>
+<tr>
+<td>04_timing_runtime.lua</td>
+<td>3892</td>
+<td>State lokal dan interpretasi · TEL-02–04</td>
+</tr>
+<tr>
+<td>05_target_progression.lua</td>
+<td>243</td>
+<td>Overlay dan pergantian kamera · LIFE-01</td>
+</tr>
+<tr>
+<td>06_task_runner.lua</td>
+<td>4597</td>
+<td>Quest, gear, item, XP, boss · INV / EQ / XP / BOSS</td>
+</tr>
+<tr>
+<td>07_world_tasks.lua</td>
+<td>2647</td>
+<td>Fishing, alat, transaksi · FSH / BZR</td>
+</tr>
+<tr>
+<td>07b_taming_tasks.lua</td>
+<td>627</td>
+<td>Katalog taming dan fallback · LIFE-01</td>
+</tr>
+<tr>
+<td>08_overlay_guards.lua</td>
+<td>1431</td>
+<td>HUD dan tampilan entitas · LIFE-01</td>
+</tr>
+<tr>
+<td>09_hud_lifecycle.lua</td>
+<td>351</td>
+<td>Webhook dan perjalanan · PRIV-01 / LIFE-01</td>
+</tr>
+<tr>
+<td>09_logo_asset.lua</td>
+<td>74</td>
+<td>Fallback logo · LIFE-01</td>
+</tr>
+<tr>
+<td>10_ui_builder.lua</td>
+<td>1662</td>
+<td>Toggle, preset, label dan autoload · CFG / SK / PRIV</td>
+</tr>
+</tbody>
+</table></div>
+<p>File Release tanpa awalan ada di <code>ReplicatedStorage/Shared</code>, kecuali <code>HotbarState</code>, <code>Hotbar</code>, <code>BazaarClient</code> di <code>StarterPlayer/StarterPlayerScripts</code>. Nama file lokal tanpa awalan ada di <code>src</code>, selain <code>build.ps1</code>. Lokasi bukti tambahan: <code>audits/release-manual-evidence.json</code>. Jangan edit <code>main.lua</code> langsung.</p>
+</section><section><h2 id="p-02-p0-izin-preset-dan-privasi">02 • P0 — Izin, preset dan privasi</h2>
+<h3 id="p-cfg-01">CFG-01 · Auto Quest OFF masih bisa memulai percakapan — Statis</h3>
+<p><strong>Cari:</strong> <code>01_core_state.lua:533</code>, <code>10_ui_builder.lua:40,646–657</code>, <code>06_task_runner.lua:779–820 QuestTrackerSync</code>.</p>
+<p>Tracker menghitung quest aktif sekaligus mencoba berbicara saat quest siap, pemain dekat pemberi quest, dan <strong>Auto Quest justru nonaktif</strong>. Source menandainya sebagai perilaku background yang disengaja. Masalahnya bukan crash: satu sakelar tidak menjelaskan efek yang tersisa. Percakapan belum membuktikan reward diterima.</p>
+<p><strong>Edit:</strong> pertahankan perhitungan <code>activeCount/readyCount</code> sebagai fungsi baca-saja. Pisahkan izin tindakan latar belakang, default mati; saat sakelar utama mati batalkan tindakan tertunda dan kosongkan tujuan lama. <strong>Tes:</strong> quest siap + NPC dekat + semua aksi OFF → angka ready bertambah, tidak ada interaksi. Ulangi dengan dua quest pada NPC yang sama.</p>
+<h3 id="p-cfg-02">CFG-02 · Opsi biaya diaktifkan dari beberapa tempat — Statis</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Opsi</th>
+<th>Default / penulis berikutnya</th>
+<th>Dampak yang perlu ditampilkan</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Auto Sell</td>
+<td><code>01:549</code> false; <code>10:435–438</code> di bawah Restock</td>
+<td>Repair juga membaca nilai ini di <code>06:2297–2314</code>. Menyembunyikan kontrol bukan mencabut izin.</td>
+</tr>
+<tr>
+<td>Beli rod</td>
+<td><code>01:599</code> true; <code>10:1333,1429</code></td>
+<td>MultiFish memaksa true; konfigurasi startup dapat menimpa lagi.</td>
+</tr>
+<tr>
+<td>Beli alat</td>
+<td><code>01:563</code> dan <code>10:46</code> true</td>
+<td><code>07:560–599</code> membedakan alat hanya bila data tersedia. Gagal baca bukan berarti tidak punya.</td>
+</tr>
+<tr>
+<td>Poin &amp; gear</td>
+<td><code>01:550</code> Smart; <code>06:3677–3679</code></td>
+<td>Saat Leveler berjalan, alokasi dan evaluasi gear ikut dipanggil. Memilih stat Off bukan mematikan evaluasi gear.</td>
+</tr>
+<tr>
+<td>Webhook ikan</td>
+<td><code>01:608</code> true; <code>10:1337–1338</code></td>
+<td>MultiFish mengatur All Catches, lalu menyimpan autoload untuk All di <code>10:1353–1358</code>.</td>
+</tr>
+<tr>
+<td>Preset</td>
+<td><code>10:1404–1411,1418–1463</code></td>
+<td>Autoload mendahului override. Dua hasil bisa berbeda walau memakai preset sama.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Edit:</strong> buat <code>effectiveSettings</code> terpisah dari nilai tersimpan, dengan sumber nilai dan revisi. Selesaikan migrasi, tampilkan ringkasan, baru aktifkan opsi yang sudah disetujui. Izin sensitif jangan diwariskan antar akun. <strong>Tes:</strong> preset lawas true, startup tidak menyebut opsi, pengguna tidak menyetujui → transaksi tetap mati. Uji juga urutan kasus terbalik dan profil kosong.</p>
+<h3 id="p-priv-01">PRIV-01 · Tujuan webhook dan isi tidak selalu sama dengan yang diperkirakan — Statis</h3>
+<p><strong>Cari:</strong> <code>07_world_tasks.lua:103–113,147–173,462–472,508–521</code>; <code>09_hud_lifecycle.lua:29–99</code>; <code>10_ui_builder.lua:873–893,1109–1112,1406</code>.</p>
+<ul>
+<li>URL kustom tidak valid bisa jatuh ke URL global; uji manual memilih string kustom nonkosong lebih dulu. Validator hanya memeriksa awalan. Gunakan satu validator bersama, HTTPS dan host/path yang disetujui persis. URL kustom invalid harus membatalkan, bukan memindahkan tujuan.</li>
+<li><code>Hide Name</code> menutupi nama, bukan semua data. Payload ikan bisa memuat level, Col, stok, floor, sebagian ID sesi dan statistik. Alert khusus bisa menyebut semua orang. Buat pratinjau dengan field minimal dan izin mention terpisah.</li>
+<li>Dua input URL tidak tampak di <code>SetIgnoreIndexes</code>. Ini risiko persistensi, bukan bukti URL tersimpan. Gunakan string dummy untuk uji save → periksa konfigurasi baru dan migrasi lama. Jangan sertakan URL asli di log atau laporan.</li>
+<li>Pengembalian true berarti tugas sudah dibuat. UI mengatakan terkirim. Pisahkan <code>queued / delivered / failed / cancelled</code>; waktu tunggu yang diminta layanan melebihi batas lokal jangan dipersingkat. Tes dengan adapter palsu, bukan jaringan.</li>
+</ul>
+<h3 id="p-bld-01">BLD-01 · Build buruk menggantikan bundle yang valid — Uji</h3>
+<p><code>build.ps1:30–35,258–271</code> menulis sebelum validasi. Pada salinan sementara, input <code>return true</code> valid, lalu <code>if true then</code> ditolak: <code>Unclosed 'if' opened at line 1</code>. Hash output sebelumnya <strong>tidak</strong> bertahan; file berisi input cacat.</p>
+<p><strong>Edit:</strong> susun kandidat di memori → validasi per file dan bundle → tulis sementara di direktori tujuan → ganti output sekali setelah sukses. Bersihkan file sementara jika gagal. <strong>Tes:</strong> verifikasi SHA-256 output tetap sama pada kegagalan validasi maupun kegagalan tulis. Pemeriksa blok bukan compiler Luau. Uji ini tidak memakai bundle kerja sebagai target.</p>
+</section><section><h2 id="p-03-p0-inventaris-dan-perlindungan-bahan">03 • P0 — Inventaris dan perlindungan bahan</h2>
+<h3 id="p-inv-01">INV-01 · Dua jalur yang membuat ikan bisa terjual — Uji</h3>
+<p><strong>Cari:</strong> <code>06_task_runner.lua:1862–1963</code> (<code>NEVER_SELL_IDS</code>, <code>buildQuestKeepSet</code>, <code>isRawFishItem</code>, <code>isProtectedMaterial</code>), <code>1987–2046 getSafeSellables</code>, <code>2059–2082 sellAtShop</code>, <code>2190,2299</code>.</p>
+<p>Ikan di data berjenis <code>Material</code> dengan ikon <code>fish</code>. Klasifikasi lama mengandalkan jenis, flag atau fragmen nama. Jalur kedua sengaja mengizinkan ikan saat estimasi Col tidak cukup. Walaupun klasifikasi dibetulkan, jalur kedua tetap dapat menjual ikan.</p>
+<p><strong>Fixture:</strong> satu UID, count=1, unequipped, tidak terkunci, tidak favorit, tanpa reservasi. Kolom “normal” berarti <code>allowRawFish=false</code>, “fallback” berarti true. “Ya” = masuk daftar kandidat, bukan terjual. Ini bukan default mengaktifkan Auto Sell. Kolom terakhir adalah dependensi dari 21 resep yang ditinjau, bukan semua resep game.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>ItemData baris</th>
+<th>Col</th>
+<th>Normal</th>
+<th>Fallback</th>
+<th>Dependensi resep</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SilverfinMinnow</td>
+<td>6807</td>
+<td>2</td>
+<td class="no">Tidak</td>
+<td class="yes">Ya</td>
+<td>—</td>
+</tr>
+<tr>
+<td>LakePerch</td>
+<td>6818</td>
+<td>5</td>
+<td class="no">Tidak</td>
+<td class="yes">Ya</td>
+<td>—</td>
+</tr>
+<tr>
+<td>RiverTrout</td>
+<td>6829</td>
+<td>6</td>
+<td class="no">Tidak</td>
+<td class="yes">Ya</td>
+<td>—</td>
+</tr>
+<tr>
+<td>BlueCarp</td>
+<td>6840</td>
+<td>18</td>
+<td class="no">Tidak</td>
+<td class="yes">Ya</td>
+<td>—</td>
+</tr>
+<tr>
+<td>LakePike</td>
+<td>6862</td>
+<td>24</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>BakedPike, BrewAnglersDraught</td>
+</tr>
+<tr>
+<td>StoneLoach</td>
+<td>6873</td>
+<td>4</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>—</td>
+</tr>
+<tr>
+<td>GreenTench</td>
+<td>6884</td>
+<td>8</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Crayfish</td>
+<td>6895</td>
+<td>3</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>CrayfishBoil</td>
+</tr>
+<tr>
+<td>BronzeBream</td>
+<td>6906</td>
+<td>10</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>PineSmokedBream</td>
+</tr>
+<tr>
+<td>Mudskipper</td>
+<td>6917</td>
+<td>8</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>CatfishStew</td>
+</tr>
+<tr>
+<td>SandCatfish</td>
+<td>6928</td>
+<td>14</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>CatfishStew</td>
+</tr>
+<tr>
+<td>GrottoBlindfish</td>
+<td>6939</td>
+<td>16</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>FriedBlindfish</td>
+</tr>
+<tr>
+<td>StormEel</td>
+<td>6950</td>
+<td>40</td>
+<td class="no">Tidak</td>
+<td class="no">Tidak</td>
+<td>GlazedEel, BrewEelskinDraught</td>
+</tr>
+<tr>
+<td>Mistfin</td>
+<td>6961</td>
+<td>14</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>MistfinSoup, BrewMistscaleDraught</td>
+</tr>
+<tr>
+<td>SilverscaleSalmon</td>
+<td>6972</td>
+<td>20</td>
+<td class="no">Tidak</td>
+<td class="yes">Ya</td>
+<td>PlankSalmon</td>
+</tr>
+<tr>
+<td>MossPike</td>
+<td>6983</td>
+<td>28</td>
+<td class="yes">Ya</td>
+<td class="yes">Ya</td>
+<td>BrewMistscaleDraught</td>
+</tr>
+<tr>
+<td>MistfallSturgeon</td>
+<td>6994</td>
+<td>70</td>
+<td class="no">Tidak</td>
+<td class="no">Tidak</td>
+<td>SturgeonSteak</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>10/13 ikan tambahan masuk jalur normal. Dalam seluruh 17 ikan berikon fish, fallback menerima 15. Dua yang tersisa terlindung oleh nilai jual. Jika masing-masing dijadikan tujuan quest aktif dalam mock, 0/17 lolos; pada count=2 juga 0/17.</li>
+<li><code>buildQuestKeepSet</code> melindungi state active, ready dan available. Bila data quest belum ada, himpunan kosong tidak membedakan “belum tahu” dari “tidak perlu”. Jangan membentuk keputusan jual dari data yang belum siap.</li>
+<li><strong>Edit:</strong> larang ikan mentah pada penjualan junk, baik saat estimasi, pemilihan maupun validasi terakhir. Gunakan klasifikasi katalog dan ikon; jangan menjadikan batas 35 Col bukti item tidak penting. Tinjau cabang <code>CharredMess</code>: pengecekan kind lebih awal bisa menolak Consumable sebelum pengecualian dibaca.</li>
+</ul>
+<h3 id="p-inv-02">INV-02 · Bahan nonikan juga berisiko — Uji + Data</h3>
+<p>Dari <strong>23 input unik nonikan</strong> untuk 21 resep pilihan, <strong>13</strong> masuk daftar kandidat pada fixture satu unit. Bila digabung dengan ikan, <strong>18/21 resep</strong> punya setidaknya satu bahan yang bisa menjadi kandidat. Ini tidak berarti 18 resep gagal atau semua bahan sebuah stack bisa terjual.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Input nonikan yang lolos</th>
+<th>Col</th>
+<th>ItemData baris</th>
+<th>Dibutuhkan oleh</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AcaciaLog</td>
+<td>6</td>
+<td>7253</td>
+<td>FriedBlindfish, ForgeSteelReelRod, CarveOxhornRod</td>
+</tr>
+<tr>
+<td>AncientBark</td>
+<td>16</td>
+<td>7127</td>
+<td>CarveWorldboughRod</td>
+</tr>
+<tr>
+<td>BirchLog</td>
+<td>7</td>
+<td>7242</td>
+<td>BakedPike</td>
+</tr>
+<tr>
+<td>CowHorn</td>
+<td>24</td>
+<td>5920</td>
+<td>CarveOxhornRod</td>
+</tr>
+<tr>
+<td>ElderBark</td>
+<td>11</td>
+<td>7138</td>
+<td>PlankSalmon, ForgeMoonwakeRod, ForgeSilverPickaxe, ForgeSilverWoodcutterAxe, CarveMistwoodRod</td>
+</tr>
+<tr>
+<td>MistLeoPelt</td>
+<td>24</td>
+<td>6074</td>
+<td>CarveWorldboughRod</td>
+</tr>
+<tr>
+<td>Mistbell</td>
+<td>4</td>
+<td>6761</td>
+<td>MistfinSoup</td>
+</tr>
+<tr>
+<td>Moonleaf</td>
+<td>6</td>
+<td>6772</td>
+<td>BrewMistscaleDraught</td>
+</tr>
+<tr>
+<td>OakLog</td>
+<td>5</td>
+<td>7231</td>
+<td>CarveOakRod</td>
+</tr>
+<tr>
+<td>OxHide</td>
+<td>12</td>
+<td>5843</td>
+<td>CarveOxhornRod</td>
+</tr>
+<tr>
+<td>PineLog</td>
+<td>2</td>
+<td>7220</td>
+<td>PineSmokedBream</td>
+</tr>
+<tr>
+<td>SpiderSilk</td>
+<td>12</td>
+<td>5964</td>
+<td>ForgeMoonwakeRod, CarveMistwoodRod</td>
+</tr>
+<tr>
+<td>StormStinger</td>
+<td>14</td>
+<td>5898</td>
+<td>ForgeStormcrown</td>
+</tr>
+</tbody>
+</table></div>
+<p>Contoh: satu <code>StormStinger</code> bernilai 14 Col tapi diperlukan untuk Stormcrown. Harga rendah tidak sama dengan junk. Pisahkan “bahan yang pernah dipakai resep” dari “bahan yang sedang direservasi”. Sediakan pilihan melindungi semua bahan atau daftar eksplisit junk; default konservatif saat data kosong.</p>
+<h3 id="p-inv-03">INV-03 · Kontrak keputusan tunggal yang disarankan</h3>
+<p>Pakai fungsi murni yang tidak mengakses jaringan. Tahap preview, estimasi, serta pengecekan ulang harus menghasilkan keputusan sama untuk snapshot sama. Jangan menyimpan referensi tabel item yang masih dapat berubah sebagai bukti keadaan sebelumnya.</p>
+<pre><code class="language-lua">-- Contoh kebijakan lokal, bukan kode transaksi. Input dinormalisasi dahulu.
+local function reviewJunk(x, policy)
+    if not policy.ready or policy.allowJunk ~= true then return false, &quot;NO_CONSENT&quot; end
+    if not x.uid or not x.known or x.count ~= 1 then return false, &quot;UNKNOWN_OR_STACK&quot; end
+    if x.equipped ~= false or x.locked or x.favorite or x.bound then return false, &quot;PROTECTED&quot; end
+    if x.fish or x.memory or x.gear or x.reserved then return false, &quot;RESERVED&quot; end
+    if not policy.junkIds[x.id] or not x.sell or x.sell &lt;= 0 or x.sell &gt; 35 then
+        return false, &quot;NOT_CONFIRMED_JUNK&quot;
+    end
+    return true, &quot;OK&quot;
+end
+</code></pre>
+<p><code>known</code> harus berarti semua field wajib berhasil dibaca, bukan sekadar punya ID. Jika count/qty berselisih, unit tidak diketahui atau snapshot sudah berubah, tolak. Jangan menghapus pemeriksaan lama terhadap equipped, rarity, item penyembuh, quest atau larangan eksplisit. Contoh ini mengasumsikan tipe sudah divalidasi.</p>
+<p><strong>Masalah konfirmasi:</strong> <code>06:2083–2109</code> sudah memeriksa UID hilang + Col naik sebelum menambah <code>soldStacks</code>. Namun hasil akhir memakai <code>earned &gt; 0</code>. Col dari reward lain saat UID tetap ada bisa memberi hasil true walau nol penjualan terkonfirmasi. <strong>Tes:</strong> simulasi Col +100 dari quest, UID masih ada → <code>confirmed=0</code>, jangan laporkan penjualan.</p>
+<h3 id="p-eq-01">EQ-01 · Z tier harus diperiksa sebelum penilaian skor — Statis</h3>
+<p><code>06:1249–1331 tryAutoEquipBetterGear</code> memakai level, durabilitas, skor, jenis dan slot. Kandidat yang lebih kuat dapat terpilih tanpa keputusan terpisah soal barang terbatas. Notifikasi “Equipped” tidak menunggu perubahan slot. <code>BankConfig.luau:8–38</code> membedakan tier tabel dari tier instance; <code>WeaponTiers.luau:542–575</code> juga memeriksa data instance. Mengandalkan <code>def.tier</code> saja tidak memadai.</p>
+<p><strong>Edit:</strong> status tier Z, konflik tier dan tier tak dikenal → manual saja. Simpan UID slot sebelum/sesudah; jangan mengumumkan sukses ketika slot tidak berubah. <strong>Tes:</strong> item Z di tabel tapi tier instance kosong; kebalikannya; locked; rusak; berbeda jenis; slot berubah saat preview. Menurut changelog, risiko jatuh 5% berlaku untuk senjata Z yang dipakai, bukan semua item yang ada di tas.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Baris lama → baru</th>
+<th>Perbedaan literal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kurenai</td>
+<td>1124 → 1113</td>
+<td>weaponType: Katana → Greatsword, power: 1.56 → 1.57, durability: 480 → 520</td>
+</tr>
+<tr>
+<td>Sandduster</td>
+<td>1687 → 1678</td>
+<td>level: 15 → 20, power: 1.71 → 1.84, sell: 520 → 800, durability: 600 → 680</td>
+</tr>
+<tr>
+<td>Skyduster</td>
+<td>960 → 942</td>
+<td>level: 6 → 20, power: 1.53 → 1.84, sell: 360 → 800, durability: 550 → 680</td>
+</tr>
+<tr>
+<td>Stormcrown</td>
+<td>1794 → 1774</td>
+<td>level: 18 → 15, power: 1.8 → 1.63</td>
+</tr>
+</tbody>
+</table></div>
+<p>Termasuk daftar tinjau manual Z: Skyduster, Sandduster, Lordsplitter, Kurenai dan Kingsmaul. Keempat baris di atas hanya perubahan field yang dibandingkan, bukan daftar lengkap perubahan tier/drop. Kurenai menjadi Greatsword; periksa preset berbasis tipe lama. Stormcrown beralih ke forge, lihat daftar resep.</p>
+<h3 id="p-inv-04">INV-04 · Slot terpakai berbeda dari kemampuan menerima drop — Statis</h3>
+<p><code>06:3651–3662</code> menggunakan panjang daftar dan hanya berjalan di Auto Leveler. <code>BagSpace.luau:10–35, after, fits</code> mengecualikan Familiar dan Mount. <code>ProgressionConfig.luau:559–566</code> membatasi 120. Gunakan dua hasil: <code>usedSlots</code> dan <code>canReceive(incoming)</code>, bukan satu boolean. Tampilkan peringatan lintas aktivitas, sekali saat ambang dilewati, tanpa menjual apa pun.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Hasil yang diharapkan</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>118 stack biasa + 2 mount + 1 familiar</td>
+<td>118/120</td>
+</tr>
+<tr>
+<td>120 slot; stack A 98/99; masuk 1 A</td>
+<td>120/120, masih muat jika stack kompatibel</td>
+</tr>
+<tr>
+<td>Kondisi sama; masuk 2 A atau 1 item jenis baru</td>
+<td>Butuh slot baru; jangan anggap aman</td>
+</tr>
+<tr>
+<td>Definisi item tidak ada</td>
+<td>Hitung konservatif; jangan klaim bisa menerima</td>
+</tr>
+</tbody>
+</table></div>
+</section><section><h2 id="p-04-p0-bazaar-dan-transaksi-tertunda">04 • P0 — Bazaar dan transaksi tertunda</h2>
+<h3 id="p-bzr-01">BZR-01 · Validasi gagal masih menghasilkan kandidat — Uji</h3>
+<p><code>07_world_tasks.lua:1225–1268 getEligibleBazaarOreStacks</code>. Bila pemeriksa kelayakan tidak tersedia atau melempar error, variabel alasan tetap kosong. Cabang berikut mengartikannya sebagai boleh. Bedakan tiga keadaan: diperbolehkan, ditolak, dan tidak bisa diperiksa. Hanya yang pertama boleh masuk preview siap jual.</p>
+<p>Fixture: ore A sebanyak 15, B sebanyak 1, kedua ID dipilih dan termasuk whitelist. Ambang 15 per jenis.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Pemeriksa</th>
+<th style="text-align:right">Sekarang: jumlah stack</th>
+<th style="text-align:right">Target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tidak ada</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>Error</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>Menolak</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>Sukses tanpa larangan</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">1</td>
+</tr>
+<tr>
+<td>Manual, pemeriksa sukses</td>
+<td style="text-align:right">2</td>
+<td style="text-align:right">2 hanya jika keduanya tetap dipilih</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Koreksi:</strong> filter kedua benar-benar memisahkan jenis ore. A tidak memaksa B ikut terpilih pada mode biasa. Tombol manual memang mengabaikan ambang sesuai tooltip di <code>10:777–790</code>. Jangan hilangkan pengecekan barang toko dalam <code>BazaarConfig:100–135</code>.</p>
+<h3 id="p-bzr-02">BZR-02 · UID yang sama belum tentu berarti keputusan masih berlaku — Statis</h3>
+<p><code>07:1270–1348 runBazaarOreSell / stillHasUid</code> menyusun daftar sebelum perjalanan dan pemutakhiran harga. Setelah jeda, UID cukup untuk melanjutkan tanpa mengecek ulang seluruh syarat.</p>
+<p><strong>Edit:</strong> snapshot nilai primitif <code>uid,id,count,locked,mark,favorite,selected,revision</code>. Setelah jeda, baca ulang dan bandingkan. Batalkan bila barang dikunci, dipindah, jumlah turun, aturan toko berubah, pilihan dicabut, harga berubah melampaui persetujuan, atau data tidak tersedia. <strong>Tes:</strong> A tetap UID sama tetapi 15 → 3, lalu A tetap 15 tetapi locked → dua-duanya harus batal.</p>
+<h3 id="p-bzr-03">BZR-03 · Batas per unit dan biaya — Data + Statis</h3>
+<p><code>07:1311–1348,1362–1370</code> mengambil <code>MinPrice=1</code>. <code>BazaarClient:3171–3201</code> memasang <code>MinListPrice</code> di input harga, kemudian mengalikan nilai input dengan jumlah. Jadi bukti UI mendukung <strong>minimum 300 per unit</strong>, bukan minimum total. Hasil dekompilasi variabel kuantitas tidak sempurna; ini bukan pembuktian enforcement server. <code>BazaarConfig:5–6,174–181</code> memberi biaya <code>max(25, ceil(bruto × 0,03))</code>.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Harga × jumlah</th>
+<th style="text-align:right">Bruto</th>
+<th style="text-align:right">Biaya</th>
+<th style="text-align:right">Bruto − biaya jika seluruhnya laku</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>150 × 2</td>
+<td style="text-align:right">300</td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">Tolak: unit di bawah minimum UI</td>
+</tr>
+<tr>
+<td>300 × 1</td>
+<td style="text-align:right">300</td>
+<td style="text-align:right">25</td>
+<td style="text-align:right">275</td>
+</tr>
+<tr>
+<td>300 × 3</td>
+<td style="text-align:right">900</td>
+<td style="text-align:right">27</td>
+<td style="text-align:right">873</td>
+</tr>
+<tr>
+<td>301 × 3</td>
+<td style="text-align:right">903</td>
+<td style="text-align:right">28</td>
+<td style="text-align:right">875</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Edit:</strong> tampilkan harga per unit, jumlah, bruto, biaya dan proyeksi bersih secara terpisah. Jika harga usulan di bawah batas, minta keputusan baru, jangan diam-diam menaikkan harga. <code>totalListedCol</code> adalah nilai listing, bukan saldo hasil penjualan. Jangan menagih biaya dua kali di tampilan.</p>
+<h3 id="p-bzr-04">BZR-04 · Harga segar tidak berarti slot listing segar — Statis</h3>
+<p><code>07:1167–1223 refreshBazaarPrices</code> masih bisa mengembalikan sukses ketika data harga terbaca tetapi daftar milik sendiri gagal. Status dapat menjadi Ready dengan kapasitas lama. Ada refresh berkala dan refresh saat tindakan. Pisahkan <code>pricesFresh</code> dan <code>slotsFresh</code> beserta tanggal/revisi; penulisan hasil lama yang datang belakangan tidak boleh menimpa hasil baru. <strong>Tes:</strong> harga sukses + slot timeout → harga boleh tampil, kapasitas tidak diketahui. Data gagal bukan nol listing.</p>
+</section><section><h2 id="p-05-p1-fishing-crafting-dan-quest">05 • P1 — Fishing, crafting dan quest</h2>
+<h3 id="p-fsh-01">FSH-01 · Rod baru dan inventaris belum siap — Uji + Statis</h3>
+<p><code>07:1810–1820 findRodUidInInv</code>, <code>2216–2296</code>, <code>2538–2549</code>. Pencarian UID dan pemeriksaan held hanya mengenali FishingRod. Satu rod per fixture menghasilkan:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>ItemData baris</th>
+<th>Luck</th>
+<th>Terdeteksi jika satu-satunya rod</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WorldboughRod</td>
+<td>7608</td>
+<td>18</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>MoonwakeRod</td>
+<td>7598</td>
+<td>15</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>MistwoodRod</td>
+<td>7578</td>
+<td>12</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>OxhornRod</td>
+<td>7588</td>
+<td>10</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>SteelReelRod</td>
+<td>7568</td>
+<td>8</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>OakRod</td>
+<td>7558</td>
+<td>4</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>FishingRod</td>
+<td>7547</td>
+<td>0</td>
+<td class="yes">Ya</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>LifeSkillData:3602–3624</code> memuat keluarga rod. Buat hasil baca <code>loading / unknown / none / owned / held</code>. Bila UID belum terisi, inventory sedang berpindah atau alat valid sudah dipegang, jangan menyarankan pembelian. Pastikan keputusan sebelumnya batal jika status berubah selama perjalanan. Angka 150 Col berasal dari definisi rod dasar, bukan harga semua rod. <strong>Tes:</strong> dua rod berbeda, rod terpilih manual, item tanpa UID, data kosong belum siap, dan pembelian dinonaktifkan saat menunggu.</p>
+<h3 id="p-fsh-02">FSH-02 · Selesai menunggu dianggap sukses memasak — Statis</h3>
+<p><code>07:1975–1984,2023–2064 cookBatch</code> hanya merencanakan trout, perch, minnow dan carp. Hasil panggilan tidak diperiksa dan sesudah timeout sekitar 3,2 detik fungsi tetap true. Loop induk dapat mencoba lagi sampai batas 16 putaran. Angka ini batas kode, bukan bukti 16 transaksi terjadi.</p>
+<p><strong>Edit:</strong> setelah satu percobaan, hasil bisa <code>failed / pending / confirmed / unknown</code>. Bila input tidak berkurang atau output belum jelas, hentikan batch. Perubahan input saja juga bisa berasal dari tugas lain. Gunakan satu reservasi bersama jual, quest dan masak. <strong>Tes:</strong> input dan output tetap, input berkurang karena quest, ada hasil terlambat, dan profil berganti selama proses.</p>
+<h3 id="p-qst-01">QST-01 · Sembilan quest dan persaingan bahan — Data</h3>
+<p>Kolom <strong>Fishing</strong> diambil dari ringkasan quest, berbeda dari level karakter. Angka XP/Col adalah nilai dasar literal. Enam dari sembilan bahan quest dapat masuk filter jual normal bila belum terreservasi. Jangan menyimpulkan seluruh sembilan quest tidak didukung: ada pembaca quest umum di <code>06</code>; jalur spesifik <code>07:2076–2190</code> hanya merujuk JoesSupper dan FreshBait.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>ID : baris</th>
+<th>Giver</th>
+<th>Lv / Fishing</th>
+<th>Syarat quest</th>
+<th>Input</th>
+<th>XP / Col</th>
+<th>Kandidat jual</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PikeBait:401</td>
+<td>FishermanJoe</td>
+<td>3 / 10</td>
+<td>JoesSupper</td>
+<td>4× StoneLoach</td>
+<td>300 / 60</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>CrayfishForThePot:412</td>
+<td>FishermanJoe</td>
+<td>4 / 20</td>
+<td>JoesSupper</td>
+<td>6× Crayfish</td>
+<td>650 / 110</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>JoesPike:423</td>
+<td>FishermanJoe</td>
+<td>6 / 40</td>
+<td>PikeBait</td>
+<td>1× LakePike</td>
+<td>1800 / 260</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>WhiskersInTheWaterhole:1657</td>
+<td>F2Kenrick</td>
+<td>16 / 55</td>
+<td>TroutFromTheCanyon</td>
+<td>2× SandCatfish</td>
+<td>11500 / 1470</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>BlindInTheGrotto:1668</td>
+<td>F2Kenrick</td>
+<td>18 / 65</td>
+<td>WhiskersInTheWaterhole</td>
+<td>3× GrottoBlindfish</td>
+<td>15000 / 1920</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>TheEelInTheStorm:1679</td>
+<td>F2Kenrick</td>
+<td>20 / 80</td>
+<td>BlindInTheGrotto</td>
+<td>1× StormEel</td>
+<td>17000 / 2200</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>MistfinForTheSmokehouse:3109</td>
+<td>LakesideFisher</td>
+<td>22 / 90</td>
+<td>SmokedTroutForDessel</td>
+<td>5× Mistfin</td>
+<td>14500 / 1850</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>SalmonForTheInn:3120</td>
+<td>LakesideFisher</td>
+<td>25 / 100</td>
+<td>MistfinForTheSmokehouse</td>
+<td>2× SilverscaleSalmon</td>
+<td>22400 / 2870</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>SturgeonFromTheMist:3131</td>
+<td>LakesideFisher</td>
+<td>28 / 120</td>
+<td>SalmonForTheInn</td>
+<td>1× MistfallSturgeon</td>
+<td>32000 / 4090</td>
+<td class="no">Tidak</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Kasus Floor 2:</strong> dua SandCatfish untuk WhiskersInTheWaterhole dan satu untuk CatfishStew berarti perlu tiga untuk kedua kebutuhan. Tiga GrottoBlindfish habis untuk satu FriedBlindfish atau satu BlindInTheGrotto; perlu enam untuk keduanya. Satu StormEel dibutuhkan TheEelInTheStorm, GlazedEel dan EelskinDraught secara terpisah. Prioritaskan reservasi eksplisit, bukan urutan tugas. <code>available</code> belum tentu quest yang dipilih pemain.</p>
+<h3 id="p-fsh-03">FSH-03 · Matriks 21 resep untuk verifikasi manual</h3>
+<p>Sumber <code>LifeSkillData.luau</code>. Kolom terakhir menunjukkan apakah <strong>minimal satu</strong> input dalam mock satu unit lolos filter junk normal. Nama resep bukan ID hasil dalam semua kasus. Angka sesudah disiplin adalah proficiency, bukan level karakter.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Resep : baris</th>
+<th>Disiplin</th>
+<th>Input satu resep</th>
+<th>Ada risiko</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CrayfishBoil:174</td>
+<td>Cooking 22</td>
+<td>4× Crayfish + 1× Marigold</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>PineSmokedBream:184</td>
+<td>Cooking 28</td>
+<td>1× BronzeBream + 1× PineLog</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>BakedPike:319</td>
+<td>Cooking 42</td>
+<td>1× LakePike + 1× BirchLog</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>CatfishStew:333</td>
+<td>Cooking 55</td>
+<td>1× SandCatfish + 2× Mudskipper + 1× Aloe</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>FriedBlindfish:345</td>
+<td>Cooking 65</td>
+<td>3× GrottoBlindfish + 1× AcaciaLog</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>GlazedEel:356</td>
+<td>Cooking 80</td>
+<td>1× StormEel + 1× AcaciaGum</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>MistfinSoup:368</td>
+<td>Cooking 90</td>
+<td>2× Mistfin + 1× Mistbell</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>PlankSalmon:380</td>
+<td>Cooking 100</td>
+<td>1× SilverscaleSalmon + 1× ElderBark</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>SturgeonSteak:392</td>
+<td>Cooking 120</td>
+<td>1× MistfallSturgeon + 1× TreeSap</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>BrewAnglersDraught:718</td>
+<td>Alchemy 40</td>
+<td>1× LakePike + 2× Marigold</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>BrewEelskinDraught:729</td>
+<td>Alchemy 78</td>
+<td>1× StormEel + 2× Aloe</td>
+<td class="no">Tidak</td>
+</tr>
+<tr>
+<td>BrewMistscaleDraught:745</td>
+<td>Alchemy 108</td>
+<td>1× MossPike + 1× Mistfin + 1× Moonleaf</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>ForgeMoonwakeRod:1021</td>
+<td>Smithing 105</td>
+<td>3× SilverIngot + 2× SpiderSilk + 2× ElderBark</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>ForgeSteelReelRod:1037</td>
+<td>Smithing 60</td>
+<td>2× SteelIngot + 1× RedsteelIngot + 2× AcaciaLog</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>ForgeStormcrown:1449</td>
+<td>Smithing 85</td>
+<td>6× StormsteelIngot + 5× StormStinger</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>ForgeSilverPickaxe:1469</td>
+<td>Smithing 95</td>
+<td>3× SilverIngot + 2× ElderBark</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>ForgeSilverWoodcutterAxe:1480</td>
+<td>Smithing 95</td>
+<td>3× SilverIngot + 2× ElderBark</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>CarveOakRod:2555</td>
+<td>Woodworking 30</td>
+<td>3× OakLog + 1× IronIngot</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>CarveOxhornRod:2569</td>
+<td>Woodworking 75</td>
+<td>5× AcaciaLog + 2× CowHorn + 1× OxHide</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>CarveWorldboughRod:2586</td>
+<td>Woodworking 115</td>
+<td>4× AncientBark + 2× ElderHeartwood + 1× MistLeoPelt + 1× SilverIngot</td>
+<td class="yes">Ya</td>
+</tr>
+<tr>
+<td>CarveMistwoodRod:2602</td>
+<td>Woodworking 100</td>
+<td>4× ElderBark + 1× SilverIngot + 2× SpiderSilk</td>
+<td class="yes">Ya</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>07:560–579</code> sudah mencoba <code>bestTool</code> yang mendukung Silver melalui <code>LifeSkillData:3699–3730</code>. Jadi “tidak mengenali alat Silver sama sekali” tidak tepat. Namun daftar perencanaan forge di <code>07:1384–1434</code> masih berfokus pada Steel Pickaxe. Jangan asumsikan pemain perlu membuat Steel saat sudah memiliki Silver. Pada kegagalan katalog, status alat semestinya tidak diketahui, bukan langsung hilang.</p>
+<p><strong>Cakupan ikan:</strong> <code>07:428</code> mendefinisikan rare sebagai BlueCarp, bukan semua jenis yang langka menurut deskripsi. Tooltip <code>10:863</code> memang menyebut Blue Carp. Ubah label agar akurat atau gunakan kategori yang disepakati. Jangan menebak rarity dari harga. ColPouch tercatat Material, sell 45; bukan bukti saldo Col bertambah otomatis.</p>
+</section><section><h2 id="p-06-p1-skills-memories-karakter-dan-xp">06 • P1 — Skills, Memories, karakter dan XP</h2>
+<h3 id="p-sk-01">SK-01 · Isi hotbar bukan hak pakai — Uji</h3>
+<p><code>02_action_loop.lua:393–403 readOpenSkill</code> memeriksa <code>sk.skillOpen</code> pada objek. <code>HotbarState:60–69,160–214</code> mendeklarasikan pembaca dan validator di tingkat modul. Mock berisi skill valid tanpa metode objek dan validator modul mengembalikan false: helper lokal masih mengembalikan skill. Tes lama hanya mencakup error pada objek.</p>
+<p><strong>Kontrak untuk model UI:</strong> bedakan <code>empty / locked / unknown / available</code>. Ketiadaan metode, error atau data karakter belum selesai bukan true. Penolakan eksplisit mengalahkan status lain. Jangan menyimpulkan hasil server dari nilai lokal. Cabang Memories pada hasil dekompilasi memiliki assignment lokal yang tidak tersambung; jangan salin kode tersebut sebagai implementasi.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Dimensi</th>
+<th>Release</th>
+<th>Source lokal</th>
+<th>Kasus uji</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Posisi hotbar</td>
+<td>12 termasuk - dan =</td>
+<td><code>02:478–486</code> dan <code>10:347</code> berhenti di 6</td>
+<td>Posisi 12 terisi, 7 kosong; jangan relabel posisi 12 sebagai slot skill ke-12</td>
+</tr>
+<tr>
+<td>Slot skill terbuka</td>
+<td>1/10/20/30/40 → 1–5</td>
+<td>Default pilihan 1–5 di <code>01:471</code> bukan bukti unlock</td>
+<td>Lv.9/10/39/40 → 1/2/4/5</td>
+</tr>
+<tr>
+<td>Slot weapon memory</td>
+<td>6 per jenis</td>
+<td>Belum ada pengelola loadout khusus</td>
+<td>6 Memory tidak berarti 6 skill boleh dipakai</td>
+</tr>
+<tr>
+<td>Prioritas vs pilihan</td>
+<td>Urutan dan pilihan adalah dua hal</td>
+<td><code>02:478–496</code> menambahkan slot sisa dan punya jalur allowAllSlots</td>
+<td>Pilihan kosong tidak boleh diam-diam diartikan semua oleh UI</td>
+</tr>
+<tr>
+<td>Kategori senjata</td>
+<td>SkillType, WeaponType, family</td>
+<td><code>02:472,509</code> membandingkan teks langsung</td>
+<td>Tampilkan jenis efektif, label kelompok dan status tak diketahui secara terpisah</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>SkillFits:22–34,40–68,86–100</code> membedakan tipe efektif, kecocokan kelompok dan proficiency. Heavy mencakup Greatsword/Greathammer, Medium mencakup OneHandedSword/Katana/Spear, Any mengecualikan DualBlades. Enam entri kategori bersama ada di tabel. Pemetaan proficiency Greathammer ke Greatsword tidak berarti semua skill kedua tipe identik.</p>
+<h3 id="p-sk-02">SK-02 · Skill lama yang berubah</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Jenis</th>
+<th>Proficiency lama → baru</th>
+<th>Baris lama → baru</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AccelRaid</td>
+<td>Dagger</td>
+<td>550 → 260</td>
+<td>876 → 1382</td>
+</tr>
+<tr>
+<td>DancingSpear</td>
+<td>Spear</td>
+<td>300 → 260</td>
+<td>764 → 1278</td>
+</tr>
+<tr>
+<td>FadEdge</td>
+<td>Dagger</td>
+<td>250 → 170</td>
+<td>860 → 1357</td>
+</tr>
+<tr>
+<td>FatalThrust</td>
+<td>Spear</td>
+<td>600 → 360</td>
+<td>780 → 1298</td>
+</tr>
+<tr>
+<td>Gengetsu</td>
+<td>Katana</td>
+<td>450 → 280</td>
+<td>652 → 1192</td>
+</tr>
+<tr>
+<td>Hiougi</td>
+<td>Katana</td>
+<td>280 → 180</td>
+<td>636 → 1170</td>
+</tr>
+<tr>
+<td>Maelstrom</td>
+<td>Greatsword</td>
+<td>0 → 800</td>
+<td>522 → 591</td>
+</tr>
+<tr>
+<td>Skybreaker</td>
+<td>Greatsword</td>
+<td>0 → 600</td>
+<td>557 → 623</td>
+</tr>
+<tr>
+<td>StarSplash</td>
+<td>Rapier</td>
+<td>600 → 450</td>
+<td>317 → 280</td>
+</tr>
+<tr>
+<td>Tempest</td>
+<td>Greatsword</td>
+<td>500 → 330</td>
+<td>505 → 548</td>
+</tr>
+<tr>
+<td>Tsumujiguruma</td>
+<td>Katana</td>
+<td>700 → 380</td>
+<td>686 → 1211</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Khusus Greatsword:</strong> Tempest, Maelstrom dan Skybreaker berubah pada field proficiency. Ini bukan bukti perubahan durasi recovery, jendela parry, atau penyebab HIT. Jangan gunakan proficiency sebagai satu-satunya syarat saat Memories berlaku.</p>
+<h3 id="p-sk-03">SK-03 · 22 ID tambahan pada katalog literal</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Jenis</th>
+<th>Proficiency</th>
+<th>bossSkill=true</th>
+<th>SkillData baris</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Oblique</td>
+<td>Rapier</td>
+<td>150</td>
+<td class="no">Tidak</td>
+<td>212</td>
+</tr>
+<tr>
+<td>ShootingStar</td>
+<td>Rapier</td>
+<td>350</td>
+<td class="no">Tidak</td>
+<td>251</td>
+</tr>
+<tr>
+<td>EnGarde</td>
+<td>Rapier</td>
+<td>650</td>
+<td class="no">Tidak</td>
+<td>310</td>
+</tr>
+<tr>
+<td>MothersRosario</td>
+<td>Rapier</td>
+<td>900</td>
+<td class="no">Tidak</td>
+<td>366</td>
+</tr>
+<tr>
+<td>Stonespray</td>
+<td>Greathammer</td>
+<td>0</td>
+<td class="no">Tidak</td>
+<td>650</td>
+</tr>
+<tr>
+<td>Aftershock</td>
+<td>Greathammer</td>
+<td>90</td>
+<td class="no">Tidak</td>
+<td>673</td>
+</tr>
+<tr>
+<td>BatteringRam</td>
+<td>Greathammer</td>
+<td>170</td>
+<td class="no">Tidak</td>
+<td>693</td>
+</tr>
+<tr>
+<td>Anvil</td>
+<td>Greathammer</td>
+<td>250</td>
+<td class="no">Tidak</td>
+<td>715</td>
+</tr>
+<tr>
+<td>Upthrust</td>
+<td>Greathammer</td>
+<td>330</td>
+<td class="no">Tidak</td>
+<td>745</td>
+</tr>
+<tr>
+<td>Recoil</td>
+<td>Greathammer</td>
+<td>420</td>
+<td class="no">Tidak</td>
+<td>766</td>
+</tr>
+<tr>
+<td>Earthdrum</td>
+<td>Greathammer</td>
+<td>800</td>
+<td class="no">Tidak</td>
+<td>844</td>
+</tr>
+<tr>
+<td>BucklerBreaker</td>
+<td>Heavy</td>
+<td>1000</td>
+<td class="yes">Ya</td>
+<td>870</td>
+</tr>
+<tr>
+<td>LordsCleave</td>
+<td>Heavy</td>
+<td>1000</td>
+<td class="yes">Ya</td>
+<td>926</td>
+</tr>
+<tr>
+<td>Thunderfall</td>
+<td>Any</td>
+<td>1000</td>
+<td class="yes">Ya</td>
+<td>973</td>
+</tr>
+<tr>
+<td>StormCall</td>
+<td>Any</td>
+<td>1000</td>
+<td class="yes">Ya</td>
+<td>1028</td>
+</tr>
+<tr>
+<td>LordsRush</td>
+<td>Katana</td>
+<td>1000</td>
+<td class="yes">Ya</td>
+<td>1055</td>
+</tr>
+<tr>
+<td>NeriusLunge</td>
+<td>Medium</td>
+<td>1000</td>
+<td class="yes">Ya</td>
+<td>1082</td>
+</tr>
+<tr>
+<td>NeriusSkewer</td>
+<td>Medium</td>
+<td>1000</td>
+<td class="yes">Ya</td>
+<td>1106</td>
+</tr>
+<tr>
+<td>TriPierce</td>
+<td>Dagger</td>
+<td>350</td>
+<td class="no">Tidak</td>
+<td>1406</td>
+</tr>
+<tr>
+<td>CrossEdge</td>
+<td>Dagger</td>
+<td>450</td>
+<td class="no">Tidak</td>
+<td>1430</td>
+</tr>
+<tr>
+<td>ShadowStitch</td>
+<td>Dagger</td>
+<td>650</td>
+<td class="no">Tidak</td>
+<td>1453</td>
+</tr>
+<tr>
+<td>MirageFang</td>
+<td>Dagger</td>
+<td>900</td>
+<td class="no">Tidak</td>
+<td>1481</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>SkillData:1509–1591</code> memiliki dua cabang: jalur Memories mengatur warna, sedangkan jalur lain menghapus entri tertentu dan menata ulang data. Terdapat 15 ID tambahan biasa dan 7 yang bertanda bossSkill di snapshot. Ini menjelaskan mengapa hitungan literal tidak sama dengan jumlah yang terlihat di setiap karakter. Tidak cukup bukti untuk menyebut angka 25+ pada changelog keliru.</p>
+<h3 id="p-mem-01">MEM-01 · Bentuk data minimum untuk halaman baca-saja</h3>
+<p><code>MemoryData:829–839,1745–1754,1911–1921</code> dan changelog. Pisahkan identitas karakter, loadout A/B/C, kelompok slot, jenis senjata, ID Memory, rank, strain, jumlah duplikat, status diketahui dan sumber data. Jangan satukan item di tas dengan yang sudah dipelajari atau dipasang.</p>
+<ul>
+<li>8 general + party + utility, 6 per jenis senjata, 5 skill. Kapasitas general 9 + level; weapon 5 + floor(proficiency/20). Cek Lv.1 dan 40 → 10 dan 49; proficiency 19/20 → 5/6.</li>
+<li>Bedakan batas rank menurut floor yang pernah dicapai dari ceiling rarity. <code>MAX_RANK=20</code> bukan hak rank 20 pada Floor 2. Innate setiap 5 poin, stat skill 25/50/75, Mastery 100. Tampilkan angka yang masih dibutuhkan, jangan menjanjikan Mastery dari cap saja.</li>
+<li>Simulasikan 1/2/3/4 bagian untuk set Illfang, Asterius dan Nerius. Uji dua profil dengan ID Memory sama dan loadout berbeda. Pengelolaan rank, pengeluaran duplikat dan belanja Data masih di luar cakupan validasi saat ini.</li>
+</ul>
+<h3 id="p-xp-01">XP-01 · Naik beberapa level dalam satu snapshot — Uji</h3>
+<p><code>06:2428–2452 syncXpTelemetry</code> menambahkan sisa XP pertama dan XP akhir tetapi melewatkan level penuh di tengah. Uji helper asli Lv.1 XP 0 → Lv.3 XP 0 mencatat <strong>144</strong>, seharusnya <strong>720</strong>. <code>ProgressionConfig:5–7,248</code> memberi 144 × level² dan cap 40.</p>
+<pre><code class="language-lua">-- Nilai acuan offline. Panggil hanya untuk snapshot lengkap dari karakter yang sama.
+local function xpAt(level, xp)
+    assert(level &gt;= 1 and level &lt;= 40 and level % 1 == 0)
+    assert(xp &gt;= 0)
+    local n = level - 1
+    return 24 * n * (n + 1) * (2 * n + 1) + xp
+end
+assert(xpAt(3, 0) - xpAt(1, 0) == 720)
+assert(xpAt(3, 20) - xpAt(1, 100) == 640)
+</code></pre>
+<p><strong>Edit:</strong> gabungkan perubahan Level/XP dalam satu snapshot stabil. Jangan menghitung ulang saat kedua callback datang terpisah. Contoh Lv.1 XP 100 → Lv.2 XP 20 harus memberi +64, baik Level maupun XP yang tiba dahulu. Pisahkan XP bersih dari XP yang diperoleh, reset baseline ketika slot/wipe berganti. Bedakan cap dari XP tidak tersedia. <code>xpPerHour</code> hanya diperbarui saat event: sesudah periode idle, hitung ulang laju untuk tampilan memakai waktu aktif.</p>
+<h3 id="p-xp-02">XP-02 · Rencana stat bukan jaminan mencapai target</h3>
+<p><code>06:2487–2553</code> sudah membaca batas per trait. <code>StatData:111–120,157–185</code> mendeklarasikan 2 poin per level, 75 biasa, 100 terkait trait, bonus Jack setiap 10 level. Dengan rumus literal, level 40 memberi 80 poin dasar atau 100 untuk Jack dengan bonus, sebelum sumber lain. Warrior dengan nol awal dan 80 poin mengikuti urutan 50 Prowess, 25 Agility, lalu 5 Prowess. Target 100 dalam rencana tidak otomatis tercapai. Tampilan sebaiknya menunjukkan sisa kebutuhan per milestone dan menolak rencana otomatis saat profil belum lengkap.</p>
+<p><strong>XP cerita:</strong> nilai 20k dan 55k sudah tertulis di kedua ekspor untuk TheFirstFloor dan TheSecondFloor. Nilai finale 210k ada di Release <code>QuestData:2287,2303,2407</code>. Cabang alternatif <code>QuestData:3570 hingga akhir</code> memuat fallback lama. Bedakan “tercantum di file”, “aktif untuk karakter” dan “reward diterima”.</p>
+</section><section><h2 id="p-07-floor-2-greatsword-dan-kualitas-telemetri">07 • Floor 2, Greatsword dan kualitas telemetri</h2>
+<h3 id="p-tel-01">TEL-01 · Apa yang betul-betul terlihat</h3>
+<p>Tiga lampiran JSON dari 11 Desember 2026 memakai PlaceId <code>79696697291467</code>, versi <strong>2504</strong>, bukan bukti performa sesudah Release. Tabel dihitung dari baris yang tersimpan, bukan statistik sesi. Aksi = DEF_BLK + DEF_DDG. Hasil = parry, block, evade/perfect dodge atau hit. FEINT_PARRY adalah event terpisah. Angka P/B/E/H sudah dikelompokkan.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Waktu / skema</th>
+<th>Seq</th>
+<th>Baris</th>
+<th>Aksi</th>
+<th>Hasil</th>
+<th>P/B/E/H</th>
+<th>Estimasi / tanpa pasangan</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>18:52:53 / legacy</td>
+<td>487–686</td>
+<td>200</td>
+<td>110</td>
+<td>86</td>
+<td>66/0/7/13</td>
+<td>n/a</td>
+</tr>
+<tr>
+<td>19:03:28 / 2</td>
+<td>1–48</td>
+<td>48</td>
+<td>29</td>
+<td>15</td>
+<td>5/0/2/8</td>
+<td>10 / 5</td>
+</tr>
+<tr>
+<td>19:18:35 / 3</td>
+<td>1–63</td>
+<td>63</td>
+<td>32</td>
+<td>25</td>
+<td>13/2/5/5</td>
+<td>24 / 1</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Jangan membagi parry dengan jumlah aksi lalu menyebutnya akurasi.</strong> Di v3 ada 32 aksi, 25 hasil, 6 FEINT_PARRY = 63 baris. Dari 25 hasil, 24 punya pasangan estimasi unik, satu HIT tidak. Jadi 96% adalah <strong>cakupan pencocokan</strong>, bukan persentase keberhasilan. Legacy memiliki seq 487–686; stats.hit 67 untuk sesi tetapi hanya 13 HIT terlihat. Tidak ada alasan menyatukan ketiga sesi sebagai satu sampel.</p>
+<h3 id="p-tel-02">TEL-02 · Lima HIT v3, satu per satu</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Seq</th>
+<th>Aksi seq</th>
+<th>Label estimasi</th>
+<th>Delta ms</th>
+<th>Move terakhir</th>
+<th>Swing sebelum / event ms</th>
+<th>Block lokal</th>
+<th>Frame ms</th>
+<th>Stall / usia ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4</td>
+<td>3</td>
+<td>Ram</td>
+<td>477</td>
+<td>m1</td>
+<td>0 / 0</td>
+<td class="no">Tidak</td>
+<td>14</td>
+<td>—</td>
+</tr>
+<tr>
+<td>29</td>
+<td>28</td>
+<td>Pinch#1</td>
+<td>154</td>
+<td>m1</td>
+<td>0 / 0</td>
+<td class="yes">Ya</td>
+<td>16</td>
+<td>—</td>
+</tr>
+<tr>
+<td>37</td>
+<td>36</td>
+<td>Ram</td>
+<td>230</td>
+<td>skill</td>
+<td>0 / 0</td>
+<td class="yes">Ya</td>
+<td>13</td>
+<td>—</td>
+</tr>
+<tr>
+<td>43</td>
+<td>42</td>
+<td>Ram</td>
+<td>343</td>
+<td>m1</td>
+<td>0 / 0</td>
+<td class="yes">Ya</td>
+<td>14</td>
+<td>—</td>
+</tr>
+<tr>
+<td>44</td>
+<td>—</td>
+<td>unmatched</td>
+<td>—</td>
+<td>m1</td>
+<td>— / 0</td>
+<td class="no">Tidak</td>
+<td>18</td>
+<td>923 / 118</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Seluruh 25 hasil v3 tercatat dengan Greatsword; tidak ada kelompok pembanding. Empat HIT punya aksi pasangan dan <code>swingWaitMs=0</code> sebelum aksi; semua lima juga nol saat outcome. Timer positif justru muncul pada dua PARRY dan satu PERFECT_DODGE. Ini melemahkan dugaan “semua HIT karena swing”, tetapi timer lokal bukan bukti recovery server.</li>
+<li>Tiga HIT mencatat <code>localBlock=true</code>. Itu status lokal, bukan konfirmasi block diterima. Seq 44 memiliki stall 923 ms yang tercatat 118 ms sebelumnya meski frame saat event 18 ms. Satu PARRY juga punya konteks stall. Keduanya belum cukup untuk menyimpulkan penyebab.</li>
+<li>Semua 311 baris dari tiga lampiran memiliki animId &quot;-&quot; atau kosong. Tidak bisa mengaitkan satu animasi skill ke kegagalan secara pasti. <code>attack</code> pada hasil adalah label dari aksi yang dipasangkan, bukan ID serangan tervalidasi.</li>
+<li>Contoh inline 18:58:43 di chat <strong>tidak</strong> masuk tiga file. Dua HIT berlabel RearUp serta satu HIT Pinch#2 dekat frame 594 ms diikuti PARRY tanpa pasangan. Jangan hitung pasangan terakhir sebagai dua kegagalan independen tanpa identitas kejadian.</li>
+</ul>
+<h3 id="p-tel-03">TEL-03 · Perubahan data dan tampilan yang layak dibuat</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sumber</th>
+<th>Apa yang hilang</th>
+<th>Rekomendasi dan pengujian</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>03:92–110 matchOutcome</code></td>
+<td>Saat ambigu, semua kandidat cocok dikeluarkan sebelum hasil ambiguous dikembalikan.</td>
+<td>Catat jumlah kandidat dan alasan ketidakpastian untuk analisis. Dua aksi lalu dua hasil tidak boleh menciptakan dua atribusi pasti.</td>
+</tr>
+<tr>
+<td><code>03:114–143</code></td>
+<td>SKIP dibuang sebelum penghitung bila logging mati. <code>skip=0</code> bukan bukti tidak ada skip.</td>
+<td>Pisahkan jumlah teramati dari jumlah baris yang disimpan. Laporkan “tidak dicatat” jika tidak ada counter independen.</td>
+</tr>
+<tr>
+<td><code>03:145–183</code>, <code>10:596–597</code></td>
+<td>recording=false menonaktifkan snapshot state, bukan seluruh log.</td>
+<td>Label UI snapshots sudah sesuai; jangan menjanjikan log kosong. Uji state absen tetapi count tetap ada.</td>
+</tr>
+<tr>
+<td><code>03:210–231 exportLogsJSON</code></td>
+<td>Label game tetap LinkStartBeta; settingsAtExport bukan riwayat; gagal encode menjadi objek kosong.</td>
+<td>Simpan build, floor, versi, waktu beserta zona, sesi anonim dan configRevision. Tampilkan kegagalan encode dengan jelas dan pertahankan hasil valid terakhir.</td>
+</tr>
+<tr>
+<td><code>03:126–138,200–208</code></td>
+<td>Stats sesi dan ring buffer berbeda cakupan.</td>
+<td>Ekspor sessionStats dan retainedStats, firstSeq, lastSeq, dropped. Hapus pending saat reset. Uji buffer penuh dan reset berurutan.</td>
+</tr>
+<tr>
+<td><code>04:170–190,1347–1357</code></td>
+<td>Event dan beforeAction adalah dua pengamatan lokal.</td>
+<td>Pisahkan waktu rekam, waktu penempatan pasangan, jenis sampel, label sumber, dan missingReason. Jangan mengubah unknown menjadi 0.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Contoh kontrak agregat untuk viewer offline</strong> (target skema, bukan file yang sudah diekspor):</p>
+<pre><code class="language-json">{&quot;schemaVersion&quot;:4,&quot;sample&quot;:&quot;retained&quot;,&quot;floor&quot;:2,&quot;placeVersion&quot;:2504,
+ &quot;rows&quot;:63,&quot;actions&quot;:32,&quot;otherEvents&quot;:6,&quot;outcomes&quot;:25,
+ &quot;matches&quot;:{&quot;estimated&quot;:24,&quot;ambiguous&quot;:0,&quot;unmatched&quot;:1},
+ &quot;result&quot;:{&quot;parry&quot;:13,&quot;block&quot;:2,&quot;evade&quot;:5,&quot;hit&quot;:5},
+ &quot;serverRecoveryKnown&quot;:false,&quot;animationCoverage&quot;:0}
+</code></pre>
+<h3 id="p-tel-04">TEL-04 · Deathblow berubah makna, bukan sekadar angka</h3>
+<p>Di dua <code>MobData</code> terdapat sembilan deklarasi literal <code>deathblow</code> per file. Ekspor lama berisi 200/260/300/340. Release memiliki <strong>1× nilai 1, 5× nilai 2, 3× nilai 3</strong>. Changelog menjelaskan jumlah kontribusi pemain dan Iron Guard dihitung dua. Jangan membaca angka baru sebagai milidetik. Ini jumlah deklarasi, bukan jumlah boss atau move unik.</p>
+<p><code>03_anim_catalog.lua:559,595,609</code> sudah menyimpan angka dan boolean di katalog. Sebagian representasi berikutnya di <code>04:986–1026,1561,1712,2185–2212</code> hanya membawa boolean. Keluaran telemetry <code>03:145–170</code> tidak mencantumkan kebutuhan ataupun kontribusi tim. Untuk laporan, pisahkan <code>requiredContributors</code>, <code>observedContributors</code> dan hasil lokal. Nilai tidak diketahui harus tetap kosong. Jangan menandai HIT sebagai salah timing hanya karena syarat tim belum terobservasi.</p>
+<h3 id="p-tel-05">TEL-05 · Cakupan Floor 2, bukan sertifikasi hitbox</h3>
+<p>Dari dua file didapat 88 ID entitas bernama dengan maxHealth. Field dasar level, maxHealth, XP, Col dan posture yang muncul di kedua data tidak menunjukkan perbedaan pada perbandingan ini. Di bawah adalah 13 ID berdasarkan cakupan <code>audits/floor2-mob-timing-hitbox.json</code>. Level dasar berbeda dari rentang level spawn. Nilai tidak menyatakan berapa XP yang akhirnya dibayarkan.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Mob ID</th>
+<th>Lv</th>
+<th>HP</th>
+<th>XP</th>
+<th>Col</th>
+<th>Posture</th>
+<th>MobData baris Release</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TremblingOx</td>
+<td>13</td>
+<td>675</td>
+<td>120</td>
+<td>18</td>
+<td>220</td>
+<td>3061</td>
+</tr>
+<tr>
+<td>RedSpottedBeetle</td>
+<td>11</td>
+<td>480</td>
+<td>95</td>
+<td>14</td>
+<td>100</td>
+<td>3149</td>
+</tr>
+<tr>
+<td>JaggedWorm</td>
+<td>12</td>
+<td>465</td>
+<td>105</td>
+<td>16</td>
+<td>180</td>
+<td>3229</td>
+</tr>
+<tr>
+<td>Windwasp</td>
+<td>11</td>
+<td>285</td>
+<td>115</td>
+<td>12</td>
+<td>90</td>
+<td>3290</td>
+</tr>
+<tr>
+<td>StormHornet</td>
+<td>14</td>
+<td>420</td>
+<td>125</td>
+<td>17</td>
+<td>140</td>
+<td>3375</td>
+</tr>
+<tr>
+<td>TremblingCow</td>
+<td>15</td>
+<td>2360</td>
+<td>520</td>
+<td>88</td>
+<td>600</td>
+<td>3484</td>
+</tr>
+<tr>
+<td>BullbousBow</td>
+<td>16</td>
+<td>2625</td>
+<td>800</td>
+<td>128</td>
+<td>700</td>
+<td>3600</td>
+</tr>
+<tr>
+<td>LesserTaurusStriker</td>
+<td>17</td>
+<td>715</td>
+<td>150</td>
+<td>25</td>
+<td>260</td>
+<td>3666</td>
+</tr>
+<tr>
+<td>TaurusIronguard</td>
+<td>18</td>
+<td>825</td>
+<td>170</td>
+<td>28</td>
+<td>320</td>
+<td>3755</td>
+</tr>
+<tr>
+<td>TaurusRinghurler</td>
+<td>18</td>
+<td>540</td>
+<td>165</td>
+<td>27</td>
+<td>200</td>
+<td>3842</td>
+</tr>
+<tr>
+<td>AsteriusTheTaurusKing</td>
+<td>20</td>
+<td>13500</td>
+<td>8000</td>
+<td>360</td>
+<td>700</td>
+<td>4869</td>
+</tr>
+<tr>
+<td>BaranTheGeneralTaurus</td>
+<td>19</td>
+<td>9375</td>
+<td>1000</td>
+<td>240</td>
+<td>600</td>
+<td>5300</td>
+</tr>
+<tr>
+<td>NatoTheColonelTaurus</td>
+<td>18</td>
+<td>4500</td>
+<td>700</td>
+<td>168</td>
+<td>450</td>
+<td>5692</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Batas bukti:</strong> file lama berisi 103 entri serangan pada cakupan tersebut. Angka ini bukan 103 hasil uji Release. Ekspor baru memakai alias tabel yang digunakan ulang; pada RedSpottedBeetle <code>MobData:3149–3168</code> referensi drops dan attacks tampak sama. Pencocokan otomatis berdasarkan nama variabel temporer tidak andal. Status timing, geometri dan hasil sesudah update: <strong>belum terverifikasi</strong>. Jangan memindahkan klaim akurasi Beta ke Release.</p>
+</section><section><h2 id="p-08-status-perjalanan-dan-fitur-yang-belum-lengkap">08 • Status, perjalanan dan fitur yang belum lengkap</h2>
+<h3 id="p-boss-01">BOSS-01 · Hilangnya target bukan bukti clear — Statis</h3>
+<p><code>06:4437–4480</code> menaikkan <code>BR.kills</code> saat tidak ada target setelah boss pernah terlihat. Bila target muncul lagi, penanda waktu direset sehingga hilang kedua dapat dihitung lagi. <code>10:1610</code> menamainya Session Clears. <strong>Tes:</strong> terlihat → hilang satu frame → terlihat → hilang → konfirmasi hasil sekali. Sebelum konfirmasi: 0 clear terverifikasi; sesudahnya maksimal satu untuk percobaan itu.</p>
+<p>Menurut changelog, syarat reward termasuk kontribusi minimal 5% HP dan hidup saat boss mati. Pisahkan status <code>targetMissing</code>, <code>clearConfirmed</code>, <code>rewardConfirmed</code> dan <code>firstKillLife</code>. Ketiadaan data kontribusi bukan nol dan bukan bukti lolos. Sesi mati lalu bergabung ulang jangan dihitung sebagai klaim reward.</p>
+<h3 id="p-life-01">LIFE-01 · Siklus sesi dan status perjalanan — Statis</h3>
+<ul>
+<li><code>01:12–43,125–154,253–269</code>: sesi lama dilepas sebelum keputusan kompatibilitas selesai. Pindahkan keputusan sebelum perubahan state. Batal harus mempertahankan sesi lama. Jangan menaikkan versi terverifikasi hanya berdasarkan nama Release.</li>
+<li><code>09_hud_lifecycle:105–112 travelFloor</code>: hasil pcall tidak dipakai sebelum return true. Pisahkan tidak tersedia, gagal diajukan, menunggu, sampai, kedaluwarsa. Listener kegagalan di <code>09:125–153</code> harus berhenti setelah operasi miliknya selesai. Uji dua operasi berurutan dengan error lama tiba terlambat.</li>
+<li><code>01:276–328</code> memuat dependensi dari sumber yang dapat berubah. Dokumentasikan versi yang ditinjau dan hash, jangan menganggap query versi sebagai jaminan isi. <code>09_logo_asset:14–19</code> hanya memeriksa panjang dan signature PNG; kegagalan logo seharusnya tidak merusak pengaturan.</li>
+<li><code>05:35–91,160</code> dan <code>08:855–896,968–1049</code>: uji pembersihan visual saat kamera, karakter atau profil berubah. Ini kasus uji, bukan klaim kebocoran memori. <code>07b:30–42,99–109</code> memakai daftar pilihan statis dengan sebagian lookup dinamis. Cocokkan nama spesies, item makanan, syarat dan status milik setelah pergantian slot.</li>
+</ul>
+<h3 id="p-gap-01">GAP-01 · Peta changelog untuk backlog</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Yang sudah terlihat</th>
+<th>Yang belum cukup / uji penerimaan</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wipe dan hadiah</td>
+<td>State karakter, inventory dan level</td>
+<td>Pisahkan profil akun dari slot. Uji Slot A untuk pembelian lama, cape tester, familiar Nerius dan ras slot. Jangan otomatis menganggap hadiah sudah masuk.</td>
+</tr>
+<tr>
+<td>Data</td>
+<td>Col dan XP dilaporkan</td>
+<td>Saldo Data lintas life belum punya model khusus yang terlihat. Uji wipe lalu karakter baru tanpa memindahkan Col.</td>
+</tr>
+<tr>
+<td>Memories</td>
+<td>Proteksi sebagian item dan pembacaan hotbar</td>
+<td>Belum tampak UI lengkap untuk strain, duplikat, rank, loadout per senjata dan set. Lihat MEM-01.</td>
+</tr>
+<tr>
+<td>Combat</td>
+<td>Snapshot, kategori aksi dan hasil</td>
+<td>Status stat Parry berbeda dari aksi parry. Posture, clash draw, feint, M1 baru dan kontribusi tim perlu pembuktian terpisah.</td>
+</tr>
+<tr>
+<td>Progression</td>
+<td>Target level dibatasi 40; preset stat membaca cap</td>
+<td>Periksa bonus life setiap 10 level, kill pertama tiap floor, XP cerita dan validasi reward.</td>
+</tr>
+<tr>
+<td>Bank</td>
+<td>Perlindungan jual lokal</td>
+<td>Tidak terlihat pengelola bank bersama. Cek equipped, bound tanpa izin bank, Z dan familiar heart menurut <code>BankConfig:8–38</code>.</td>
+</tr>
+<tr>
+<td>Guild</td>
+<td>Belum terlihat halaman weekly contribution khusus</td>
+<td>Bedakan peringkat, ownership per floor, bonus perolehan dan waktu reset Senin. Jangan menambah XP lagi bila angka sudah final.</td>
+</tr>
+<tr>
+<td>Quest / Fishing</td>
+<td>Quest generik, memasak empat jenis, Joe, alat bertingkat</td>
+<td>Verifikasi sembilan quest, enam rod, dua alat Silver, tiga draught dan sembilan hidangan.</td>
+</tr>
+<tr>
+<td>Keybind</td>
+<td><code>10:102,1196–1214</code> dan keypicker lokal</td>
+<td>Pengaturan menu lokal bukan sinkronisasi keybind game. Uji konflik tombol - dan =, input teks, reset dan pergantian layout.</td>
+</tr>
+<tr>
+<td>Rejoin / menu</td>
+<td>Ada siklus rejoin dan HUD</td>
+<td>HP dan Toxicity persisten menurut changelog. Jangan reset tampilan ke sehat tanpa snapshot. Bedakan waktu menu dari hitung mundur red time.</td>
+</tr>
+</tbody>
+</table></div>
+</section><section><h2 id="p-09-urutan-verifikasi-sesudah-kamu-edit">09 • Urutan verifikasi sesudah kamu edit</h2>
+<p>Jalankan dari root <code>linkstart</code>. Perintah pertama dan kedua sudah dijalankan pada snapshot audit: <strong>2 kelompok pemeriksaan Release dan 6 kelompok telemetry lulus</strong>. Keduanya tidak membuktikan kesiapan Release. Jangan menggunakan build yang lama pada input yang belum divalidasi karena BLD-01.</p>
+<pre><code class="language-powershell">python tests/release_checks.py
+python tests/ap_telemetry.py
+git diff --check -- src build.ps1
+</code></pre>
+<p>Tambahkan tes untuk kondisi berikut. Stub semua input/output; jangan memakai barang asli atau URL asli. Tandai selesai hanya jika uji negatif dan positif sama-sama sesuai.</p>
+<div id="verify"><b id="done">0 / 26 selesai</b> · centang lokal untuk sesi ini · klik ID untuk lihat temuan</div><div class="scroll"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Fixture</th>
+<th>Kriteria lulus</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 1"> 1. </label><a href="#p-cfg-01">CFG-01</a></td>
+<td>Quest OFF, 2 quest siap, 1 NPC</td>
+<td>Hanya status, 0 interaksi</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 2"> 2. </label><a href="#p-cfg-02">CFG-02</a></td>
+<td>Preset lama menyebut beli dan webhook</td>
+<td>Persetujuan terpisah, tidak lintas profil</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 3"> 3. </label><a href="#p-priv-01">PRIV-01</a></td>
+<td>URL dummy dan tujuan kustom invalid</td>
+<td>Tidak tersimpan, tidak dikirim ke tujuan lain</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 4"> 4. </label><a href="#p-bld-01">BLD-01</a></td>
+<td>Satu modul tidak tertutup</td>
+<td>Build gagal dan hash lama bertahan</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 5"> 5. </label><a href="#p-inv-01">INV-01</a></td>
+<td>17 ikan × normal/fallback × count 1/2</td>
+<td>Tidak ada kandidat junk</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 6"> 6. </label><a href="#p-inv-02">INV-02</a></td>
+<td>Bahan terreservasi + satu junk yang sengaja diizinkan</td>
+<td>Hanya junk muncul</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 7"> 7. </label><a href="#p-inv-03">INV-03</a></td>
+<td>UID tetap ada tetapi Col naik karena quest</td>
+<td>0 penjualan terkonfirmasi</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 8"> 8. </label><a href="#p-inv-04">INV-04</a></td>
+<td>118 + 2 mount, lalu tas penuh dan stack tersisa</td>
+<td>118 terpakai lalu hasil bergantung input</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 9"> 9. </label><a href="#p-eq-01">EQ-01</a></td>
+<td>Z dari tabel / instance / tier tidak diketahui</td>
+<td>Tidak ada pergantian otomatis</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 10"> 10. </label><a href="#p-bzr-01">BZR-01</a></td>
+<td>Validasi nil, error, ditolak, normal, manual</td>
+<td>0 / 0 / 0 / 1 / 2 stack</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 11"> 11. </label><a href="#p-bzr-02">BZR-02</a></td>
+<td>UID sama, lock atau count berubah</td>
+<td>Batalkan keputusan lama</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 12"> 12. </label><a href="#p-bzr-03">BZR-03</a></td>
+<td>150×2, 300×1, 301×3</td>
+<td>Tolak, bersih 275, bersih 875</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 13"> 13. </label><a href="#p-bzr-04">BZR-04</a></td>
+<td>Harga baru, slot gagal</td>
+<td>Harga tampil, kapasitas unknown</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 14"> 14. </label><a href="#p-fsh-01">FSH-01</a></td>
+<td>7 rod tunggal + inventory belum siap</td>
+<td>Tidak ada pembelian duplikat</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 15"> 15. </label><a href="#p-fsh-02">FSH-02</a></td>
+<td>Masak timeout, lalu balasan lambat</td>
+<td>Tidak ada percobaan kedua tanpa rekonsiliasi</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 16"> 16. </label><a href="#p-qst-01">QST-01</a></td>
+<td>3 GrottoBlindfish untuk dua kebutuhan</td>
+<td>Tidak dihitung dua kali</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 17"> 17. </label><a href="#p-sk-01">SK-01</a></td>
+<td>Validator false / nil / error</td>
+<td>Locked / unknown / unknown</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 18"> 18. </label><a href="#p-sk-02">SK-02</a></td>
+<td>Buka profil Kurenai lama</td>
+<td>Jenis baru terbaca, preset lama tidak diasumsikan cocok</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 19"> 19. </label><a href="#p-mem-01">MEM-01</a></td>
+<td>Pindah loadout dan karakter</td>
+<td>Tidak ada state lama, kapasitas independen</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 20"> 20. </label><a href="#p-xp-01">XP-01</a></td>
+<td>1/0 ke 3/0 serta 1/100 ke 2/20</td>
+<td>720 dan 64, kedua urutan callback</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 21"> 21. </label><a href="#p-xp-02">XP-02</a></td>
+<td>Warrior 80 poin dasar, nol awal</td>
+<td>Pratinjau 55 Prowess / 25 Agility</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 22"> 22. </label><a href="#p-tel-01">TEL-01</a></td>
+<td>Replay pembacaan lampiran v3</td>
+<td>32 aksi, 25 hasil, 6 lainnya</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 23"> 23. </label><a href="#p-tel-03">TEL-03</a></td>
+<td>SKIP logging mati, buffer penuh, clear</td>
+<td>Unknown berbeda dari nol; seq dan pending direset</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 24"> 24. </label><a href="#p-tel-04">TEL-04</a></td>
+<td>Persyaratan tim tanpa data rekan</td>
+<td>Kontribusi tetap unknown</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 25"> 25. </label><a href="#p-boss-01">BOSS-01</a></td>
+<td>Boss hilang sesaat lalu kembali</td>
+<td>Tidak menambah clear terverifikasi</td>
+</tr>
+<tr>
+<td><label><input type="checkbox" aria-label="Selesai 26"> 26. </label><a href="#p-life-01">LIFE-01</a></td>
+<td>Batal startup atau callback sesi lama</td>
+<td>Sesi lama utuh, status baru tidak ditimpa</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="p-metode-batas-dan-jejak-sumber">Metode, batas dan jejak sumber</h3>
+<ul>
+<li>Baseline: Floor 2 <code>79696697291467</code>, ekspor 11 Des 11:51:05. Pembanding: Release Floor 1 <code>126607615038559</code>, ekspor 11 Des 21:08:36. Manifes tidak memberi PlaceVersion. Perbedaan lintas floor bukan otomatis perubahan patch. Tidak ada pemeriksaan live baru.</li>
+<li>README menyebut F1 3520, <code>01:126–129</code> menyebut F1 3854, F2 2504, F3/F4 belum diverifikasi. Laporan lama menyebut 4221 dari observasi terpisah; dokumen ini tidak mengesahkannya. Label versi dan data eksperimen harus diperlakukan terpisah.</li>
+<li>Literal ItemData 463 → 497 (+34), SkillData 35 → 57 (+22), QuestData 225 → 234 (+9). Tidak ada ID lama yang hilang pada ketiganya. Perbandingan field bukan diff semua ekspresi. Abaikan nilai quest yang hanya muncul sebagai referensi tabel di salah satu sisi. Tabel resep membaca deklarasi input terdekat, bukan eksekusi modul.</li>
+<li>Probe Lua (Lupa) mengekstrak fungsi lokal dari source, menggunakan field katalog dasar dan inventory sintetis. Ekspor game hanya dibaca sebagai teks. Hasil status izin, tier dinamis, eksperimen, gerakan dan hadiah server tidak dapat dipastikan dari file. Sumber log: tiga lampiran JSON pengguna; isi mentah, identitas sesi dan URL tidak disalin.</li>
+<li><code>main.lua</code> cocok setelah normalisasi LF dan penggabungan 12 modul sesuai urutan build. SHA-256 saat audit: <code>fac44e71b7449e3143706451785a8cb1f58c1e23a858867f7a71bf0e3e989d09</code>. Lampiran JSON berisi hash per file, daftar ID/field, hasil fixture, agregat dan lima baris HIT v3. Laporan awal tetap utuh.</li>
+</ul>
+</section></main>
+<script>
+const checks=Array.from(document.querySelectorAll('input[type=checkbox]'));
+function refresh(){document.getElementById('done').textContent=checks.filter(x=>x.checked).length+' / '+checks.length+' selesai'}
+document.addEventListener('change',refresh);refresh();
+function activate(){const active=[...document.querySelectorAll('main h2')].filter(h=>h.getBoundingClientRect().top<160).pop();for(const a of document.querySelectorAll('nav a'))a.classList.toggle('active',!!active&&a.hash==='#'+active.id)}
+window.addEventListener('scroll',activate,{passive:true});activate()
+</script></body></html>

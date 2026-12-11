@@ -1,0 +1,2840 @@
+{
+  "date": "2026-12-12",
+  "origin": {
+    "release": {
+      "placeName": "Link Start [RELEASE!]",
+      "placeId": 126607615038559,
+      "placeVersion": null,
+      "exportedAt": "2026-12-11T21:08:36.558Z",
+      "directSharedFiles": 185
+    },
+    "baseline": {
+      "placeName": "Floor 2",
+      "placeId": 79696697291467,
+      "placeVersion": null,
+      "exportedAt": "2026-12-11T11:51:05.171Z",
+      "directSharedFiles": 28
+    }
+  },
+  "scope": "Static literal fields only; quest fields compared only when both literal. Lupa fixtures are not server results. No transactions.",
+  "sources": {
+    "src/01_core_state.lua": "c2a3e6576421a0e7dc5742ae34d474078851008d536d6fe51b426108d125113e",
+    "src/02_action_loop.lua": "14055a7ddc01f38d3acf582f94360558db07d98bfc1982893fc4367a6690c6b5",
+    "src/03_anim_catalog.lua": "fe910e31d67605eb8e30825a37c83f73ccac31f905e0dd425f9b1dbfe9f2895e",
+    "src/04_timing_runtime.lua": "3268c2305afbe1c77d298ece2d34df37bb62d280c43dc7fc1be1787d712e07cb",
+    "src/05_target_progression.lua": "5773a2bf40685c805f3cf3fd50b8dc1e9c321b6790e13c228f4088ad5f20fd84",
+    "src/06_task_runner.lua": "c2d8b8722524ea68644abf505e7648cf8ae664b42a5953bb8e435db60c244584",
+    "src/07_world_tasks.lua": "1892fae6d28632763db6adf61006cdd2f91e09cc73acc0be9fbed7e1e2e721b7",
+    "src/07b_taming_tasks.lua": "8c45356cb818068d248bf0491631bf1262771484b0b0232aa938fb626edd18a5",
+    "src/08_overlay_guards.lua": "ff67eda44837759656313aa4d0d7a98d5a3cf3779515f1bd4d5b800df95c7dec",
+    "src/09_hud_lifecycle.lua": "c027021db39b9e66cbdad19bcf9f9a76e7ca74a2429fe4a06ed6ef9f03447c0d",
+    "src/09_logo_asset.lua": "c443e3fec415371a6da06ddd38e306f4eb39c3c16d39a7f6cadbc29ed1e33aa8",
+    "src/10_ui_builder.lua": "5d9b3abfd54730bf5bd945850c7d58fac4c79a6900e290ad85329b8efeee8c69",
+    "main.lua": "fac44e71b7449e3143706451785a8cb1f58c1e23a858867f7a71bf0e3e989d09",
+    "build.ps1": "f49957df7d8e668271c31cb480cbbe29b38632ace7bdb9790b045571c5c6b48b"
+  },
+  "comparedFields": {
+    "ItemData": "kind weaponType slot level power sell price stack durability upgradeSlots",
+    "SkillData": "weapon proficiency",
+    "MobData": "level maxHealth xp col posture",
+    "QuestData": "minLevel after xp col"
+  },
+  "delta": {
+    "ItemData": {
+      "old": 463,
+      "new": 497,
+      "added": [
+        "AnglersDraught",
+        "BakedPike",
+        "BronzeBream",
+        "CatfishStew",
+        "ColPouch",
+        "Crayfish",
+        "CrayfishBoil",
+        "EelskinDraught",
+        "FriedBlindfish",
+        "GlazedEel",
+        "GreenTench",
+        "GrottoBlindfish",
+        "LakePike",
+        "MistfallSturgeon",
+        "Mistfin",
+        "MistfinSoup",
+        "MistscaleDraught",
+        "MistwoodRod",
+        "MoonwakeRod",
+        "MossPike",
+        "Mudskipper",
+        "OakRod",
+        "OxhornRod",
+        "PineSmokedBream",
+        "PlankSalmon",
+        "SandCatfish",
+        "SilverPickaxe",
+        "SilverWoodcutterAxe",
+        "SilverscaleSalmon",
+        "SteelReelRod",
+        "StoneLoach",
+        "StormEel",
+        "SturgeonSteak",
+        "WorldboughRod"
+      ],
+      "missing": [],
+      "changes": {
+        "Kurenai": {
+          "weaponType": [
+            "Katana",
+            "Greatsword"
+          ],
+          "power": [
+            "1.56",
+            "1.57"
+          ],
+          "durability": [
+            "480",
+            "520"
+          ]
+        },
+        "Sandduster": {
+          "level": [
+            "15",
+            "20"
+          ],
+          "power": [
+            "1.71",
+            "1.84"
+          ],
+          "sell": [
+            "520",
+            "800"
+          ],
+          "durability": [
+            "600",
+            "680"
+          ]
+        },
+        "Skyduster": {
+          "level": [
+            "6",
+            "20"
+          ],
+          "power": [
+            "1.53",
+            "1.84"
+          ],
+          "sell": [
+            "360",
+            "800"
+          ],
+          "durability": [
+            "550",
+            "680"
+          ]
+        },
+        "Stormcrown": {
+          "level": [
+            "18",
+            "15"
+          ],
+          "power": [
+            "1.8",
+            "1.63"
+          ]
+        }
+      }
+    },
+    "SkillData": {
+      "old": 35,
+      "new": 57,
+      "added": [
+        "Aftershock",
+        "Anvil",
+        "BatteringRam",
+        "BucklerBreaker",
+        "CrossEdge",
+        "Earthdrum",
+        "EnGarde",
+        "LordsCleave",
+        "LordsRush",
+        "MirageFang",
+        "MothersRosario",
+        "NeriusLunge",
+        "NeriusSkewer",
+        "Oblique",
+        "Recoil",
+        "ShadowStitch",
+        "ShootingStar",
+        "Stonespray",
+        "StormCall",
+        "Thunderfall",
+        "TriPierce",
+        "Upthrust"
+      ],
+      "missing": [],
+      "changes": {
+        "AccelRaid": {
+          "proficiency": [
+            "550",
+            "260"
+          ]
+        },
+        "DancingSpear": {
+          "proficiency": [
+            "300",
+            "260"
+          ]
+        },
+        "FadEdge": {
+          "proficiency": [
+            "250",
+            "170"
+          ]
+        },
+        "FatalThrust": {
+          "proficiency": [
+            "600",
+            "360"
+          ]
+        },
+        "Gengetsu": {
+          "proficiency": [
+            "450",
+            "280"
+          ]
+        },
+        "Hiougi": {
+          "proficiency": [
+            "280",
+            "180"
+          ]
+        },
+        "Maelstrom": {
+          "proficiency": [
+            "0",
+            "800"
+          ]
+        },
+        "Skybreaker": {
+          "proficiency": [
+            "0",
+            "600"
+          ]
+        },
+        "StarSplash": {
+          "proficiency": [
+            "600",
+            "450"
+          ]
+        },
+        "Tempest": {
+          "proficiency": [
+            "500",
+            "330"
+          ]
+        },
+        "Tsumujiguruma": {
+          "proficiency": [
+            "700",
+            "380"
+          ]
+        }
+      }
+    },
+    "MobData": {
+      "old": 88,
+      "new": 88,
+      "added": [],
+      "missing": [],
+      "changes": {}
+    },
+    "QuestData": {
+      "old": 225,
+      "new": 234,
+      "added": [
+        "BlindInTheGrotto",
+        "CrayfishForThePot",
+        "JoesPike",
+        "MistfinForTheSmokehouse",
+        "PikeBait",
+        "SalmonForTheInn",
+        "SturgeonFromTheMist",
+        "TheEelInTheStorm",
+        "WhiskersInTheWaterhole"
+      ],
+      "missing": [],
+      "changes": {}
+    }
+  },
+  "addedItems": {
+    "AnglersDraught": {
+      "id": "AnglersDraught",
+      "kind": "Consumable",
+      "icon": "potion",
+      "weight": "0.5",
+      "stack": "99",
+      "sell": "14",
+      "bottle": "SwiftnessPotion",
+      "toxicity": "20",
+      "boost": "v145",
+      "name": "Angler's Draught",
+      "line": 4557
+    },
+    "EelskinDraught": {
+      "id": "EelskinDraught",
+      "kind": "Consumable",
+      "icon": "potion",
+      "weight": "0.5",
+      "stack": "99",
+      "sell": "30",
+      "bottle": "DefensePotion",
+      "toxicity": "20",
+      "boost": "v146",
+      "name": "Eelskin Draught",
+      "line": 4573
+    },
+    "MistscaleDraught": {
+      "id": "MistscaleDraught",
+      "kind": "Consumable",
+      "icon": "potion",
+      "weight": "0.5",
+      "stack": "99",
+      "sell": "34",
+      "flask": "Round",
+      "toxicity": "20",
+      "boost": "v147",
+      "name": "Mistscale Draught",
+      "line": 4589
+    },
+    "CrayfishBoil": {
+      "id": "CrayfishBoil",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "stew",
+      "weight": "0.6",
+      "stack": "99",
+      "sell": "12",
+      "regen": "85",
+      "regenTime": "8",
+      "buff": "v183",
+      "name": "Crayfish Boil",
+      "line": 5381
+    },
+    "PineSmokedBream": {
+      "id": "PineSmokedBream",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "grilledFish",
+      "weight": "0.6",
+      "stack": "99",
+      "sell": "16",
+      "regen": "95",
+      "regenTime": "8",
+      "buff": "v184",
+      "name": "Pine-Smoked Bream",
+      "line": 5397
+    },
+    "BakedPike": {
+      "id": "BakedPike",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "grilledFish",
+      "weight": "0.6",
+      "stack": "99",
+      "sell": "30",
+      "regen": "100",
+      "regenTime": "8",
+      "buff": "v185",
+      "name": "Baked Pike",
+      "line": 5413
+    },
+    "CatfishStew": {
+      "id": "CatfishStew",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "stew",
+      "weight": "0.8",
+      "stack": "99",
+      "sell": "22",
+      "regen": "150",
+      "regenTime": "10",
+      "buff": "v186",
+      "name": "Catfish Stew",
+      "line": 5429
+    },
+    "FriedBlindfish": {
+      "id": "FriedBlindfish",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "grilledFish",
+      "weight": "0.4",
+      "stack": "99",
+      "sell": "24",
+      "heal": "100",
+      "buff": "v187",
+      "name": "Fried Blindfish",
+      "line": 5445
+    },
+    "GlazedEel": {
+      "id": "GlazedEel",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "grilledFish",
+      "weight": "0.6",
+      "stack": "99",
+      "sell": "40",
+      "regen": "160",
+      "regenTime": "10",
+      "buff": "v188",
+      "name": "Glazed Eel",
+      "line": 5460
+    },
+    "MistfinSoup": {
+      "id": "MistfinSoup",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "stew",
+      "weight": "0.8",
+      "stack": "99",
+      "sell": "30",
+      "regen": "190",
+      "regenTime": "10",
+      "buff": "v189",
+      "name": "Mistfin Soup",
+      "line": 5476
+    },
+    "PlankSalmon": {
+      "id": "PlankSalmon",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "grilledFish",
+      "weight": "0.7",
+      "stack": "99",
+      "sell": "36",
+      "regen": "200",
+      "regenTime": "10",
+      "buff": "v190",
+      "name": "Plank Salmon",
+      "line": 5492
+    },
+    "SturgeonSteak": {
+      "id": "SturgeonSteak",
+      "kind": "Consumable",
+      "food": "true",
+      "icon": "meat",
+      "weight": "0.8",
+      "stack": "99",
+      "sell": "70",
+      "regen": "230",
+      "regenTime": "10",
+      "buff": "v191",
+      "name": "Sturgeon Steak",
+      "line": 5508
+    },
+    "LakePike": {
+      "id": "LakePike",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "1.4",
+      "stack": "99",
+      "sell": "24",
+      "name": "Lake Pike",
+      "line": 6862
+    },
+    "StoneLoach": {
+      "id": "StoneLoach",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "0.3",
+      "stack": "99",
+      "sell": "4",
+      "name": "Stone Loach",
+      "line": 6873
+    },
+    "GreenTench": {
+      "id": "GreenTench",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "0.8",
+      "stack": "99",
+      "sell": "8",
+      "name": "Green Tench",
+      "line": 6884
+    },
+    "Crayfish": {
+      "id": "Crayfish",
+      "name": "Crayfish",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "0.2",
+      "stack": "99",
+      "sell": "3",
+      "line": 6895
+    },
+    "BronzeBream": {
+      "id": "BronzeBream",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "1",
+      "stack": "99",
+      "sell": "10",
+      "name": "Bronze Bream",
+      "line": 6906
+    },
+    "Mudskipper": {
+      "id": "Mudskipper",
+      "name": "Mudskipper",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "0.3",
+      "stack": "99",
+      "sell": "8",
+      "line": 6917
+    },
+    "SandCatfish": {
+      "id": "SandCatfish",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "1.2",
+      "stack": "99",
+      "sell": "14",
+      "name": "Sand Catfish",
+      "line": 6928
+    },
+    "GrottoBlindfish": {
+      "id": "GrottoBlindfish",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "0.4",
+      "stack": "99",
+      "sell": "16",
+      "name": "Grotto Blindfish",
+      "line": 6939
+    },
+    "StormEel": {
+      "id": "StormEel",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "1.1",
+      "stack": "99",
+      "sell": "40",
+      "name": "Storm Eel",
+      "line": 6950
+    },
+    "Mistfin": {
+      "id": "Mistfin",
+      "name": "Mistfin",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "0.6",
+      "stack": "99",
+      "sell": "14",
+      "line": 6961
+    },
+    "SilverscaleSalmon": {
+      "id": "SilverscaleSalmon",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "1.3",
+      "stack": "99",
+      "sell": "20",
+      "name": "Silverscale Salmon",
+      "line": 6972
+    },
+    "MossPike": {
+      "id": "MossPike",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "1.6",
+      "stack": "99",
+      "sell": "28",
+      "name": "Moss Pike",
+      "line": 6983
+    },
+    "MistfallSturgeon": {
+      "id": "MistfallSturgeon",
+      "kind": "Material",
+      "icon": "fish",
+      "weight": "3",
+      "stack": "99",
+      "sell": "70",
+      "name": "Mistfall Sturgeon",
+      "line": 6994
+    },
+    "ColPouch": {
+      "id": "ColPouch",
+      "kind": "Material",
+      "icon": "material",
+      "weight": "0.3",
+      "stack": "99",
+      "sell": "45",
+      "name": "Col Pouch",
+      "line": 7005
+    },
+    "OakRod": {
+      "id": "OakRod",
+      "kind": "Tool",
+      "icon": "fishing",
+      "weight": "2",
+      "sell": "40",
+      "name": "Oak Rod",
+      "line": 7558
+    },
+    "SteelReelRod": {
+      "id": "SteelReelRod",
+      "kind": "Tool",
+      "icon": "fishing",
+      "weight": "2",
+      "sell": "110",
+      "name": "Steel-Reel Rod",
+      "line": 7568
+    },
+    "MistwoodRod": {
+      "id": "MistwoodRod",
+      "kind": "Tool",
+      "icon": "fishing",
+      "weight": "2",
+      "sell": "200",
+      "name": "Mistwood Rod",
+      "line": 7578
+    },
+    "OxhornRod": {
+      "id": "OxhornRod",
+      "kind": "Tool",
+      "icon": "fishing",
+      "weight": "2",
+      "sell": "150",
+      "name": "Oxhorn Rod",
+      "line": 7588
+    },
+    "MoonwakeRod": {
+      "id": "MoonwakeRod",
+      "kind": "Tool",
+      "icon": "fishing",
+      "weight": "2",
+      "sell": "260",
+      "name": "Moonwake Rod",
+      "line": 7598
+    },
+    "WorldboughRod": {
+      "id": "WorldboughRod",
+      "kind": "Tool",
+      "icon": "fishing",
+      "weight": "2",
+      "sell": "320",
+      "name": "Worldbough Rod",
+      "line": 7608
+    },
+    "SilverPickaxe": {
+      "id": "SilverPickaxe",
+      "kind": "Tool",
+      "icon": "mining",
+      "weight": "3",
+      "sell": "110",
+      "visual": "v197",
+      "name": "Silver Pickaxe",
+      "line": 7699
+    },
+    "SilverWoodcutterAxe": {
+      "id": "SilverWoodcutterAxe",
+      "kind": "Tool",
+      "icon": "lumbering",
+      "weight": "3",
+      "sell": "110",
+      "visual": "v198",
+      "name": "Silver Lumbering Axe",
+      "line": 7717
+    }
+  },
+  "addedSkills": {
+    "Oblique": {
+      "id": "Oblique",
+      "name": "Oblique",
+      "weapon": "Rapier",
+      "proficiency": "150",
+      "order": "3",
+      "icon": "skillOblique",
+      "pose": "Linear",
+      "windup": "0.16",
+      "motion": "0.3",
+      "postDelay": "0.32",
+      "cooldown": "4",
+      "feint": "false",
+      "swings": "v20",
+      "hits": "v21",
+      "line": 212
+    },
+    "ShootingStar": {
+      "id": "ShootingStar",
+      "weapon": "Rapier",
+      "proficiency": "350",
+      "order": "5",
+      "icon": "skillShootingStar",
+      "pose": "Linear",
+      "windup": "0.25",
+      "motion": "0.55",
+      "postDelay": "0.55",
+      "cooldown": "7.5",
+      "strike": "0.26",
+      "swings": "v24",
+      "hits": "v25",
+      "name": "Shooting Star",
+      "line": 251
+    },
+    "EnGarde": {
+      "id": "EnGarde",
+      "weapon": "Rapier",
+      "proficiency": "650",
+      "order": "7",
+      "icon": "skillEnGarde",
+      "pose": "Linear",
+      "motion": "0.3",
+      "postDelay": "0.2",
+      "cooldown": "14",
+      "feint": "false",
+      "holdScale": "false",
+      "holdMax": "0",
+      "swings": "v27",
+      "counter": "v30",
+      "name": "En Garde",
+      "line": 310
+    },
+    "MothersRosario": {
+      "id": "MothersRosario",
+      "weapon": "Rapier",
+      "proficiency": "900",
+      "order": "8",
+      "icon": "skillMothersRosario",
+      "pose": "Linear",
+      "windup": "0.35",
+      "motion": "1.5",
+      "postDelay": "0.6",
+      "cooldown": "20",
+      "feint": "false",
+      "reaim": "true",
+      "swings": "v31",
+      "hits": "v31",
+      "dashes": "v31",
+      "followUp": "v31",
+      "name": "Mother's Rosario",
+      "line": 366
+    },
+    "Stonespray": {
+      "id": "Stonespray",
+      "name": "Stonespray",
+      "weapon": "Greathammer",
+      "proficiency": "0",
+      "order": "1",
+      "icon": "skillStonespray",
+      "pose": "Horizontal",
+      "windup": "0.3",
+      "motion": "0.45",
+      "postDelay": "0.5",
+      "cooldown": "4.5",
+      "strike": "0.2",
+      "swings": "v56",
+      "hits": "v56",
+      "line": 650
+    },
+    "Aftershock": {
+      "id": "Aftershock",
+      "name": "Aftershock",
+      "weapon": "Greathammer",
+      "proficiency": "90",
+      "order": "2",
+      "icon": "skillAftershock",
+      "pose": "Thrust",
+      "windup": "0.3",
+      "motion": "0.85",
+      "postDelay": "0.45",
+      "cooldown": "6.5",
+      "strike": "0.2",
+      "swings": "v57",
+      "hits": "v57",
+      "line": 673
+    },
+    "BatteringRam": {
+      "id": "BatteringRam",
+      "weapon": "Greathammer",
+      "proficiency": "170",
+      "order": "3",
+      "icon": "skillBatteringRam",
+      "pose": "Thrust",
+      "windup": "0.25",
+      "motion": "0.45",
+      "postDelay": "0.5",
+      "cooldown": "5.5",
+      "crouch": "true",
+      "strike": "0.12",
+      "swings": "v58",
+      "hits": "v59",
+      "name": "Battering Ram",
+      "line": 693
+    },
+    "Anvil": {
+      "id": "Anvil",
+      "name": "Anvil",
+      "weapon": "Greathammer",
+      "proficiency": "250",
+      "order": "4",
+      "icon": "skillAnvil",
+      "pose": "Thrust",
+      "windup": "0.4",
+      "motion": "0.55",
+      "postDelay": "0.6",
+      "cooldown": "8",
+      "strike": "0.16",
+      "swings": "v60",
+      "hits": "v60",
+      "line": 715
+    },
+    "Upthrust": {
+      "id": "Upthrust",
+      "name": "Upthrust",
+      "weapon": "Greathammer",
+      "proficiency": "330",
+      "order": "5",
+      "icon": "skillUpthrust",
+      "pose": "Thrust",
+      "windup": "0.3",
+      "motion": "0.55",
+      "postDelay": "0.4",
+      "cooldown": "8.5",
+      "holdScale": "false",
+      "strike": "0.22",
+      "swings": "v61",
+      "hits": "v61",
+      "line": 745
+    },
+    "Recoil": {
+      "id": "Recoil",
+      "name": "Recoil",
+      "weapon": "Greathammer",
+      "proficiency": "420",
+      "order": "6",
+      "icon": "skillRecoil",
+      "pose": "Thrust",
+      "windup": "0.3",
+      "motion": "0.6",
+      "postDelay": "0.45",
+      "cooldown": "7",
+      "strike": "0.18",
+      "swings": "v63",
+      "hits": "v64",
+      "line": 766
+    },
+    "Earthdrum": {
+      "id": "Earthdrum",
+      "name": "Earthdrum",
+      "weapon": "Greathammer",
+      "proficiency": "800",
+      "order": "8",
+      "icon": "skillEarthdrum",
+      "pose": "Thrust",
+      "windup": "0.4",
+      "motion": "0.5",
+      "postDelay": "0",
+      "cooldown": "20",
+      "feint": "false",
+      "holdScale": "false",
+      "strike": "0.18",
+      "swings": "v65",
+      "hits": "v65",
+      "followUp": "v65",
+      "line": 844
+    },
+    "BucklerBreaker": {
+      "id": "BucklerBreaker",
+      "weapon": "Heavy",
+      "proficiency": "1000",
+      "order": "9",
+      "icon": "skillBucklerBreaker",
+      "bossSkill": "true",
+      "typeName": "Heavy",
+      "pose": "Thrust",
+      "windup": "0.15",
+      "motion": "0.55",
+      "postDelay": "0.5",
+      "cooldown": "11",
+      "holdScale": "false",
+      "holdMax": "0.7",
+      "strike": "0.2",
+      "swings": "v71",
+      "hits": "v71",
+      "counter": "v71",
+      "name": "Buckler Breaker",
+      "line": 870
+    },
+    "LordsCleave": {
+      "id": "LordsCleave",
+      "weapon": "Heavy",
+      "proficiency": "1000",
+      "order": "10",
+      "icon": "skillLordsCleave",
+      "bossSkill": "true",
+      "typeName": "Heavy",
+      "pose": "Slant",
+      "windup": "0.12",
+      "cooldown": "14",
+      "holdScale": "false",
+      "holdMax": "0",
+      "swings": "v75.swings",
+      "motion": "v75.motion",
+      "postDelay": "v75.postDelay",
+      "strike": "v75.strike",
+      "dash": "v75.dash",
+      "hits": "v75.hits",
+      "followUp": "v79",
+      "name": "Lord's Cleave",
+      "line": 926
+    },
+    "Thunderfall": {
+      "id": "Thunderfall",
+      "name": "Thunderfall",
+      "weapon": "Any",
+      "proficiency": "1000",
+      "order": "11",
+      "icon": "skillThunderfall",
+      "bossSkill": "true",
+      "pose": "Thrust",
+      "windup": "0.15",
+      "motion": "0.7",
+      "postDelay": "0.25",
+      "cooldown": "10",
+      "holdScale": "false",
+      "holdMax": "0",
+      "strike": "0.4",
+      "swings": "v80",
+      "hits": "v80",
+      "followUp": "v80",
+      "line": 973
+    },
+    "StormCall": {
+      "id": "StormCall",
+      "weapon": "Any",
+      "proficiency": "1000",
+      "order": "12",
+      "icon": "skillStormCall",
+      "bossSkill": "true",
+      "pose": "Thrust",
+      "windup": "0.3",
+      "cooldown": "14",
+      "holdScale": "false",
+      "holdMax": "0",
+      "walkSpeed": "5",
+      "quiet": "true",
+      "swings": "v86.swings",
+      "motion": "v86.motion",
+      "postDelay": "v86.postDelay",
+      "strike": "v86.strike",
+      "hits": "v86.hits",
+      "followUp": "v90",
+      "name": "Storm Call",
+      "line": 1028
+    },
+    "LordsRush": {
+      "id": "LordsRush",
+      "weapon": "Katana",
+      "proficiency": "1000",
+      "order": "9",
+      "icon": "skillLordsRush",
+      "bossSkill": "true",
+      "pose": "SlashLeft",
+      "windup": "0.3",
+      "motion": "0.6",
+      "postDelay": "0.55",
+      "cooldown": "10",
+      "crouch": "true",
+      "strike": "0.12",
+      "follow": "0.24",
+      "swings": "v91",
+      "hits": "v92",
+      "name": "Lord's Rush",
+      "line": 1055
+    },
+    "NeriusLunge": {
+      "id": "NeriusLunge",
+      "weapon": "Medium",
+      "proficiency": "1000",
+      "order": "10",
+      "icon": "skillFatalThrust",
+      "bossSkill": "true",
+      "typeName": "Medium",
+      "pose": "Thrust",
+      "windup": "0.3",
+      "motion": "1.5",
+      "postDelay": "0.5",
+      "cooldown": "14",
+      "strike": "0.12",
+      "follow": "0.5",
+      "swings": "v93",
+      "hits": "v94",
+      "name": "Nerius's Lunge",
+      "line": 1082
+    },
+    "NeriusSkewer": {
+      "id": "NeriusSkewer",
+      "weapon": "Medium",
+      "proficiency": "1000",
+      "order": "11",
+      "icon": "skillArmorPiercer",
+      "bossSkill": "true",
+      "typeName": "Medium",
+      "pose": "Thrust",
+      "parts": "Skewer",
+      "holdMax": "0",
+      "holdScale": "false",
+      "windup": "1.45",
+      "motion": "2",
+      "postDelay": "0.3",
+      "cooldown": "16",
+      "swings": "v95",
+      "hits": "v96",
+      "name": "Nerius's Skewer",
+      "line": 1106
+    },
+    "TriPierce": {
+      "id": "TriPierce",
+      "weapon": "Dagger",
+      "proficiency": "350",
+      "order": "5",
+      "icon": "skillArmorPiercer",
+      "pose": "Thrust",
+      "windup": "0.3",
+      "motion": "0.8",
+      "postDelay": "0.4",
+      "cooldown": "8",
+      "swings": "v115",
+      "hits": "v116",
+      "name": "Tri Pierce",
+      "line": 1406
+    },
+    "CrossEdge": {
+      "id": "CrossEdge",
+      "weapon": "Dagger",
+      "proficiency": "450",
+      "order": "6",
+      "icon": "skillFadEdge",
+      "pose": "SlashRight",
+      "windup": "0.3",
+      "motion": "0.75",
+      "postDelay": "0.55",
+      "cooldown": "9.5",
+      "swings": "v117",
+      "hits": "v118",
+      "name": "Cross Edge",
+      "line": 1430
+    },
+    "ShadowStitch": {
+      "id": "ShadowStitch",
+      "weapon": "Dagger",
+      "proficiency": "650",
+      "order": "7",
+      "icon": "skillRapidBite",
+      "pose": "SlashRight",
+      "windup": "0.35",
+      "motion": "0.7",
+      "postDelay": "0.55",
+      "cooldown": "13",
+      "swings": "v119",
+      "hits": "v120",
+      "name": "Shadow Stitch",
+      "line": 1453
+    },
+    "MirageFang": {
+      "id": "MirageFang",
+      "weapon": "Dagger",
+      "proficiency": "900",
+      "order": "8",
+      "icon": "skillAccelRaid",
+      "pose": "SlashRight",
+      "windup": "0.4",
+      "motion": "1.69",
+      "postDelay": "0.4",
+      "cooldown": "18",
+      "feint": "false",
+      "swings": "v121",
+      "hits": "v123",
+      "name": "Mirage Fang",
+      "line": 1481
+    }
+  },
+  "addedQuests": {
+    "PikeBait": {
+      "id": "PikeBait",
+      "giver": "FishermanJoe",
+      "minLevel": "3",
+      "after": "JoesSupper",
+      "objectives": "v34",
+      "name": "Pike Bait",
+      "line": 401,
+      "input": [
+        [
+          "StoneLoach",
+          "4"
+        ]
+      ],
+      "xp": "300",
+      "col": "60",
+      "fishing": "10"
+    },
+    "CrayfishForThePot": {
+      "id": "CrayfishForThePot",
+      "giver": "FishermanJoe",
+      "minLevel": "4",
+      "after": "JoesSupper",
+      "objectives": "v35",
+      "name": "Crayfish for the Pot",
+      "line": 412,
+      "input": [
+        [
+          "Crayfish",
+          "6"
+        ]
+      ],
+      "xp": "650",
+      "col": "110",
+      "fishing": "20"
+    },
+    "JoesPike": {
+      "id": "JoesPike",
+      "giver": "FishermanJoe",
+      "minLevel": "6",
+      "after": "PikeBait",
+      "objectives": "v36",
+      "name": "Joe's Pike",
+      "line": 423,
+      "input": [
+        [
+          "LakePike",
+          "1"
+        ]
+      ],
+      "xp": "1800",
+      "col": "260",
+      "fishing": "40"
+    },
+    "WhiskersInTheWaterhole": {
+      "id": "WhiskersInTheWaterhole",
+      "giver": "F2Kenrick",
+      "minLevel": "16",
+      "after": "TroutFromTheCanyon",
+      "objectives": "v141",
+      "name": "Whiskers in the Waterhole",
+      "line": 1657,
+      "input": [
+        [
+          "SandCatfish",
+          "2"
+        ]
+      ],
+      "xp": "11500",
+      "col": "1470",
+      "fishing": "55"
+    },
+    "BlindInTheGrotto": {
+      "id": "BlindInTheGrotto",
+      "giver": "F2Kenrick",
+      "minLevel": "18",
+      "after": "WhiskersInTheWaterhole",
+      "objectives": "v142",
+      "name": "Blind in the Grotto",
+      "line": 1668,
+      "input": [
+        [
+          "GrottoBlindfish",
+          "3"
+        ]
+      ],
+      "xp": "15000",
+      "col": "1920",
+      "fishing": "65"
+    },
+    "TheEelInTheStorm": {
+      "id": "TheEelInTheStorm",
+      "giver": "F2Kenrick",
+      "minLevel": "20",
+      "after": "BlindInTheGrotto",
+      "objectives": "v143",
+      "name": "The Eel in the Storm",
+      "line": 1679,
+      "input": [
+        [
+          "StormEel",
+          "1"
+        ]
+      ],
+      "xp": "17000",
+      "col": "2200",
+      "fishing": "80"
+    },
+    "MistfinForTheSmokehouse": {
+      "id": "MistfinForTheSmokehouse",
+      "giver": "LakesideFisher",
+      "minLevel": "22",
+      "after": "SmokedTroutForDessel",
+      "objectives": "v247",
+      "name": "Mistfin for the Smokehouse",
+      "line": 3109,
+      "input": [
+        [
+          "Mistfin",
+          "5"
+        ]
+      ],
+      "xp": "14500",
+      "col": "1850",
+      "fishing": "90"
+    },
+    "SalmonForTheInn": {
+      "id": "SalmonForTheInn",
+      "giver": "LakesideFisher",
+      "minLevel": "25",
+      "after": "MistfinForTheSmokehouse",
+      "objectives": "v248",
+      "name": "Salmon for the Inn",
+      "line": 3120,
+      "input": [
+        [
+          "SilverscaleSalmon",
+          "2"
+        ]
+      ],
+      "xp": "22400",
+      "col": "2870",
+      "fishing": "100"
+    },
+    "SturgeonFromTheMist": {
+      "id": "SturgeonFromTheMist",
+      "giver": "LakesideFisher",
+      "minLevel": "28",
+      "after": "SalmonForTheInn",
+      "objectives": "v249",
+      "name": "Sturgeon from the Mist",
+      "line": 3131,
+      "input": [
+        [
+          "MistfallSturgeon",
+          "1"
+        ]
+      ],
+      "xp": "32000",
+      "col": "4090",
+      "fishing": "120"
+    }
+  },
+  "recipes": {
+    "CrayfishBoil": {
+      "id": "CrayfishBoil",
+      "skill": "Cooking",
+      "item": "CrayfishBoil",
+      "proficiency": "22",
+      "gain": "6",
+      "order": "5.5",
+      "inputs": "v5",
+      "line": 174,
+      "input": [
+        [
+          "Crayfish",
+          "4"
+        ],
+        [
+          "Marigold",
+          "1"
+        ]
+      ]
+    },
+    "PineSmokedBream": {
+      "id": "PineSmokedBream",
+      "skill": "Cooking",
+      "item": "PineSmokedBream",
+      "proficiency": "28",
+      "gain": "6.5",
+      "order": "6.5",
+      "inputs": "v5",
+      "line": 184,
+      "input": [
+        [
+          "BronzeBream",
+          "1"
+        ],
+        [
+          "PineLog",
+          "1"
+        ]
+      ]
+    },
+    "BakedPike": {
+      "id": "BakedPike",
+      "skill": "Cooking",
+      "item": "BakedPike",
+      "proficiency": "42",
+      "gain": "10.5",
+      "order": "8.5",
+      "inputs": "v5",
+      "line": 319,
+      "input": [
+        [
+          "LakePike",
+          "1"
+        ],
+        [
+          "BirchLog",
+          "1"
+        ]
+      ]
+    },
+    "CatfishStew": {
+      "id": "CatfishStew",
+      "floor": "2",
+      "skill": "Cooking",
+      "item": "CatfishStew",
+      "main": "SandCatfish",
+      "proficiency": "55",
+      "gain": "7.3",
+      "order": "13.5",
+      "inputs": "v5",
+      "line": 333,
+      "input": [
+        [
+          "SandCatfish",
+          "1"
+        ],
+        [
+          "Mudskipper",
+          "2"
+        ],
+        [
+          "Aloe",
+          "1"
+        ]
+      ]
+    },
+    "FriedBlindfish": {
+      "id": "FriedBlindfish",
+      "floor": "2",
+      "skill": "Cooking",
+      "item": "FriedBlindfish",
+      "proficiency": "65",
+      "gain": "7.7",
+      "order": "13.7",
+      "inputs": "v5",
+      "line": 345,
+      "input": [
+        [
+          "GrottoBlindfish",
+          "3"
+        ],
+        [
+          "AcaciaLog",
+          "1"
+        ]
+      ]
+    },
+    "GlazedEel": {
+      "id": "GlazedEel",
+      "floor": "2",
+      "skill": "Cooking",
+      "item": "GlazedEel",
+      "main": "StormEel",
+      "proficiency": "80",
+      "gain": "8.5",
+      "order": "14.5",
+      "inputs": "v5",
+      "line": 356,
+      "input": [
+        [
+          "StormEel",
+          "1"
+        ],
+        [
+          "AcaciaGum",
+          "1"
+        ]
+      ]
+    },
+    "MistfinSoup": {
+      "id": "MistfinSoup",
+      "floor": "3",
+      "skill": "Cooking",
+      "item": "MistfinSoup",
+      "main": "Mistfin",
+      "proficiency": "90",
+      "gain": "8.2",
+      "order": "15.7",
+      "inputs": "v5",
+      "line": 368,
+      "input": [
+        [
+          "Mistfin",
+          "2"
+        ],
+        [
+          "Mistbell",
+          "1"
+        ]
+      ]
+    },
+    "PlankSalmon": {
+      "id": "PlankSalmon",
+      "floor": "3",
+      "skill": "Cooking",
+      "item": "PlankSalmon",
+      "main": "SilverscaleSalmon",
+      "proficiency": "100",
+      "gain": "8.6",
+      "order": "16.7",
+      "inputs": "v5",
+      "line": 380,
+      "input": [
+        [
+          "SilverscaleSalmon",
+          "1"
+        ],
+        [
+          "ElderBark",
+          "1"
+        ]
+      ]
+    },
+    "SturgeonSteak": {
+      "id": "SturgeonSteak",
+      "floor": "3",
+      "skill": "Cooking",
+      "item": "SturgeonSteak",
+      "main": "MistfallSturgeon",
+      "proficiency": "120",
+      "gain": "9.5",
+      "order": "17.8",
+      "inputs": "v5",
+      "line": 392,
+      "input": [
+        [
+          "MistfallSturgeon",
+          "1"
+        ],
+        [
+          "TreeSap",
+          "1"
+        ]
+      ]
+    },
+    "BrewAnglersDraught": {
+      "id": "BrewAnglersDraught",
+      "skill": "Alchemy",
+      "item": "AnglersDraught",
+      "main": "LakePike",
+      "proficiency": "40",
+      "gain": "7.5",
+      "order": "7.5",
+      "inputs": "v5",
+      "line": 718,
+      "input": [
+        [
+          "LakePike",
+          "1"
+        ],
+        [
+          "Marigold",
+          "2"
+        ]
+      ]
+    },
+    "BrewEelskinDraught": {
+      "id": "BrewEelskinDraught",
+      "floor": "2",
+      "skill": "Alchemy",
+      "item": "EelskinDraught",
+      "main": "StormEel",
+      "proficiency": "78",
+      "gain": "9.8",
+      "order": "13.6",
+      "inputs": "v5",
+      "line": 729,
+      "input": [
+        [
+          "StormEel",
+          "1"
+        ],
+        [
+          "Aloe",
+          "2"
+        ]
+      ]
+    },
+    "BrewMistscaleDraught": {
+      "id": "BrewMistscaleDraught",
+      "floor": "3",
+      "skill": "Alchemy",
+      "item": "MistscaleDraught",
+      "main": "MossPike",
+      "proficiency": "108",
+      "gain": "11.4",
+      "order": "18.6",
+      "inputs": "v5",
+      "line": 745,
+      "input": [
+        [
+          "MossPike",
+          "1"
+        ],
+        [
+          "Mistfin",
+          "1"
+        ],
+        [
+          "Moonleaf",
+          "1"
+        ]
+      ]
+    },
+    "ForgeMoonwakeRod": {
+      "id": "ForgeMoonwakeRod",
+      "floor": "3",
+      "skill": "Smithing",
+      "item": "MoonwakeRod",
+      "main": "SilverIngot",
+      "proficiency": "105",
+      "gain": "22",
+      "order": "69.8",
+      "inputs": "v5",
+      "line": 1021,
+      "input": [
+        [
+          "SilverIngot",
+          "3"
+        ],
+        [
+          "SpiderSilk",
+          "2"
+        ],
+        [
+          "ElderBark",
+          "2"
+        ]
+      ]
+    },
+    "ForgeSteelReelRod": {
+      "id": "ForgeSteelReelRod",
+      "floor": "2",
+      "skill": "Smithing",
+      "item": "SteelReelRod",
+      "main": "RedsteelIngot",
+      "proficiency": "60",
+      "gain": "14",
+      "order": "28.6",
+      "inputs": "v5",
+      "line": 1037,
+      "input": [
+        [
+          "SteelIngot",
+          "2"
+        ],
+        [
+          "RedsteelIngot",
+          "1"
+        ],
+        [
+          "AcaciaLog",
+          "2"
+        ]
+      ]
+    },
+    "ForgeStormcrown": {
+      "id": "ForgeStormcrown",
+      "skill": "Smithing",
+      "item": "Stormcrown",
+      "proficiency": "85",
+      "gain": "24",
+      "order": "68.5",
+      "inputs": "v5",
+      "line": 1449,
+      "input": [
+        [
+          "StormsteelIngot",
+          "6"
+        ],
+        [
+          "StormStinger",
+          "5"
+        ]
+      ]
+    },
+    "ForgeSilverPickaxe": {
+      "id": "ForgeSilverPickaxe",
+      "floor": "3",
+      "skill": "Smithing",
+      "item": "SilverPickaxe",
+      "proficiency": "95",
+      "gain": "20",
+      "order": "69.3",
+      "inputs": "v5",
+      "line": 1469,
+      "input": [
+        [
+          "SilverIngot",
+          "3"
+        ],
+        [
+          "ElderBark",
+          "2"
+        ]
+      ]
+    },
+    "ForgeSilverWoodcutterAxe": {
+      "id": "ForgeSilverWoodcutterAxe",
+      "floor": "3",
+      "skill": "Smithing",
+      "item": "SilverWoodcutterAxe",
+      "proficiency": "95",
+      "gain": "20",
+      "order": "69.6",
+      "inputs": "v5",
+      "line": 1480,
+      "input": [
+        [
+          "SilverIngot",
+          "3"
+        ],
+        [
+          "ElderBark",
+          "2"
+        ]
+      ]
+    },
+    "CarveOakRod": {
+      "id": "CarveOakRod",
+      "skill": "Woodworking",
+      "item": "OakRod",
+      "proficiency": "30",
+      "gain": "6",
+      "order": "4.5",
+      "inputs": "v5",
+      "line": 2555,
+      "input": [
+        [
+          "OakLog",
+          "3"
+        ],
+        [
+          "IronIngot",
+          "1"
+        ]
+      ]
+    },
+    "CarveOxhornRod": {
+      "id": "CarveOxhornRod",
+      "floor": "2",
+      "skill": "Woodworking",
+      "item": "OxhornRod",
+      "main": "AcaciaLog",
+      "proficiency": "75",
+      "gain": "7.5",
+      "order": "8.5",
+      "inputs": "v5",
+      "line": 2569,
+      "input": [
+        [
+          "AcaciaLog",
+          "5"
+        ],
+        [
+          "CowHorn",
+          "2"
+        ],
+        [
+          "OxHide",
+          "1"
+        ]
+      ]
+    },
+    "CarveWorldboughRod": {
+      "id": "CarveWorldboughRod",
+      "floor": "3",
+      "skill": "Woodworking",
+      "item": "WorldboughRod",
+      "main": "AncientBark",
+      "proficiency": "115",
+      "gain": "11",
+      "order": "12.7",
+      "inputs": "v5",
+      "line": 2586,
+      "input": [
+        [
+          "AncientBark",
+          "4"
+        ],
+        [
+          "ElderHeartwood",
+          "2"
+        ],
+        [
+          "MistLeoPelt",
+          "1"
+        ],
+        [
+          "SilverIngot",
+          "1"
+        ]
+      ]
+    },
+    "CarveMistwoodRod": {
+      "id": "CarveMistwoodRod",
+      "floor": "3",
+      "skill": "Woodworking",
+      "item": "MistwoodRod",
+      "main": "ElderBark",
+      "proficiency": "100",
+      "gain": "9",
+      "order": "10.7",
+      "inputs": "v5",
+      "line": 2602,
+      "input": [
+        [
+          "ElderBark",
+          "4"
+        ],
+        [
+          "SilverIngot",
+          "1"
+        ],
+        [
+          "SpiderSilk",
+          "2"
+        ]
+      ]
+    }
+  },
+  "fish": {
+    "SilverfinMinnow": {
+      "line": 6807,
+      "sell": "2",
+      "defaultCandidate": false,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "LakePerch": {
+      "line": 6818,
+      "sell": "5",
+      "defaultCandidate": false,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "RiverTrout": {
+      "line": 6829,
+      "sell": "6",
+      "defaultCandidate": false,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "BlueCarp": {
+      "line": 6840,
+      "sell": "18",
+      "defaultCandidate": false,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "LakePike": {
+      "line": 6862,
+      "sell": "24",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "StoneLoach": {
+      "line": 6873,
+      "sell": "4",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "GreenTench": {
+      "line": 6884,
+      "sell": "8",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "Crayfish": {
+      "line": 6895,
+      "sell": "3",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "BronzeBream": {
+      "line": 6906,
+      "sell": "10",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "Mudskipper": {
+      "line": 6917,
+      "sell": "8",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "SandCatfish": {
+      "line": 6928,
+      "sell": "14",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "GrottoBlindfish": {
+      "line": 6939,
+      "sell": "16",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "StormEel": {
+      "line": 6950,
+      "sell": "40",
+      "defaultCandidate": false,
+      "fallbackCandidate": false,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "Mistfin": {
+      "line": 6961,
+      "sell": "14",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "SilverscaleSalmon": {
+      "line": 6972,
+      "sell": "20",
+      "defaultCandidate": false,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "MossPike": {
+      "line": 6983,
+      "sell": "28",
+      "defaultCandidate": true,
+      "fallbackCandidate": true,
+      "activeQuest": false,
+      "twoUnits": false
+    },
+    "MistfallSturgeon": {
+      "line": 6994,
+      "sell": "70",
+      "defaultCandidate": false,
+      "fallbackCandidate": false,
+      "activeQuest": false,
+      "twoUnits": false
+    }
+  },
+  "rod": {
+    "WorldboughRod": {
+      "detected": false,
+      "luck": "18",
+      "line": 7608
+    },
+    "MoonwakeRod": {
+      "detected": false,
+      "luck": "15",
+      "line": 7598
+    },
+    "MistwoodRod": {
+      "detected": false,
+      "luck": "12",
+      "line": 7578
+    },
+    "OxhornRod": {
+      "detected": false,
+      "luck": "10",
+      "line": 7588
+    },
+    "SteelReelRod": {
+      "detected": false,
+      "luck": "8",
+      "line": 7568
+    },
+    "OakRod": {
+      "detected": false,
+      "luck": "4",
+      "line": 7558
+    },
+    "FishingRod": {
+      "detected": true,
+      "luck": "0",
+      "line": 7547
+    }
+  },
+  "nonFishInputs": {
+    "AcaciaGum": {
+      "recipes": [
+        "GlazedEel"
+      ],
+      "line": 4761,
+      "sell": "14",
+      "candidate": false
+    },
+    "AcaciaLog": {
+      "recipes": [
+        "FriedBlindfish",
+        "ForgeSteelReelRod",
+        "CarveOxhornRod"
+      ],
+      "line": 7253,
+      "sell": "6",
+      "candidate": true
+    },
+    "Aloe": {
+      "recipes": [
+        "CatfishStew",
+        "BrewEelskinDraught"
+      ],
+      "line": 6717,
+      "sell": "2",
+      "candidate": false
+    },
+    "AncientBark": {
+      "recipes": [
+        "CarveWorldboughRod"
+      ],
+      "line": 7127,
+      "sell": "16",
+      "candidate": true
+    },
+    "BirchLog": {
+      "recipes": [
+        "BakedPike"
+      ],
+      "line": 7242,
+      "sell": "7",
+      "candidate": true
+    },
+    "CowHorn": {
+      "recipes": [
+        "CarveOxhornRod"
+      ],
+      "line": 5920,
+      "sell": "24",
+      "candidate": true
+    },
+    "ElderBark": {
+      "recipes": [
+        "PlankSalmon",
+        "ForgeMoonwakeRod",
+        "ForgeSilverPickaxe",
+        "ForgeSilverWoodcutterAxe",
+        "CarveMistwoodRod"
+      ],
+      "line": 7138,
+      "sell": "11",
+      "candidate": true
+    },
+    "ElderHeartwood": {
+      "recipes": [
+        "CarveWorldboughRod"
+      ],
+      "line": 6142,
+      "sell": "32",
+      "candidate": false
+    },
+    "IronIngot": {
+      "recipes": [
+        "CarveOakRod"
+      ],
+      "line": 5567,
+      "sell": "12",
+      "candidate": false
+    },
+    "Marigold": {
+      "recipes": [
+        "CrayfishBoil",
+        "BrewAnglersDraught"
+      ],
+      "line": 6659,
+      "sell": "1",
+      "candidate": false
+    },
+    "MistLeoPelt": {
+      "recipes": [
+        "CarveWorldboughRod"
+      ],
+      "line": 6074,
+      "sell": "24",
+      "candidate": true
+    },
+    "Mistbell": {
+      "recipes": [
+        "MistfinSoup"
+      ],
+      "line": 6761,
+      "sell": "4",
+      "candidate": true
+    },
+    "Moonleaf": {
+      "recipes": [
+        "BrewMistscaleDraught"
+      ],
+      "line": 6772,
+      "sell": "6",
+      "candidate": true
+    },
+    "OakLog": {
+      "recipes": [
+        "CarveOakRod"
+      ],
+      "line": 7231,
+      "sell": "5",
+      "candidate": true
+    },
+    "OxHide": {
+      "recipes": [
+        "CarveOxhornRod"
+      ],
+      "line": 5843,
+      "sell": "12",
+      "candidate": true
+    },
+    "PineLog": {
+      "recipes": [
+        "PineSmokedBream"
+      ],
+      "line": 7220,
+      "sell": "2",
+      "candidate": true
+    },
+    "RedsteelIngot": {
+      "recipes": [
+        "ForgeSteelReelRod"
+      ],
+      "line": 7072,
+      "sell": "36",
+      "candidate": false
+    },
+    "SilverIngot": {
+      "recipes": [
+        "ForgeMoonwakeRod",
+        "ForgeSilverPickaxe",
+        "ForgeSilverWoodcutterAxe",
+        "CarveWorldboughRod",
+        "CarveMistwoodRod"
+      ],
+      "line": 7116,
+      "sell": "50",
+      "candidate": false
+    },
+    "SpiderSilk": {
+      "recipes": [
+        "ForgeMoonwakeRod",
+        "CarveMistwoodRod"
+      ],
+      "line": 5964,
+      "sell": "12",
+      "candidate": true
+    },
+    "SteelIngot": {
+      "recipes": [
+        "ForgeSteelReelRod"
+      ],
+      "line": 5578,
+      "sell": "30",
+      "candidate": false
+    },
+    "StormStinger": {
+      "recipes": [
+        "ForgeStormcrown"
+      ],
+      "line": 5898,
+      "sell": "14",
+      "candidate": true
+    },
+    "StormsteelIngot": {
+      "recipes": [
+        "ForgeStormcrown"
+      ],
+      "line": 7094,
+      "sell": "96",
+      "candidate": false
+    },
+    "TreeSap": {
+      "recipes": [
+        "SturgeonSteak"
+      ],
+      "line": 7522,
+      "sell": "1",
+      "candidate": false
+    }
+  },
+  "floor2Base": {
+    "TremblingOx": {
+      "level": "13",
+      "maxHealth": "675",
+      "xp": "120",
+      "col": "18",
+      "posture": "220",
+      "line": 3061
+    },
+    "RedSpottedBeetle": {
+      "level": "11",
+      "maxHealth": "480",
+      "xp": "95",
+      "col": "14",
+      "posture": "100",
+      "line": 3149
+    },
+    "JaggedWorm": {
+      "level": "12",
+      "maxHealth": "465",
+      "xp": "105",
+      "col": "16",
+      "posture": "180",
+      "line": 3229
+    },
+    "Windwasp": {
+      "level": "11",
+      "maxHealth": "285",
+      "xp": "115",
+      "col": "12",
+      "posture": "90",
+      "line": 3290
+    },
+    "StormHornet": {
+      "level": "14",
+      "maxHealth": "420",
+      "xp": "125",
+      "col": "17",
+      "posture": "140",
+      "line": 3375
+    },
+    "TremblingCow": {
+      "level": "15",
+      "maxHealth": "2360",
+      "xp": "520",
+      "col": "88",
+      "posture": "600",
+      "line": 3484
+    },
+    "BullbousBow": {
+      "level": "16",
+      "maxHealth": "2625",
+      "xp": "800",
+      "col": "128",
+      "posture": "700",
+      "line": 3600
+    },
+    "LesserTaurusStriker": {
+      "level": "17",
+      "maxHealth": "715",
+      "xp": "150",
+      "col": "25",
+      "posture": "260",
+      "line": 3666
+    },
+    "TaurusIronguard": {
+      "level": "18",
+      "maxHealth": "825",
+      "xp": "170",
+      "col": "28",
+      "posture": "320",
+      "line": 3755
+    },
+    "TaurusRinghurler": {
+      "level": "18",
+      "maxHealth": "540",
+      "xp": "165",
+      "col": "27",
+      "posture": "200",
+      "line": 3842
+    },
+    "AsteriusTheTaurusKing": {
+      "level": "20",
+      "maxHealth": "13500",
+      "xp": "8000",
+      "col": "360",
+      "posture": "700",
+      "line": 4869
+    },
+    "BaranTheGeneralTaurus": {
+      "level": "19",
+      "maxHealth": "9375",
+      "xp": "1000",
+      "col": "240",
+      "posture": "600",
+      "line": 5300
+    },
+    "NatoTheColonelTaurus": {
+      "level": "18",
+      "maxHealth": "4500",
+      "xp": "700",
+      "col": "168",
+      "posture": "450",
+      "line": 5692
+    }
+  },
+  "telemetry": [
+    {
+      "ts": "2026-12-11 18:52:53",
+      "schema": "legacy",
+      "version": 2504,
+      "seq": [
+        487,
+        686
+      ],
+      "n": 200,
+      "ev": {
+        "DEF_BLK": 99,
+        "PARRY": 66,
+        "DEF_DDG": 11,
+        "PERFECT_DODGE": 4,
+        "EVADE": 3,
+        "FEINT_PARRY": 4,
+        "HIT": 13
+      },
+      "stats": {
+        "skip": 0,
+        "defDodge": 65,
+        "parry": 182,
+        "defBlock": 337,
+        "hit": 67,
+        "deltaCount": 266,
+        "block": 4,
+        "deltaSumMs": 257896,
+        "evade": 18
+      },
+      "outcomes": 86,
+      "actions": 110,
+      "matches": {
+        "n/a": 86
+      },
+      "uniquePairs": 0,
+      "missingPairSource": 0,
+      "hits": [
+        {
+          "seq": 513,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 12,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 541,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 2161,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 548,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 1678,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 551,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 188,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 553,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 482,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 564,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 44,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 585,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 2777,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 588,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 20,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 602,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 1334,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 606,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 1821,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 616,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 451,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 679,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 190,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 681,
+          "defenseSeq": null,
+          "attack": null,
+          "match": null,
+          "frameMs": null,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 516,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        }
+      ],
+      "weapons": {
+        "?": 86
+      },
+      "missingAnim": 200,
+      "stalls": {},
+      "swingPositive": {}
+    },
+    {
+      "ts": "2026-12-11 19:03:28",
+      "schema": 2,
+      "version": 2504,
+      "seq": [
+        1,
+        48
+      ],
+      "n": 48,
+      "ev": {
+        "HIT": 8,
+        "DEF_DDG": 9,
+        "DEF_BLK": 20,
+        "PARRY": 5,
+        "FEINT_PARRY": 4,
+        "PERFECT_DODGE": 1,
+        "EVADE": 1
+      },
+      "stats": {
+        "skip": 0,
+        "defDodge": 9,
+        "parry": 5,
+        "defBlock": 20,
+        "hit": 8,
+        "deltaCount": 10,
+        "block": 0,
+        "deltaSumMs": 1466,
+        "evade": 2
+      },
+      "outcomes": 15,
+      "actions": 29,
+      "matches": {
+        "unmatched": 5,
+        "estimated": 10
+      },
+      "uniquePairs": 10,
+      "missingPairSource": 0,
+      "hits": [
+        {
+          "seq": 1,
+          "defenseSeq": null,
+          "attack": null,
+          "match": "unmatched",
+          "frameMs": 16,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": null,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 24,
+          "defenseSeq": null,
+          "attack": null,
+          "match": "unmatched",
+          "frameMs": 15,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": null,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 28,
+          "defenseSeq": null,
+          "attack": null,
+          "match": "unmatched",
+          "frameMs": 17,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": null,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 36,
+          "defenseSeq": 35,
+          "attack": "Greatsword:ChargedAlt",
+          "match": "estimated",
+          "frameMs": 17,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 67,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 37,
+          "defenseSeq": null,
+          "attack": null,
+          "match": "unmatched",
+          "frameMs": 18,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": null,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 42,
+          "defenseSeq": 41,
+          "attack": "RearUp",
+          "match": "estimated",
+          "frameMs": 14,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 145,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 44,
+          "defenseSeq": 43,
+          "attack": "Ram",
+          "match": "estimated",
+          "frameMs": 17,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 176,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        },
+        {
+          "seq": 48,
+          "defenseSeq": 47,
+          "attack": "RearUp",
+          "match": "estimated",
+          "frameMs": 14,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 25,
+          "moveKind": null,
+          "swingWaitMs": null,
+          "localBlock": null,
+          "swingBefore": null
+        }
+      ],
+      "weapons": {
+        "?": 15
+      },
+      "missingAnim": 48,
+      "stalls": {},
+      "swingPositive": {}
+    },
+    {
+      "ts": "2026-12-11 19:18:35",
+      "schema": 3,
+      "version": 2504,
+      "seq": [
+        1,
+        63
+      ],
+      "n": 63,
+      "ev": {
+        "DEF_BLK": 23,
+        "PARRY": 13,
+        "HIT": 5,
+        "DEF_DDG": 9,
+        "PERFECT_DODGE": 5,
+        "BLOCK": 2,
+        "FEINT_PARRY": 6
+      },
+      "stats": {
+        "skip": 0,
+        "defDodge": 9,
+        "parry": 13,
+        "defBlock": 23,
+        "hit": 5,
+        "deltaCount": 24,
+        "block": 2,
+        "deltaSumMs": 5037,
+        "evade": 5
+      },
+      "outcomes": 25,
+      "actions": 32,
+      "matches": {
+        "estimated": 24,
+        "unmatched": 1
+      },
+      "uniquePairs": 24,
+      "missingPairSource": 0,
+      "hits": [
+        {
+          "seq": 4,
+          "defenseSeq": 3,
+          "attack": "Ram",
+          "match": "estimated",
+          "frameMs": 14,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 477,
+          "moveKind": "m1",
+          "swingWaitMs": 0,
+          "localBlock": false,
+          "swingBefore": 0
+        },
+        {
+          "seq": 29,
+          "defenseSeq": 28,
+          "attack": "Pinch#1",
+          "match": "estimated",
+          "frameMs": 16,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 154,
+          "moveKind": "m1",
+          "swingWaitMs": 0,
+          "localBlock": true,
+          "swingBefore": 0
+        },
+        {
+          "seq": 37,
+          "defenseSeq": 36,
+          "attack": "Ram",
+          "match": "estimated",
+          "frameMs": 13,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 230,
+          "moveKind": "skill",
+          "swingWaitMs": 0,
+          "localBlock": true,
+          "swingBefore": 0
+        },
+        {
+          "seq": 43,
+          "defenseSeq": 42,
+          "attack": "Ram",
+          "match": "estimated",
+          "frameMs": 14,
+          "stallMs": null,
+          "stallAgeMs": null,
+          "deltaMs": 343,
+          "moveKind": "m1",
+          "swingWaitMs": 0,
+          "localBlock": true,
+          "swingBefore": 0
+        },
+        {
+          "seq": 44,
+          "defenseSeq": null,
+          "attack": null,
+          "match": "unmatched",
+          "frameMs": 18,
+          "stallMs": 923,
+          "stallAgeMs": 118,
+          "deltaMs": null,
+          "moveKind": "m1",
+          "swingWaitMs": 0,
+          "localBlock": false,
+          "swingBefore": null
+        }
+      ],
+      "weapons": {
+        "Greatsword": 25
+      },
+      "missingAnim": 63,
+      "stalls": {
+        "HIT": 1,
+        "PARRY": 1
+      },
+      "swingPositive": {
+        "PARRY": 2,
+        "PERFECT_DODGE": 1
+      }
+    }
+  ],
+  "probes": {
+    "skillAcceptedWithModuleFalse": true,
+    "xp1to3": 144,
+    "bazaarEligibleStacks": {
+      "missingValidator": 1,
+      "validatorError": 1,
+      "denied": 0,
+      "threshold": 1,
+      "manual": 2
+    },
+    "lastGoodBuildPreserved": false
+  },
+  "acceptance": [
+    {
+      "id": "CFG-01",
+      "case": "Quest OFF, 2 quest siap, 1 NPC",
+      "expected": "Hanya status, 0 interaksi"
+    },
+    {
+      "id": "CFG-02",
+      "case": "Preset lama menyebut beli dan webhook",
+      "expected": "Persetujuan terpisah, tidak lintas profil"
+    },
+    {
+      "id": "PRIV-01",
+      "case": "URL dummy dan tujuan kustom invalid",
+      "expected": "Tidak tersimpan, tidak dikirim ke tujuan lain"
+    },
+    {
+      "id": "BLD-01",
+      "case": "Satu modul tidak tertutup",
+      "expected": "Build gagal dan hash lama bertahan"
+    },
+    {
+      "id": "INV-01",
+      "case": "17 ikan × normal/fallback × count 1/2",
+      "expected": "Tidak ada kandidat junk"
+    },
+    {
+      "id": "INV-02",
+      "case": "Bahan terreservasi + satu junk yang sengaja diizinkan",
+      "expected": "Hanya junk muncul"
+    },
+    {
+      "id": "INV-03",
+      "case": "UID tetap ada tetapi Col naik karena quest",
+      "expected": "0 penjualan terkonfirmasi"
+    },
+    {
+      "id": "INV-04",
+      "case": "118 + 2 mount, lalu tas penuh dan stack tersisa",
+      "expected": "118 terpakai lalu hasil bergantung input"
+    },
+    {
+      "id": "EQ-01",
+      "case": "Z dari tabel / instance / tier tidak diketahui",
+      "expected": "Tidak ada pergantian otomatis"
+    },
+    {
+      "id": "BZR-01",
+      "case": "Validasi nil, error, ditolak, normal, manual",
+      "expected": "0 / 0 / 0 / 1 / 2 stack"
+    },
+    {
+      "id": "BZR-02",
+      "case": "UID sama, lock atau count berubah",
+      "expected": "Batalkan keputusan lama"
+    },
+    {
+      "id": "BZR-03",
+      "case": "150×2, 300×1, 301×3",
+      "expected": "Tolak, bersih 275, bersih 875"
+    },
+    {
+      "id": "BZR-04",
+      "case": "Harga baru, slot gagal",
+      "expected": "Harga tampil, kapasitas unknown"
+    },
+    {
+      "id": "FSH-01",
+      "case": "7 rod tunggal + inventory belum siap",
+      "expected": "Tidak ada pembelian duplikat"
+    },
+    {
+      "id": "FSH-02",
+      "case": "Masak timeout, lalu balasan lambat",
+      "expected": "Tidak ada percobaan kedua tanpa rekonsiliasi"
+    },
+    {
+      "id": "QST-01",
+      "case": "3 GrottoBlindfish untuk dua kebutuhan",
+      "expected": "Tidak dihitung dua kali"
+    },
+    {
+      "id": "SK-01",
+      "case": "Validator false / nil / error",
+      "expected": "Locked / unknown / unknown"
+    },
+    {
+      "id": "SK-02",
+      "case": "Buka profil Kurenai lama",
+      "expected": "Jenis baru terbaca, preset lama tidak diasumsikan cocok"
+    },
+    {
+      "id": "MEM-01",
+      "case": "Pindah loadout dan karakter",
+      "expected": "Tidak ada state lama, kapasitas independen"
+    },
+    {
+      "id": "XP-01",
+      "case": "1/0 ke 3/0 serta 1/100 ke 2/20",
+      "expected": "720 dan 64, kedua urutan callback"
+    },
+    {
+      "id": "XP-02",
+      "case": "Warrior 80 poin dasar, nol awal",
+      "expected": "Pratinjau 55 Prowess / 25 Agility"
+    },
+    {
+      "id": "TEL-01",
+      "case": "Replay pembacaan lampiran v3",
+      "expected": "32 aksi, 25 hasil, 6 lainnya"
+    },
+    {
+      "id": "TEL-03",
+      "case": "SKIP logging mati, buffer penuh, clear",
+      "expected": "Unknown berbeda dari nol; seq dan pending direset"
+    },
+    {
+      "id": "TEL-04",
+      "case": "Persyaratan tim tanpa data rekan",
+      "expected": "Kontribusi tetap unknown"
+    },
+    {
+      "id": "BOSS-01",
+      "case": "Boss hilang sesaat lalu kembali",
+      "expected": "Tidak menambah clear terverifikasi"
+    },
+    {
+      "id": "LIFE-01",
+      "case": "Batal startup atau callback sesi lama",
+      "expected": "Sesi lama utuh, status baru tidak ditimpa"
+    }
+  ]
+}
