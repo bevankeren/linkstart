@@ -1117,9 +1117,11 @@ do (function()
 		GrizzlyBear = true,
 		BlackBear   = true,
 	}
-	-- Steep-slope mobs (MountainRam) allowed ONLY when required by Main Quest chain (BigGame); skipped for all repeatables/collect/grind
+	-- Non-main blacklist (steep-slope MountainRam, slow/disruptive F2 RedSpottedBeetle & TremblingOx): allowed ONLY inside active Main Quest chains; skipped for repeatables/collect/daily/grind
 	local SKIP_NONMAIN_LEVEL_MOBS = {
-		MountainRam = true,
+		MountainRam      = true,
+		RedSpottedBeetle = true,
+		TremblingOx      = true,
 	}
 
 	local function resolveCollectQuestMob(itemId, myLevel, allowMainSub, isActiveQuest)
@@ -2415,7 +2417,9 @@ do (function()
 		local maxLvl = myLevel + (tonumber(S.level.maxMobDelta) or 1)
 		for _, offer in ipairs(ds.offers) do
 			if type(offer) == "table" and offer.taken and not offer.claimed and (tonumber(offer.have) or 0) < (tonumber(offer.count) or 1) then
-				if offer.kind == "kill" and type(offer.mob) == "string" then
+				if offer.kind == "kill" and type(offer.mob) == "string"
+					and (not SKIP_DANGEROUS_LEVEL_MOBS[offer.mob])
+					and (not SKIP_NONMAIN_LEVEL_MOBS[offer.mob]) then
 					local mInfo = md[offer.mob]
 					local mLvl = (mInfo and tonumber(mInfo.level)) or 1
 					local isBoss = isAnyBossInfo(mInfo)
@@ -2641,7 +2645,15 @@ do (function()
 					if type(offer) == "table" and not offer.taken and not offer.claimed then
 						local mobId = offer.mob
 						local mInfo = mobId and md[mobId]
-						local okKind = (offer.kind == "hunt") or (offer.kind == "kill" and (not mInfo or (tonumber(mInfo.level) or 1) <= maxLvl))
+						local mobBlocked = type(mobId) == "string" and (SKIP_DANGEROUS_LEVEL_MOBS[mobId] or SKIP_NONMAIN_LEVEL_MOBS[mobId])
+						local lbl = tostring(offer.label or offer.text or ""):lower()
+						if (not mobBlocked) and (lbl:find("beetle", 1, true) or lbl:find("trembling ox", 1, true) or lbl:find("bear", 1, true)) then
+							mobBlocked = true
+						end
+						local isBoss = isAnyBossInfo(mInfo)
+						local okKind = (not mobBlocked) and ((not isBoss) or S.level.includeBosses) and (
+							(offer.kind == "hunt") or (offer.kind == "kill" and (not mInfo or (tonumber(mInfo.level) or 1) <= maxLvl))
+						)
 						if okKind then
 							wantIdx = idx
 							break
@@ -3257,15 +3269,16 @@ do (function()
 		end
 
 		-- Step D: Evaluate currently committed quest + all active & available side quests
+		local effCommittedMain = committedIsMain and (mainStep ~= nil and mainStep.qId == committedId)
 		local committedCand = nil
 		if type(committedId) == "string" then
 			local cq = qs.quests[committedId]
 			local cdef = qd[committedId]
 			if type(cq) == "table" and cq.state == "active" and type(cdef) == "table"
-				and getQFloor(committedId, cdef) == curFloor and isQuestSafe(cdef, committedId, committedIsMain, cq) then
+				and getQFloor(committedId, cdef) == curFloor and isQuestSafe(cdef, committedId, effCommittedMain, cq) then
 				local cObj = getIncompleteObjective(cq, cdef)
 				if cObj and LEVEL_QUEST_KINDS[cObj.kind] then
-					local sc, dist, cur, need, rem = scoreQuest(committedId, cdef, cq, true, committedIsMain)
+					local sc, dist, cur, need, rem = scoreQuest(committedId, cdef, cq, true, effCommittedMain)
 					committedCand = {
 						action = "do",
 						qId = committedId,
@@ -3277,7 +3290,7 @@ do (function()
 						need = need,
 						remaining = rem,
 						progressRatio = cur / math.max(1, need),
-						isMain = committedIsMain,
+						isMain = effCommittedMain,
 					}
 				end
 			end
@@ -3288,7 +3301,7 @@ do (function()
 			local def = qd[qId]
 			if type(q) == "table" and type(def) == "table" and getQFloor(qId, def) == curFloor then
 				if q.state == "active" then
-					local allowM = (qId == committedId and committedIsMain)
+					local allowM = (qId == committedId and effCommittedMain)
 					if isQuestSafe(def, qId, allowM, q) then
 						local obj = getIncompleteObjective(q, def)
 						if obj and LEVEL_QUEST_KINDS[obj.kind] then
