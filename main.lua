@@ -1731,12 +1731,159 @@ local function getStandHeight(ch)
 	return 2.75
 end
 
+local _glideAnimLastAt = 0
+local _glideAnimStepT = 0
+local _glideAnimEstSpd = 24
+local _glideAnimTracks = {} -- [key] = { animator, animObj, track, id }
+local _glideAnimActiveKey = nil
+
+local function stopGlideRunAnim(fadeSec)
+	local fade = tonumber(fadeSec) or 0.12
+	for _, rec in pairs(_glideAnimTracks) do
+		if rec.track then
+			pcall(function()
+				if rec.track.IsPlaying then
+					rec.track:Stop(fade)
+				end
+			end)
+		end
+	end
+	_glideAnimActiveKey = nil
+end
+
+local function clearGlideRunAnimCache()
+	stopGlideRunAnim(0.08)
+	for k, rec in pairs(_glideAnimTracks) do
+		if rec.track then pcall(function() rec.track:Destroy() end) end
+		if rec.animObj then pcall(function() rec.animObj:Destroy() end) end
+		_glideAnimTracks[k] = nil
+	end
+end
+regCleanup(clearGlideRunAnimCache)
+
+local function noteScriptGlideMotion(oldPos, newPos)
+	local dx = newPos.X - oldPos.X
+	local dz = newPos.Z - oldPos.Z
+	local hd = math.sqrt(dx * dx + dz * dz)
+	if hd >= 0.04 then
+		local now = os.clock()
+		local dt = now - _glideAnimStepT
+		_glideAnimStepT = now
+		_glideAnimLastAt = now
+		if dt >= 0.008 and dt <= 0.08 then
+			_glideAnimEstSpd = math.clamp(hd / dt, 10, 45)
+		end
+	end
+end
+
+local function resolveGlideSprintAnimId(ch, key)
+	local ad = LS.shared("AnimData")
+	if type(ad) == "table" and type(ad[key]) == "table" and type(ad[key].id) == "string" and ad[key].id ~= "" then
+		return ad[key].id
+	end
+	local animate = ch and ch:FindFirstChild("Animate")
+	local runFolder = animate and animate:FindFirstChild("run")
+	local runAnim = runFolder and runFolder:FindFirstChildOfClass("Animation")
+	if runAnim and type(runAnim.AnimationId) == "string" and runAnim.AnimationId ~= "" then
+		return runAnim.AnimationId
+	end
+	return "http://www.roblox.com/asset/?id=180426354"
+end
+
+regConn(RunService.Heartbeat:Connect(function()
+	if not isAliveEpoch() then return end
+	local ch = getChar()
+	local hum = getHum(ch)
+	if not (ch and hum and hum.Health > 0) then
+		if _glideAnimActiveKey then stopGlideRunAnim(0.08) end
+		return
+	end
+
+	local now = os.clock()
+	local movingByScript = (now - _glideAnimLastAt) <= 0.14
+	local hState = hum:GetState()
+	local stateBlocked = (
+		hState == Enum.HumanoidStateType.Dead
+		or hState == Enum.HumanoidStateType.Seated
+		or hState == Enum.HumanoidStateType.Swimming
+		or hState == Enum.HumanoidStateType.Climbing
+		or hState == Enum.HumanoidStateType.Ragdoll
+		or hState == Enum.HumanoidStateType.FallingDown
+	)
+	local pe = ClientCtx.PE
+	local peBusy = pe and (pe.activeClash == true or pe.activePin == true)
+	local manualWalk = hum.MoveDirection.Magnitude >= 0.08
+	local ragdolled = ch:GetAttribute("Ragdolled") == true
+
+	if (not movingByScript) or stateBlocked or peBusy or manualWalk or ragdolled then
+		if _glideAnimActiveKey then
+			stopGlideRunAnim(0.12)
+		end
+		return
+	end
+
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if not animator then return end
+
+	local sheathed = ch:GetAttribute("Sheathed") == true
+	local forceSheathedSprint = false
+	local st = LS.shared("Stances")
+	local wType = LocalPlayer:GetAttribute("WeaponType")
+	if not sheathed and type(st) == "table" and type(st.forType) == "function" and wType then
+		local okSt, _, sFlag = pcall(st.forType, wType, sheathed)
+		if okSt and sFlag == true then
+			forceSheathedSprint = true
+		end
+	end
+	local key = (sheathed or forceSheathedSprint) and "SheathedSprint" or "SwordSprint"
+	local animId = resolveGlideSprintAnimId(ch, key)
+
+	local rec = _glideAnimTracks[key]
+	if (not rec) or rec.animator ~= animator or rec.id ~= animId or not rec.track then
+		if rec then
+			if rec.track then pcall(function() rec.track:Stop(0.08); rec.track:Destroy() end) end
+			if rec.animObj then pcall(function() rec.animObj:Destroy() end) end
+		end
+		local animObj = Instance.new("Animation")
+		animObj.AnimationId = animId
+		local okL, tr = pcall(animator.LoadAnimation, animator, animObj)
+		if not okL or not tr then
+			pcall(function() animObj:Destroy() end)
+			return
+		end
+		tr.Priority = Enum.AnimationPriority.Movement
+		tr.Looped = true
+		rec = { animator = animator, animObj = animObj, track = tr, id = animId }
+		_glideAnimTracks[key] = rec
+	end
+
+	if _glideAnimActiveKey and _glideAnimActiveKey ~= key then
+		local prevRec = _glideAnimTracks[_glideAnimActiveKey]
+		if prevRec and prevRec.track and prevRec.track.IsPlaying then
+			pcall(function() prevRec.track:Stop(0.10) end)
+		end
+	end
+
+	local cc = LS.shared("CombatConfig")
+	local clipSpd = (cc and type(cc.Sprint) == "table" and tonumber(cc.Sprint.clipSpeed)) or 26
+	local spdScale = math.clamp(_glideAnimEstSpd / math.max(clipSpd, 10), 0.75, 1.45)
+
+	if not rec.track.IsPlaying then
+		pcall(function() rec.track:Play(0.10, 1, spdScale) end)
+	else
+		pcall(function() rec.track:AdjustSpeed(spdScale) end)
+	end
+	_glideAnimActiveKey = key
+end))
+
 -- Position directly via HumanoidRootPart.CFrame (NEVER ch:PivotTo — Link Start R6 PrimaryPart is Head +1.25y)
 local function setRootCFrame(ch, cf)
 	ch = ch or getChar()
 	local hrp = getHRP(ch)
 	if not hrp or typeof(cf) ~= "CFrame" then return false end
+	local oldPos = hrp.Position
 	hrp.CFrame = cf
+	noteScriptGlideMotion(oldPos, cf.Position)
 	return true
 end
 
@@ -2754,7 +2901,7 @@ local function glideDirectGroundedNoclip(mySeq, targetPos, speedOpt, faceTargetP
 			for _, bp in ipairs(getCharBaseParts(ch)) do
 				bp.CanCollide = false
 			end
-			hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+			setRootCFrame(ch, CFrame.lookAt(nextPos, nextPos + dir))
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
 			ms.effectiveSpeed = curSpd
@@ -2849,9 +2996,9 @@ function ClientCtx.travelToF1BossDoor(mySeq)
 			local nextPos = cur + delta.Unit * stepDist
 			local look = Vector3.new(delta.X, 0, delta.Z)
 			if look.Magnitude > 0.05 then
-				hrp.CFrame = CFrame.new(nextPos, nextPos + look.Unit)
+				setRootCFrame(ch, CFrame.new(nextPos, nextPos + look.Unit))
 			else
-				hrp.CFrame = CFrame.new(nextPos)
+				setRootCFrame(ch, CFrame.new(nextPos))
 			end
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			RunService.Heartbeat:Wait()
@@ -12165,7 +12312,10 @@ do (function()
 				score = score + 5000
 			end
 			if qId == "TheWitheredGrove" then
-				score = score + 1500
+				-- Prefer CragLizard (The Withered Grove, 3000 XP) as primary Floor 1 repeatable from Lv.8+
+				score = score + 2800
+			elseif qId == "WoolForTheWinter" or qId == "RamsOnTheRidge" then
+				score = score - 2500
 			end
 			if mobId and (mobSynergy[mobId] or 0) > 1 then
 				-- Stacked same-mob synergy (e.g. NightPatrol + WolfPlains or Daily + Quest on same mob)
@@ -12244,8 +12394,10 @@ do (function()
 						end
 					end
 				elseif q.state == "available" and (tonumber(def.minLevel) or 1) <= myLevel then
-					local staleRepeatable = (def.repeatable == true) and ((myLevel - (tonumber(def.minLevel) or 1)) >= 5)
-					if (not staleRepeatable) and type(def.giver) == "string" and isQuestSafe(def, qId, false, q) and getNpcCF(def.giver) then
+					local qMinL = tonumber(def.minLevel) or 1
+					local isSheepQuest = (qId == "WoolForTheWinter" or qId == "RamsOnTheRidge")
+					local staleRepeatable = (def.repeatable == true) and (((myLevel - qMinL) >= 5) or (curFloor == 1 and qMinL <= 6 and myLevel >= 8))
+					if (not isSheepQuest) and (not staleRepeatable) and type(def.giver) == "string" and isQuestSafe(def, qId, false, q) and getNpcCF(def.giver) then
 						local sc, dist, cur, need, rem = scoreQuest(qId, def, q, false, false)
 						local cand = { action = "accept", qId = qId, def = def, npcId = def.giver, score = sc, dist = dist, cur = cur, need = need, remaining = rem }
 						if isBetterCand(cand, bestAvail) then bestAvail = cand end
@@ -13194,7 +13346,11 @@ do (function()
 		if gy == nil then return false end
 		local dy = math.clamp((gy + standH) - hrp.Position.Y, -1.6, 1.2)
 		local nextPos = Vector3.new(nx, hrp.Position.Y + dy, nz)
-		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+		if type(ClientCtx.setRootCFrame) == "function" then
+			ClientCtx.setRootCFrame(ch, CFrame.lookAt(nextPos, nextPos + dir))
+		else
+			hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+		end
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
 		return false

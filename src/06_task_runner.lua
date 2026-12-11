@@ -3216,7 +3216,10 @@ do (function()
 				score = score + 5000
 			end
 			if qId == "TheWitheredGrove" then
-				score = score + 1500
+				-- Prefer CragLizard (The Withered Grove, 3000 XP) as primary Floor 1 repeatable from Lv.8+
+				score = score + 2800
+			elseif qId == "WoolForTheWinter" or qId == "RamsOnTheRidge" then
+				score = score - 2500
 			end
 			if mobId and (mobSynergy[mobId] or 0) > 1 then
 				-- Stacked same-mob synergy (e.g. NightPatrol + WolfPlains or Daily + Quest on same mob)
@@ -3295,8 +3298,10 @@ do (function()
 						end
 					end
 				elseif q.state == "available" and (tonumber(def.minLevel) or 1) <= myLevel then
-					local staleRepeatable = (def.repeatable == true) and ((myLevel - (tonumber(def.minLevel) or 1)) >= 5)
-					if (not staleRepeatable) and type(def.giver) == "string" and isQuestSafe(def, qId, false, q) and getNpcCF(def.giver) then
+					local qMinL = tonumber(def.minLevel) or 1
+					local isSheepQuest = (qId == "WoolForTheWinter" or qId == "RamsOnTheRidge")
+					local staleRepeatable = (def.repeatable == true) and (((myLevel - qMinL) >= 5) or (curFloor == 1 and qMinL <= 6 and myLevel >= 8))
+					if (not isSheepQuest) and (not staleRepeatable) and type(def.giver) == "string" and isQuestSafe(def, qId, false, q) and getNpcCF(def.giver) then
 						local sc, dist, cur, need, rem = scoreQuest(qId, def, q, false, false)
 						local cand = { action = "accept", qId = qId, def = def, npcId = def.giver, score = sc, dist = dist, cur = cur, need = need, remaining = rem }
 						if isBetterCand(cand, bestAvail) then bestAvail = cand end
@@ -4245,7 +4250,11 @@ do (function()
 		if gy == nil then return false end
 		local dy = math.clamp((gy + standH) - hrp.Position.Y, -1.6, 1.2)
 		local nextPos = Vector3.new(nx, hrp.Position.Y + dy, nz)
-		hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+		if type(ClientCtx.setRootCFrame) == "function" then
+			ClientCtx.setRootCFrame(ch, CFrame.lookAt(nextPos, nextPos + dir))
+		else
+			hrp.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+		end
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
 		return false
