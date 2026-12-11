@@ -628,6 +628,7 @@ local S = {
 	boss = {
 		enabled           = false,
 		minLevel          = 12,                -- Wait until character reaches this level before entering BossDoor
+		bossDist          = 5.5,               -- Direct distance in studs from boss center (0-8m slider, no forced rawReach offset)
 		autoEnter         = true,              -- Auto travel to current floor BossDoor & trigger entry prompt
 		autoLoop          = true,              -- Automatically loop boss runs after victory & loot pickup
 		evadeAoE          = true,              -- Step smoothly outside active red SERVER_AOE circles, then re-attach behind

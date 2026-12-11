@@ -478,6 +478,11 @@ do (function()
 				Tooltip = "Once level reaches this value, travel to BossDoor and enter",
 				Callback = function(v) S.boss.minLevel = v end,
 			})
+			gbL:AddSlider("BossDist", {
+				Text = "Boss Distance", Default = S.boss.bossDist, Min = 0, Max = 8, Rounding = 1, Suffix = "m",
+				Tooltip = "Direct behind distance in studs from boss center (0-8m, no forced hitbox offset)",
+				Callback = function(v) S.boss.bossDist = v end,
+			})
 
 			bindFlags(gbL, "BossOpts", "Runner Options", S.boss, {
 				{ key = "autoEnter",       label = "Auto Travel & Enter BossDoor" },

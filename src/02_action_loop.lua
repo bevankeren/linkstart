@@ -277,11 +277,17 @@ do (function()
 		local cf = getMobCF(mob)
 		if not cf then return nil end
 		local rawReach = getMobReach(mob)
-		-- Keep 1:1 ultra-tight behind boss heels (~4.0-4.8 studs from giant boss center) while staying outside overworld mob meshes
+		-- Direct Boss Distance (0-8m from boss center) inside Boss Room when targeting a giant boss; standard reach+dist for normal mobs
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
-		local attachReach = (inBoss and rawReach > 5.0) and (rawReach * 0.35) or ((rawReach > 5.0) and (rawReach * 0.85) or (rawReach + 0.45))
-		local userDist = math.max(tonumber(S.farm.attackDist) or 2.0, 0.5)
-		local dist = attachReach + (inBoss and math.clamp(userDist, 0.5, 1.8) or userDist)
+		local isGiantBoss = inBoss and (rawReach > 5.0 or isBossModel(mob))
+		local dist
+		if isGiantBoss then
+			dist = math.clamp(tonumber(S.boss and S.boss.bossDist) or 5.5, 0, 8)
+		else
+			local attachReach = (rawReach > 5.0) and (rawReach * 0.85) or (rawReach + 0.45)
+			local userDist = math.max(tonumber(S.farm.attackDist) or 2.0, 0.5)
+			dist = attachReach + userDist
+		end
 		local mode = S.farm.positionMode or "Front"
 		if mode == "Above" then mode = "Front" end -- Grounded-only for anti-cheat safety
 
@@ -645,10 +651,10 @@ do (function()
 	-- Direct HRP CFrame (no R6 Head sink), verified ground Y only (nil-safe, <= 1.2 stud/frame Y clamp -> impossible to rocket!).
 	-- Keeps Combat noclip owner active while attached so Behind/Orbit never snags on ruin pillars, rocks, or fences.
 	local lastCombatAttachAt = 0
+	local _bossFloorY = nil
 	local function engageTargetStep(target, dt, isActiveFn, allowLurking)
 		local now = os.clock()
 		lastCombatAttachAt = now
-		setNoclipOwner("Combat", true)
 		local pe = ClientCtx.PE
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
 		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
@@ -661,6 +667,38 @@ do (function()
 
 		local ch = getChar()
 		local hrp = getHRP(ch)
+		local hum = getHum(ch)
+		if not (ch and hrp and hum and hum.Health > 0) then return end
+
+		-- Safety Guard #1: Never CFrame-fly in mid-air after a boss knockback/ragdoll! Let gravity land cleanly on the floor first.
+		local standH = getStandHeight(ch)
+		local underGy = findGroundY(hrp.Position.X, hrp.Position.Z, hrp.Position.Y + 2.0)
+		local hState = hum:GetState()
+		local isRagdolled = ch:GetAttribute("Ragdolled") == true
+			or hState == Enum.HumanoidStateType.Ragdoll
+			or hState == Enum.HumanoidStateType.FallingDown
+			or hState == Enum.HumanoidStateType.Physics
+		if underGy ~= nil and (not isRagdolled) and math.abs((underGy + standH) - hrp.Position.Y) <= 4.0 then
+			if inBoss then _bossFloorY = underGy end
+		end
+		local refFloorY = underGy or _bossFloorY
+		local heightAboveFloor = refFloorY and (hrp.Position.Y - (refFloorY + standH)) or 0
+		if isRagdolled or (heightAboveFloor > 4.5 and (hState == Enum.HumanoidStateType.Freefall or hrp.AssemblyLinearVelocity.Y > 4 or hrp.AssemblyLinearVelocity.Y < -4)) then
+			setNoclipOwner("Combat", false)
+			Combat.status = isRagdolled and "Recovering Knockback..." or "Landing..."
+			return
+		end
+
+		-- Safety Guard #2: Hold ground (just face boss for Parry) when boss is perched high on pillars/walls (e.g. Illfang HelmSplitter/Skyfall)!
+		local liveMobCF = getMobCF(target)
+		if inBoss and liveMobCF and refFloorY and (liveMobCF.Position.Y - refFloorY) > 12.0 then
+			setNoclipOwner("Combat", false)
+			setFlatFacing(ch, liveMobCF.Position)
+			Combat.status = "Holding Ground (Boss Airborne)"
+			return
+		end
+
+		setNoclipOwner("Combat", true)
 		local desiredCF = computeFarmTargetCF(target, dt)
 		if hrp and ch and desiredCF then
 			local flatToGoal = Vector3.new(desiredCF.Position.X - hrp.Position.X, 0, desiredCF.Position.Z - hrp.Position.Z)
@@ -699,12 +737,14 @@ do (function()
 				end)
 			elseif horizDist > 0.35 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local followSpd = math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80)
+				-- Safety Guard #3: Use high attachSpeed ONLY for short-range behind-attach (<= 22 studs); cap long arena chases (> 22 studs) to safe 24 st/s!
+				local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
+				local followSpd = (horizDist > 22) and safeLongSpd or math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80)
 				local ms = ClientCtx.MovementStatus
 				if ms and type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) < 6 then
-					followSpd = math.min(followSpd, math.max(22, ms.speedCap))
+					followSpd = math.min(followSpd, math.max(18, ms.speedCap))
 				end
-				local attachStepMax = math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
+				local attachStepMax = (horizDist > 22) and (tonumber(S.travel.safeStepMax) or 1.4) or math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
 				local step = math.min(horizDist, followSpd * dt, attachStepMax)
 				local nextX, nextZ
 				local mcf = getMobCF(target)
@@ -736,13 +776,12 @@ do (function()
 					nextX = hrp.Position.X + flatDir.X * step
 					nextZ = hrp.Position.Z + flatDir.Z * step
 				end
-				local standH = getStandHeight(ch)
 				local gy = findGroundY(nextX, nextZ, hrp.Position.Y)
 				if inBoss then
-					-- Inside flat Boss Rooms, NEVER run the overworld cliff fallback (which flips to angle 0 = FRONT of boss!).
-					-- If findGroundY hits a boss limb or returns nil, keep current floor Y so we glide cleanly through to 1:1 Behind.
-					if gy == nil or math.abs((gy + standH) - hrp.Position.Y) > 5.0 then
-						gy = hrp.Position.Y - standH
+					-- Inside flat Boss Rooms, NEVER lock to floating airborne Y or flip to angle 0 (Front); snap to verified Boss Room floor Y!
+					local floorRef = refFloorY or (hrp.Position.Y - standH)
+					if gy == nil or math.abs(gy - floorRef) > 4.5 then
+						gy = floorRef
 					end
 				elseif gy == nil or (gy + standH - hrp.Position.Y) > 7 then
 					-- Never let attachBehind clip through a hollow mountain wall or step over void (gy == nil)!

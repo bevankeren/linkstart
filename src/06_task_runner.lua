@@ -4221,16 +4221,21 @@ do (function()
 	end
 
 	local function stepTowardSafePoint(ch, hrp, goalPos, dt)
+		local hum = type(ClientCtx.getHum) == "function" and ClientCtx.getHum(ch) or (ch and ch:FindFirstChildOfClass("Humanoid"))
+		if ch:GetAttribute("Ragdolled") == true or (hum and (hum:GetState() == Enum.HumanoidStateType.Ragdoll or hum:GetState() == Enum.HumanoidStateType.FallingDown)) then
+			return false
+		end
 		local delta = Vector3.new(goalPos.X - hrp.Position.X, 0, goalPos.Z - hrp.Position.Z)
 		local dist = delta.Magnitude
 		if dist <= 0.6 then return true end
 		local inRoom = isInBossRoomNow(hrp)
-		local spd = inRoom and math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80) or math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
+		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
+		local spd = (inRoom and dist <= 22) and math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80) or safeLongSpd
 		local ms = ClientCtx.MovementStatus
 		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
 			spd = math.min(spd, math.max(18, ms.speedCap))
 		end
-		local stepMax = inRoom and math.max(tonumber(S.travel.safeStepMax) or 1.4, spd * 0.065) or (tonumber(S.travel.safeStepMax) or 1.4)
+		local stepMax = (inRoom and dist <= 22) and math.max(tonumber(S.travel.safeStepMax) or 1.4, spd * 0.065) or (tonumber(S.travel.safeStepMax) or 1.4)
 		local step = math.min(dist, spd * dt, stepMax)
 		local dir = delta.Unit
 		local nx = hrp.Position.X + dir.X * step
