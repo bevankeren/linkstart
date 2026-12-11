@@ -18,7 +18,7 @@ do (function()
 
 	local CAL_PATH = "Fluffy/linkstart/parry_cal_v1.json"
 	local LOG_PATH = "Fluffy/linkstart/parry_log_latest.json"
-	local MAX_LOGS = 200
+	local MAX_LOGS = 600
 
 	local PE = {
 		animDb          = {}, -- [animIdDigits] = { id, name, category, hits={...}, start, finish, range, width, unblockable, verified }
@@ -84,6 +84,33 @@ do (function()
 	-- ========================================================================
 	-- 1. TELEMETRY & LOGGING
 	-- ========================================================================
+	-- Correlation is an estimate, never a server acknowledgement. Keep no actor in JSON.
+	local pending = {}
+	function PE.clearPendingLogs()
+		table.clear(pending)
+	end
+
+	function PE.matchOutcome(actor, now, result)
+		local candidate, count = nil, 0
+		for i = #pending, 1, -1 do
+			local d = pending[i]
+			if now - d.t > 0.8 then
+				table.remove(pending, i)
+			elseif actor and d.actor == actor and now >= d.t
+				and (result == "hit" or (result == "dodged" and d.action == "DEF_DDG")
+					or ((result == "parried" or result == "blocked") and d.action == "DEF_BLK")) then
+				candidate, count = d, count + 1
+				table.remove(pending, i)
+			end
+		end
+		if count ~= 1 then return { match = count > 1 and "ambiguous" or "unmatched" } end
+		return {
+			match = "estimated", defenseSeq = candidate.seq, threatId = candidate.id,
+			action = candidate.action, attack = candidate.source, hb = candidate.hb,
+			animId = candidate.animId, deltaMs = math.round((now - candidate.t) * 1000),
+		}
+	end
+
 	function PE.pushLog(evType, attacker, source, info)
 		if type(info) == "string" then info = { note = info } end
 		if evType == "SKIP" and not (S.parry.logSkips or S.parry.verboseLog) then return end
@@ -102,14 +129,31 @@ do (function()
 		local dMs = info and info.deltaMs or nil
 		if type(dMs) == "number" and (
 			evType == "PARRY" or evType == "PERFECT_BLOCK" or evType == "PERFECT_DODGE"
-			or evType == "BLOCK" or evType == "HIT"
+			or evType == "BLOCK" or evType == "HIT" or evType == "EVADE"
 		) then
 			st.deltaSumMs = st.deltaSumMs + dMs
 			st.deltaCount = st.deltaCount + 1
 		end
 
+		local item = info and info.threat
+		local g = item and item.geo
+		local now = os.clock()
+		if item and item.attacker then
+			if #pending >= 64 then table.remove(pending, 1) end
+			table.insert(pending, { actor = item.attacker, t = now, seq = PE.logSeq, id = item.seq,
+				action = evType, source = item.source, hb = item.geoSource, animId = item.animId })
+		end
 		local rec = {
 			seq    = PE.logSeq,
+			threatId = item and item.seq or (info and info.threatId),
+			match = info and info.match,
+			defenseSeq = info and info.defenseSeq,
+			action = info and info.action,
+			attack = info and info.attack,
+			etaMs = item and math.round((item.hitAt - now) * 1000), windowMs = item and item.windowMs, plannedAction = item and item.plannedAction,
+			frameMs = PE.frameMs,
+			shape = g and g.shape, range = g and g.range, width = g and g.width,
+			padding = item and S.parry.extraRange,
 			ts     = os.date("%H:%M:%S"),
 			clk    = math.floor(os.clock() * 1000) / 1000,
 			ev     = evType,
@@ -123,6 +167,18 @@ do (function()
 			ping   = PE.lastPingMs,
 			note   = info and info.note or nil,
 		}
+		if PE.lastStallAt and now - PE.lastStallAt <= 1 then
+			rec.stallMs = PE.lastStallMs
+			rec.stallAgeMs = math.round((now - PE.lastStallAt) * 1000)
+		end
+		if S.parry.recording ~= false and PE.snapshotCombat then
+			if item and item.beforeAction then
+				rec.state, rec.sample = item.beforeAction, "beforeAction"
+			else
+				local ok, state = pcall(PE.snapshotCombat, now)
+				if ok then rec.state, rec.sample = state, "event" end
+			end
+		end
 		table.insert(PE.logs, rec)
 		if #PE.logs > MAX_LOGS then table.remove(PE.logs, 1) end
 		PE.logDirty = true
@@ -132,7 +188,7 @@ do (function()
 	function PE.formatLogLine(e)
 		if not e then return "" end
 		local dStr = type(e.deltaMs) == "number" and string.format(" %+dms", math.round(e.deltaMs)) or ""
-		local distStr = type(e.dist) == "number" and string.format(" %.1fm", e.dist) or ""
+		local distStr = type(e.dist) == "number" and string.format(" %.1f studs", e.dist) or ""
 		local noteStr = e.note and (" [" .. tostring(e.note) .. "]") or ""
 		return string.format("[%s] %-9s | %-16s | %-16s%s%s%s",
 			tostring(e.ts or ""),
@@ -144,6 +200,7 @@ do (function()
 	end
 
 	function PE.clearLogs()
+		PE.clearPendingLogs()
 		table.clear(PE.logs)
 		PE.logSeq = 0
 		for k in pairs(PE.stats) do PE.stats[k] = 0 end
@@ -155,6 +212,10 @@ do (function()
 	function PE.exportLogsJSON()
 		local payload = {
 			game         = "LinkStartBeta",
+			schemaVersion = 3, settingsAtExport = S.parry,
+			retained = #PE.logs, dropped = PE.logSeq - #PE.logs,
+			stateBasis = "local observations; swingWaitMs is a client timer, not confirmed recovery; stall threshold 100ms",
+			deltaBasis = "estimated same-actor local action to outcome, max 800ms",
 			placeId      = game.PlaceId,
 			placeVersion = game.PlaceVersion,
 			exportedAt   = os.date("%Y-%m-%d %H:%M:%S"),

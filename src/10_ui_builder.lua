@@ -536,7 +536,11 @@ do (function()
 			local tgParry = gbL:AddToggle("ParryEnabled", {
 				Text = "Auto Parry", Default = S.parry.enabled,
 				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp & all anims",
-				Callback = function(v) S.parry.enabled = v end,
+				Callback = function(v)
+					local wasEnabled = S.parry.enabled
+					S.parry.enabled = v
+					if wasEnabled and not v then PE.clearPending() end
+				end,
 			})
 			ClientCtx.Toggles.ParryEnabled = tgParry
 			tgParry:AddKeyPicker("ParryKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Parry" })
@@ -562,13 +566,14 @@ do (function()
 
 			gbL:AddToggle("ParryShowHitboxes", {
 				Text = "3D Hitbox Visualizer", Default = S.parry.showHitboxes,
+				Tooltip = "Local prediction only. Purple bounds show charge sweep; TTC zone is the queued candidate.",
 				Callback = function(v) S.parry.showHitboxes = v end,
 			})
 			gbL:AddDivider("Telemetry")
 			ui.lblParryStats = gbL:AddLabel("Parry: 0 | Dodge: 0 | Hit: 0 | Ping: 0ms", true)
 
 			gbR:AddSlider("ParryRange", {
-				Text = "Detect Range", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = "m",
+				Text = "Detection buffer (+125 studs)", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = " studs",
 				Callback = function(v) S.parry.range = v end,
 			})
 
@@ -579,8 +584,8 @@ do (function()
 			local depAdv = gbR:AddDependencyBox()
 			depAdv:SetupDependencies({ { tgAdvTiming, true } })
 			depAdv:AddSlider("ParryLeadMs", { Text = "Timing Lead", Default = S.parry.leadMs, Min = 0, Max = 160, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.leadMs = v end })
-			depAdv:AddSlider("ParryHoldMs", { Text = "Guard Hold", Default = S.parry.holdMs, Min = 120, Max = 350, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.holdMs = v end })
-			depAdv:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = "m", Callback = function(v) S.parry.extraRange = v end })
+			depAdv:AddSlider("ParryHoldMs", { Text = "Guard Hold", Default = S.parry.holdMs, Min = 140, Max = 350, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.holdMs = v end })
+			depAdv:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = " studs", Callback = function(v) S.parry.extraRange = v end })
 
 			local tgDebug = gbR:AddToggle("ParryDebugMenu", {
 				Text = "Telemetry & Logs", Default = false,
@@ -588,6 +593,8 @@ do (function()
 			})
 			local depDebug = gbR:AddDependencyBox()
 			depDebug:SetupDependencies({ { tgDebug, true } })
+			depDebug:AddToggle("ParryCombatState", { Text = "Combat state snapshots", Default = S.parry.recording, Callback = function(v) S.parry.recording = v end })
+			depDebug:AddToggle("ParryLogSkips", { Text = "Log skipped / expired threats", Default = S.parry.logSkips, Callback = function(v) S.parry.logSkips = v end })
 			bindFlags(depDebug, "ParryDebugOpts", "Display", S.parry, {
 				{ "Response Alerts", "notifyResponse" },
 				{ "Telemetry HUD", "logHud" },

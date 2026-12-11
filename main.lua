@@ -4368,7 +4368,7 @@ do (function()
 
 	local CAL_PATH = "Fluffy/linkstart/parry_cal_v1.json"
 	local LOG_PATH = "Fluffy/linkstart/parry_log_latest.json"
-	local MAX_LOGS = 200
+	local MAX_LOGS = 600
 
 	local PE = {
 		animDb          = {}, -- [animIdDigits] = { id, name, category, hits={...}, start, finish, range, width, unblockable, verified }
@@ -4434,6 +4434,33 @@ do (function()
 	-- ========================================================================
 	-- 1. TELEMETRY & LOGGING
 	-- ========================================================================
+	-- Correlation is an estimate, never a server acknowledgement. Keep no actor in JSON.
+	local pending = {}
+	function PE.clearPendingLogs()
+		table.clear(pending)
+	end
+
+	function PE.matchOutcome(actor, now, result)
+		local candidate, count = nil, 0
+		for i = #pending, 1, -1 do
+			local d = pending[i]
+			if now - d.t > 0.8 then
+				table.remove(pending, i)
+			elseif actor and d.actor == actor and now >= d.t
+				and (result == "hit" or (result == "dodged" and d.action == "DEF_DDG")
+					or ((result == "parried" or result == "blocked") and d.action == "DEF_BLK")) then
+				candidate, count = d, count + 1
+				table.remove(pending, i)
+			end
+		end
+		if count ~= 1 then return { match = count > 1 and "ambiguous" or "unmatched" } end
+		return {
+			match = "estimated", defenseSeq = candidate.seq, threatId = candidate.id,
+			action = candidate.action, attack = candidate.source, hb = candidate.hb,
+			animId = candidate.animId, deltaMs = math.round((now - candidate.t) * 1000),
+		}
+	end
+
 	function PE.pushLog(evType, attacker, source, info)
 		if type(info) == "string" then info = { note = info } end
 		if evType == "SKIP" and not (S.parry.logSkips or S.parry.verboseLog) then return end
@@ -4452,14 +4479,31 @@ do (function()
 		local dMs = info and info.deltaMs or nil
 		if type(dMs) == "number" and (
 			evType == "PARRY" or evType == "PERFECT_BLOCK" or evType == "PERFECT_DODGE"
-			or evType == "BLOCK" or evType == "HIT"
+			or evType == "BLOCK" or evType == "HIT" or evType == "EVADE"
 		) then
 			st.deltaSumMs = st.deltaSumMs + dMs
 			st.deltaCount = st.deltaCount + 1
 		end
 
+		local item = info and info.threat
+		local g = item and item.geo
+		local now = os.clock()
+		if item and item.attacker then
+			if #pending >= 64 then table.remove(pending, 1) end
+			table.insert(pending, { actor = item.attacker, t = now, seq = PE.logSeq, id = item.seq,
+				action = evType, source = item.source, hb = item.geoSource, animId = item.animId })
+		end
 		local rec = {
 			seq    = PE.logSeq,
+			threatId = item and item.seq or (info and info.threatId),
+			match = info and info.match,
+			defenseSeq = info and info.defenseSeq,
+			action = info and info.action,
+			attack = info and info.attack,
+			etaMs = item and math.round((item.hitAt - now) * 1000), windowMs = item and item.windowMs, plannedAction = item and item.plannedAction,
+			frameMs = PE.frameMs,
+			shape = g and g.shape, range = g and g.range, width = g and g.width,
+			padding = item and S.parry.extraRange,
 			ts     = os.date("%H:%M:%S"),
 			clk    = math.floor(os.clock() * 1000) / 1000,
 			ev     = evType,
@@ -4473,6 +4517,18 @@ do (function()
 			ping   = PE.lastPingMs,
 			note   = info and info.note or nil,
 		}
+		if PE.lastStallAt and now - PE.lastStallAt <= 1 then
+			rec.stallMs = PE.lastStallMs
+			rec.stallAgeMs = math.round((now - PE.lastStallAt) * 1000)
+		end
+		if S.parry.recording ~= false and PE.snapshotCombat then
+			if item and item.beforeAction then
+				rec.state, rec.sample = item.beforeAction, "beforeAction"
+			else
+				local ok, state = pcall(PE.snapshotCombat, now)
+				if ok then rec.state, rec.sample = state, "event" end
+			end
+		end
 		table.insert(PE.logs, rec)
 		if #PE.logs > MAX_LOGS then table.remove(PE.logs, 1) end
 		PE.logDirty = true
@@ -4482,7 +4538,7 @@ do (function()
 	function PE.formatLogLine(e)
 		if not e then return "" end
 		local dStr = type(e.deltaMs) == "number" and string.format(" %+dms", math.round(e.deltaMs)) or ""
-		local distStr = type(e.dist) == "number" and string.format(" %.1fm", e.dist) or ""
+		local distStr = type(e.dist) == "number" and string.format(" %.1f studs", e.dist) or ""
 		local noteStr = e.note and (" [" .. tostring(e.note) .. "]") or ""
 		return string.format("[%s] %-9s | %-16s | %-16s%s%s%s",
 			tostring(e.ts or ""),
@@ -4494,6 +4550,7 @@ do (function()
 	end
 
 	function PE.clearLogs()
+		PE.clearPendingLogs()
 		table.clear(PE.logs)
 		PE.logSeq = 0
 		for k in pairs(PE.stats) do PE.stats[k] = 0 end
@@ -4505,6 +4562,10 @@ do (function()
 	function PE.exportLogsJSON()
 		local payload = {
 			game         = "LinkStartBeta",
+			schemaVersion = 3, settingsAtExport = S.parry,
+			retained = #PE.logs, dropped = PE.logSeq - #PE.logs,
+			stateBasis = "local observations; swingWaitMs is a client timer, not confirmed recovery; stall threshold 100ms",
+			deltaBasis = "estimated same-actor local action to outcome, max 800ms",
 			placeId      = game.PlaceId,
 			placeVersion = game.PlaceVersion,
 			exportedAt   = os.date("%Y-%m-%d %H:%M:%S"),
@@ -5245,12 +5306,12 @@ do (function()
 	local lastParrySuccessAt = -10
 	local lastParryHitAt = 0
 	local lastParryAttacker = nil
-	local lastDefendedAnimId = nil
 	local blockSeqToken = 0
 
 	-- Built-in Auto Feint-Cancel state (tracks both manual CombatClient & bot M1/Heavy/Skill windups!)
 	local localAttackKind = nil          -- "m1" | "heavy" | "skill"
 	local localAttackFeintUntil = 0
+	local observed = {}
 	local nextFeintAt = { m1 = 0, heavy = 0, skill = 0 }
 
 	do
@@ -5265,6 +5326,8 @@ do (function()
 			pa.playAction = function(charArg, mv, ...)
 				if isAliveEpoch() and charArg == getChar() and type(mv) == "table" then
 					local nowT = os.clock()
+					observed.at, observed.move = nowT, tostring(mv.id or mv.name or "action")
+					observed.kind = (type(sd) == "table" and mv.id and sd[mv.id]) and "skill" or (mv.m2 ~= nil and "heavy" or "m1")
 					local wu = tonumber(mv.windup) or 0
 					if wu > 0.04 then
 						local h1 = type(mv.hits) == "table" and mv.hits[1]
@@ -5281,6 +5344,7 @@ do (function()
 			pa.windup = function(charArg, sk, ...)
 				if isAliveEpoch() and charArg == getChar() and type(sk) == "table" then
 					local nowT = os.clock()
+					observed.at, observed.move, observed.kind = nowT, tostring(sk.id or sk.name or "windup"), "skill"
 					local wu = tonumber(sk.windup) or 0.45
 					if wu > 0.04 and sk.feint ~= false then
 						localAttackKind = "skill"
@@ -5323,8 +5387,7 @@ do (function()
 		LS.playFeintAnim(char, rec)
 		return true
 	end
-	local lastTelegraphByAttacker = setmetatable({}, { __mode = "k" })
-	local lastHandledByAttacker   = setmetatable({}, { __mode = "k" })
+	local lastSwingCoverage = setmetatable({}, { __mode = "k" })
 	local rawHandleVel            = setmetatable({}, { __mode = "k" }) -- zero-lag handle.Value velocity samples
 	local activeProjectiles = {}
 	local activeCharges = {}    -- [handle] = { handle, width, speed, frontExt, startsAt, endsAt, unblockable, unparryable, preferDodge, source, hitFired }
@@ -5343,6 +5406,43 @@ do (function()
 	PE.jumpingUntil   = 0
 	PE.activeClash    = false
 	PE.activePin      = false
+
+	-- Local observations only. A swing timer does not prove a server-side lock.
+	function PE.snapshotCombat(now)
+		local char = getChar()
+		local cbt = ClientCtx.Combat
+		local function remaining(deadline, clock)
+			if type(deadline) == "number" and deadline > clock then
+				return math.round((deadline - clock) * 1000)
+			end
+			return 0
+		end
+		local state = {
+			weaponId = LocalPlayer:GetAttribute("WeaponId"),
+			weaponType = LocalPlayer:GetAttribute("WeaponType"),
+			localBlock = blockingActive, pin = activePin, clash = activeClash,
+			swingWaitMs = remaining(cbt and cbt.nextSwingAt, now),
+			feintWindowMs = remaining(localAttackFeintUntil, now),
+			autoCounter = S.parry.autoCounter,
+		}
+		if observed.at and now - observed.at <= 5 then
+			state.lastMove, state.moveKind = observed.move, observed.kind
+			state.moveAgeMs = math.round((now - observed.at) * 1000)
+		end
+		if observed.counter and now - observed.counter <= 5 then
+			state.counterAttemptAgeMs = math.round((now - observed.counter) * 1000)
+		end
+		if char then
+			local srv = Workspace:GetServerTimeNow()
+			state.blocking = char:GetAttribute("Blocking")
+			state.ragdolled = char:GetAttribute("Ragdolled")
+			state.sheathed = char:GetAttribute("Sheathed")
+			state.stunMs = remaining(char:GetAttribute("StunnedUntil"), srv)
+			state.boundMs = remaining(char:GetAttribute("BoundUntil"), srv)
+			state.paralysisMs = remaining(char:GetAttribute("ParalysedUntil"), srv)
+		end
+		return state
+	end
 
 	local function serverTimeToLocal(srvT)
 		return os.clock() + (srvT - Workspace:GetServerTimeNow())
@@ -5541,6 +5641,10 @@ do (function()
 		return effRng, effWid, zMin, zMax, boxH
 	end
 
+	local function getHitboxHalfHeight(baseH)
+		return math.max(baseH * 0.5 + 3.5, 16.0)
+	end
+
 	local function isPointInThreatGeo(playerPos, originCF, geo, extraPad)
 		if not playerPos or not originCF or not geo then return false end
 		local pad = (tonumber(extraPad) or 0) + (tonumber(S.parry.extraRange) or 3.5)
@@ -5554,7 +5658,7 @@ do (function()
 		-- Skip strict Y check for airborne slams/leaps/ricochets (e.g. Illfang HelmSplitter/Skyfall at 40-50 studs height) and scale vertical tolerance for huge bosses (hipHeight=12.6)!
 		if not geo.ignoreY then
 			local baseH = tonumber(geo.height) or getCombatConsts().hitboxHeight
-			local halfH = math.max(baseH * 0.5 + 3.5, 16.0)
+			local halfH = getHitboxHalfHeight(baseH)
 			if math.abs(localPt.Y) > halfH then return false end
 		end
 
@@ -5564,7 +5668,7 @@ do (function()
 			return d <= rng
 		elseif shape == "ring" then
 			local innerR = math.max((tonumber(geo.innerRadius) or 0) - pad, 0)
-			local outerR = (tonumber(geo.outerRadius) or rng) + pad
+			local outerR = (tonumber(geo.outerRadius) or tonumber(geo.range) or 10) + pad
 			return horizDist >= innerR and horizDist <= outerR
 		elseif shape == "lane" or shape == "box" then
 			local rawRng = tonumber(geo.range) or 10
@@ -5799,7 +5903,22 @@ do (function()
 		return flat.Magnitude > 0.05 and flat.Unit or Vector3.new(1, 0, 0)
 	end
 
-	local function executeDefense(item, now)
+	local function waitForDefenseWindow(item, eta, window, action)
+		if eta <= window then return false end
+		item.skipReason = "Waiting for " .. action .. " window"
+		return true
+	end
+
+	local function captureDefenseState(item, now, window, action)
+		item.windowMs = math.round(window * 1000)
+		item.plannedAction = action
+		if S.parry.recording ~= false then
+			local ok, state = pcall(PE.snapshotCombat, now)
+			item.beforeAction = ok and state or nil
+		end
+	end
+
+	local function executeDefense(item, now, pWin, dWin, jumpWin)
 		if activeClash or activePin then return false end
 		local char = getChar()
 		local hrp = getHRP(char)
@@ -5820,8 +5939,11 @@ do (function()
 		if not cr or not cr:IsA("RemoteEvent") then return false end
 
 		local cc = getCombatConsts()
+		local eta = item.hitAt - now
 		-- 1) Jump-only expanding shockwave rings (Asterius Kingquake / KingsWrath): CANNOT be parried or dodged -> MUST JUMP!
 		if item.jumpOnly == true then
+			if waitForDefenseWindow(item, eta, jumpWin, "jump") then return false end
+			captureDefenseState(item, now, jumpWin, "Jump")
 			releaseBlock()
 			tryFeintCancelBeforeParry(char, cr, now)
 			local st = hum:GetState()
@@ -5838,7 +5960,7 @@ do (function()
 			end
 			PE.jumpingUntil   = math.max(PE.jumpingUntil or 0, now + 0.65)
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, now + 0.45)
-			PE.pushLog("DEF_DDG", getMobDisplayName(item.attacker), item.source, {
+			PE.pushLog("DEF_DDG", getMobDisplayName(item.attacker), item.source, { threat = item,
 				animId = item.animId,
 				hb = item.geoSource,
 				dist = item.dist,
@@ -5894,7 +6016,8 @@ do (function()
 		end
 
 		if action == "Block" and not canParryNow(char, now, item) then
-			if char:GetAttribute("Sheathed") == true and S.farm.autoUnsheathe then
+			if eta <= pWin and not item.requestedUnsheathe and char:GetAttribute("Sheathed") == true and S.farm.autoUnsheathe then
+				item.requestedUnsheathe = true
 				pcall(cr.FireServer, cr, "Sheathe", false)
 			end
 			if (not isDeathblow) and S.parry.mode ~= "Parry Only" and canDodgeNow(char, now) and (not (blockingActive and now < blockReleaseAt) or item.attacker ~= lastParryAttacker or isUnblockable) then
@@ -5913,10 +6036,13 @@ do (function()
 			end
 		end
 
-		local etaLeft = math.max(0, (item.hitAt or now) - now)
+		local window = action == "Dodge" and dWin or pWin
+		if waitForDefenseWindow(item, eta, window, action) then return false end
+		local etaLeft = math.max(0, eta)
 		local attLabel = getMobDisplayName(item.attacker)
 
 		if action == "Dodge" then
+			captureDefenseState(item, now, dWin, "Dodge")
 			releaseBlock()
 			-- Do NOT fire Feint right before Dodge: Dodge cancels swings natively, whereas Feint adds recovery/desync
 			local isCircleAoe = item.geo and (item.geo.shape == "circle" or item.geo.shape == "ring")
@@ -5927,12 +6053,9 @@ do (function()
 			nextDodgeAt = now + cc.dodgeCooldown
 			nextDefense = now + 0.20
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
-			lastDefendedAnimId = (item.animId and item.animId ~= "-") and item.animId or nil
-			if item.attacker and typeof(item.attacker) == "Instance" then
-				lastHandledByAttacker[item.attacker] = now
-			end
+
 			PE.totalDodges = PE.totalDodges + 1
-			PE.pushLog("DEF_DDG", attLabel, item.source, {
+			PE.pushLog("DEF_DDG", attLabel, item.source, { threat = item,
 				animId = item.animId,
 				hb = item.geoSource,
 				dist = item.dist,
@@ -5941,6 +6064,7 @@ do (function()
 			notifyAP("Dodge", attLabel, item.source, etaLeft, isUnparryable and "Unparryable" or (isUnblockable and "Unblockable" or nil))
 			return true
 		else
+			captureDefenseState(item, now, pWin, "Block")
 			-- Extend existing guard / handle multi-boss flank BEFORE snapping faceAttacker (so BackstabDodge dot < 0.45 is reachable!)
 			if blockingActive and not item.noAutoParry then
 				local autoWin = item.autoParryWin or cc.autoParry
@@ -5962,6 +6086,8 @@ do (function()
 						local dot = flatLook.Unit:Dot(toAtt2.Unit)
 						if dot < 0.45 then
 							if (not isDeathblow) and canDodgeNow(char, now) then
+								if waitForDefenseWindow(item, eta, dWin, "BackstabDodge") then return false end
+								captureDefenseState(item, now, dWin, "BackstabDodge")
 								releaseBlock()
 								local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF)
 								local okD = pcall(cr.FireServer, cr, "Dodge", dDir)
@@ -5970,9 +6096,8 @@ do (function()
 									nextDodgeAt = now + cc.dodgeCooldown
 									nextDefense = now + 0.14
 									PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
-									if typeof(item.attacker) == "Instance" then lastHandledByAttacker[item.attacker] = now end
 									PE.totalDodges = PE.totalDodges + 1
-									PE.pushLog("DEF_DDG", attLabel, item.source, { animId = item.animId, hb = item.geoSource, dist = item.dist, note = "BackstabDodge" })
+									PE.pushLog("DEF_DDG", attLabel, item.source, { threat = item, animId = item.animId, hb = item.geoSource, dist = item.dist, note = "BackstabDodge" })
 									notifyAP("Dodge", attLabel, item.source, etaLeft, "BackstabDodge")
 									return true
 								end
@@ -6041,10 +6166,7 @@ do (function()
 			lastParryAt = now
 			lastParryHitAt = item.hitAt or now
 			lastParryAttacker = item.attacker
-			lastDefendedAnimId = (item.animId and item.animId ~= "-") and item.animId or nil
-			if item.attacker and typeof(item.attacker) == "Instance" then
-				lastHandledByAttacker[item.attacker] = now
-			end
+
 			blockReleaseAt = math.max(now + holdSec + pingPad * 0.5, (item.hitAt or now) + 0.10 + pingPad)
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, blockReleaseAt)
 			nextParryAt = (now <= relentlessUntil or item.relentless) and now or (now + (isStunned and cc.stunnedCd or cc.parryCooldown))
@@ -6053,7 +6175,7 @@ do (function()
 			local myTok = blockSeqToken
 
 			PE.totalBlocks = PE.totalBlocks + 1
-			PE.pushLog("DEF_BLK", attLabel, item.source, {
+			PE.pushLog("DEF_BLK", attLabel, item.source, { threat = item,
 				animId = item.animId,
 				hb = item.geoSource,
 				dist = item.dist,
@@ -6062,7 +6184,7 @@ do (function()
 			notifyAP("Parry", attLabel, item.source, etaLeft, isDeathblow and "Deathblow" or nil)
 
 			task.delay(math.max(blockReleaseAt - now, 0.14), function()
-				if isAliveEpoch() and blockSeqToken == myTok then
+				if isAliveEpoch() and blockSeqToken == myTok and os.clock() >= blockReleaseAt then
 					releaseBlock()
 				end
 			end)
@@ -6088,7 +6210,7 @@ do (function()
 		for i = #queue, 1, -1 do
 			local q = queue[i]
 			if q.attacker == spec.attacker then
-				if q.source == spec.source and math.abs(q.hitAt - hitAt) < 0.08 then
+				if q.source == spec.source and not (q.geoSource == "SERVER_AOE" and spec.geoSource == "MOBDATA") and math.abs(q.hitAt - hitAt) < 0.08 then
 					local sameOrigin = (not q.fixedOriginCF) or (not spec.fixedOriginCF) or (q.fixedOriginCF.Position - spec.fixedOriginCF.Position).Magnitude <= 4.0
 					local qStart = q.ringStartAt or q.waveStartAt
 					local sStart = spec.ringStartAt or spec.waveStartAt
@@ -6097,11 +6219,17 @@ do (function()
 						return q
 					end
 				end
-				if q.geoSource == "SERVER_AOE" and spec.geoSource ~= "SERVER_AOE" and q.source == spec.source and math.abs(q.hitAt - hitAt) <= 0.65 then
-					if q.fixedOriginCF and not spec.fixedOriginCF then
-						spec.fixedOriginCF = q.fixedOriginCF
+				if not q.handled and q.geoSource == "SERVER_AOE" and spec.geoSource == "MOBDATA" and q.source == spec.source and math.abs(q.hitAt - hitAt) <= 0.65 then
+					-- Preserve the server center, radius and deadline in either event order.
+					if spec.deathblow then
+						q.deathblow, q.relentless = true, true
+						q.preferDodge, q.unblockable, q.unparryable, q.forceDodge = false, false, false, false
+					elseif not q.deathblow then
+						for _, key in ipairs({"preferDodge", "unblockable", "unparryable", "forceDodge"}) do
+							if spec[key] then q[key] = true end
+						end
 					end
-					table.remove(queue, i)
+					return q
 				end
 			end
 		end
@@ -6113,6 +6241,7 @@ do (function()
 			source            = spec.source or "Attack",
 			animId            = spec.animId or "-",
 			geoSource         = spec.geoSource or "DEFAULT",
+			attackKind        = spec.attackKind,
 			geo               = spec.geo or { shape = "cone", range = 10, angle = 150, offset = 0 },
 			fixedOriginCF     = spec.fixedOriginCF,
 			ringSpeed         = spec.ringSpeed,
@@ -6145,8 +6274,8 @@ do (function()
 		}
 		table.insert(queue, item)
 		if #queue > 64 then
-			table.sort(queue, function(a, b) return a.hitAt < b.hitAt end)
-			table.remove(queue, #queue)
+			table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
+			if table.remove(queue, #queue) == item then return nil end
 		end
 		return item
 	end
@@ -6244,6 +6373,39 @@ do (function()
 	-- ========================================================================
 	-- 5. LIVE GAME REMOTE THREAT LISTENERS (ALL 18 MOB/BOSS KINDS + FULL PVP + CLASH/PIN)
 	-- ========================================================================
+	-- A charge-start event supersedes the forecast. Never postpone an imminent contact.
+	local function syncChargeStart(ch, now, duration)
+		local q = ch.pendingThreat
+		if q and not q.handled and q.hitAt >= now - 0.05 then
+			local early = math.max(ch.startsAt - now, 0)
+			q.hitAt = math.max(now, q.hitAt - early)
+		elseif q and not q.handled then
+			ch.hitFired, ch.pendingThreat = false, nil
+		end
+		ch.startsAt, ch.endsAt = now, now + duration + 0.1
+	end
+
+	-- NPCSwing has no move ID. Only suppress nearby melee candidates for the same actor.
+	local function canCoverReactiveSwing(item)
+		local shape = item.geo and item.geo.shape
+		return not item.jumpOnly and (shape == "lane" or shape == "box" or shape == "cone")
+			and (item.attackKind == nil or item.attackKind == "melee")
+			and not DETACHED_WORLD_SOURCES[item.geoSource]
+	end
+
+	local function swingAlreadyCovered(handle, now, threats, seen, inside)
+		local previous = seen[handle]
+		if previous and math.abs(previous - now) <= 0.12 then return true end
+		for _, q in ipairs(threats) do
+			local eta = q.hitAt - now
+			if q.attacker == handle and not q.handled and canCoverReactiveSwing(q)
+				and eta >= -0.05 and eta <= 0.12 and inside(q, math.max(eta, 0)) then
+				return true
+			end
+		end
+		return false
+	end
+
 	local function handleCombatEvent(evName, ...)
 		if not isAliveEpoch() then return end
 		local now = os.clock()
@@ -6428,7 +6590,8 @@ do (function()
 			local res = tostring(info.result or "")
 			local att = info.attacker
 			local attLabel = getMobDisplayName(att)
-			local deltaMs = (lastParryAt > 0) and math.round((now - lastParryAt) * 1000) or nil
+			local outcome = PE.matchOutcome(att, now, res)
+			local lastDefendedAnimId = outcome.animId ~= "-" and outcome.animId or nil
 
 			if res == "parried" then
 				PE.perfectBlocks = PE.perfectBlocks + 1
@@ -6461,7 +6624,7 @@ do (function()
 					releaseBlock()
 				end
 				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "PARRY", 0) end
-				PE.pushLog("PARRY", att, info.skill or "Melee", { deltaMs = deltaMs })
+				PE.pushLog("PARRY", att, info.skill or "Melee", outcome)
 
 				if (not hasChain) and S.parry.enabled and S.parry.autoCounter and not isFriendlyOrDead(att) and cr then
 					local attHandle = resolveMobHandle(att) or att
@@ -6562,6 +6725,7 @@ do (function()
 						if type(ClientCtx.setFlatFacing) == "function" then
 							ClientCtx.setFlatFacing(ch, acf.Position)
 						end
+						observed.counter = os.clock()
 						pcall(cr.FireServer, cr, "Attack", "Combo1", dir.Unit, seq)
 						LS.playAttackAnim(ch, "Combo1", 1)
 					end)
@@ -6569,17 +6733,18 @@ do (function()
 			elseif res == "dodged" then
 				if info.perfect then
 					PE.perfectDodges = PE.perfectDodges + 1
-					PE.pushLog("PERFECT_DODGE", att, info.skill or "Dodge", { deltaMs = deltaMs })
+					PE.pushLog("PERFECT_DODGE", att, info.skill or "Dodge", outcome)
 				else
-					PE.pushLog("EVADE", att, info.skill or "Dodge", { deltaMs = deltaMs })
+					PE.pushLog("EVADE", att, info.skill or "Dodge", outcome)
 				end
 				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "DODGE", 0) end
 			elseif res == "blocked" then
-				PE.pushLog("BLOCK", att, info.skill or "Block", { deltaMs = deltaMs })
+				PE.pushLog("BLOCK", att, info.skill or "Block", outcome)
 			elseif res == "hit" then
 				PE.totalMisses = PE.totalMisses + 1
 				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "HIT", -0.04) end
-				PE.pushLog("HIT", att, info.skill or "Hit", { deltaMs = deltaMs, note = info.guardBreak and "GuardBreak" or nil })
+				outcome.note = info.guardBreak and "GuardBreak" or nil
+				PE.pushLog("HIT", att, info.skill or "Hit", outcome)
 			end
 			return
 		end
@@ -6629,9 +6794,6 @@ do (function()
 			end
 
 			local totalWindup = windup + (type(extraHold) == "number" and extraHold or 0)
-			if typeof(handle) == "Instance" then
-				lastTelegraphByAttacker[handle] = now + totalWindup
-			end
 
 			-- 4-way defense flags (BestiaryWindow:1549-1600):
 			local isDeathblow   = (atk and (atk.isDeathblow or atk.deathblow ~= nil)) or (tellStr == "deathblow")
@@ -7056,6 +7218,7 @@ do (function()
 						attacker     = handle,
 						source       = moveLabel .. "#" .. hIdx,
 						geoSource    = "MOBCLIP_MULTI",
+						attackKind   = atk and atk.kind,
 						geo          = geo,
 						hitAt        = now + totalWindup + delta,
 						forceDodge   = (not isDeathblow) and isUnparryable,
@@ -7077,6 +7240,7 @@ do (function()
 						attacker     = handle,
 						source       = moveLabel .. "#" .. hIdx,
 						geoSource    = "MOBDATA_MULTI",
+						attackKind   = atk and atk.kind,
 						geo          = geo,
 						hitAt        = now + totalWindup + (hIdx - 1) * intv,
 						forceDodge   = (not isDeathblow) and isUnparryable,
@@ -7096,6 +7260,7 @@ do (function()
 					attacker     = handle,
 					source       = moveLabel,
 					geoSource    = atk and "MOBDATA" or "TELEGRAPH_GENERIC",
+					attackKind   = atk and atk.kind,
 					geo          = geo,
 					hitAt        = now + totalWindup,
 					forceDodge   = (not isDeathblow) and isUnparryable,
@@ -7118,8 +7283,7 @@ do (function()
 			if not actorAllowed(handle) then return end
 			local existing = activeCharges[handle]
 			if existing then
-				existing.startsAt = now
-				existing.endsAt = now + dur + 0.1
+				syncChargeStart(existing, now, dur)
 			else
 				local fExt = getMobBodyExtents(handle)
 				activeCharges[handle] = {
@@ -7177,15 +7341,7 @@ do (function()
 		if evName == "NPCSwing" then
 			local handle = resolveMobHandle(args[1]) or args[1]
 			if not actorAllowed(handle) then return end
-			if typeof(handle) == "Instance" then
-				local lastH = lastHandledByAttacker[handle]
-				if lastH and (now - lastH) < 0.85 then return end
-				local lastT = lastTelegraphByAttacker[handle]
-				if lastT and math.abs(now - lastT) < 0.55 then return end
-			end
-			for _, q in ipairs(queue) do
-				if q.attacker == handle and (q.hitAt - now) < 0.45 then return end
-			end
+			if swingAlreadyCovered(handle, now, queue, lastSwingCoverage, threatInside) then return end
 			enqueueThreat({
 				attacker  = handle,
 				source    = evName,
@@ -7216,7 +7372,7 @@ do (function()
 					if directAtk then
 						isDeathblow   = isDeathblow or directAtk.isDeathblow == true
 						isUnparryable = (not isDeathblow) and directAtk.unparryable == true
-						isPreferDodge = (not isDeathblow) and (isUnparryable or directAtk.preferDodge == true)
+						isPreferDodge = (not isDeathblow) and (isPreferDodge or isUnparryable or directAtk.preferDodge == true)
 						isUnblock     = (not isDeathblow) and (isPreferDodge or directAtk.unblockable == true)
 					elseif type(mId) == "string" and type(PE.getMobAttackMap) == "function" then
 						local atkMap = PE.getMobAttackMap(mId, isFP)
@@ -7228,7 +7384,7 @@ do (function()
 									local relSc = (a.defScale and a.defScale > 0) and (sc / a.defScale) or 1
 									if ar and (math.abs(radius - ar) <= 1.2 or math.abs(radius - (ar * relSc)) <= 1.5) then
 										isUnparryable = a.unparryable == true
-										isPreferDodge = isUnparryable or a.preferDodge == true
+										isPreferDodge = (not isDeathblow) and (isPreferDodge or isUnparryable or a.preferDodge == true)
 										isUnblock     = true
 										break
 									end
@@ -7241,13 +7397,14 @@ do (function()
 				-- Refine eligible Telegraph/Ricochet/Leap/Tempest-crash threats OR spatially identical SERVER_AOE (<= 4 studs) so multi-AoEs NEVER overwrite each other!
 				for _, q in ipairs(queue) do
 					if not q.handled and q.attacker == resolvedSrc then
-						local isTelegraphRefine = (
+						local sameMove = type(aoeAtkId) ~= "string" or aoeAtkId == "" or q.source == aoeAtkId
+						local isTelegraphRefine = (sameMove or q.geoSource ~= "MOBDATA") and (
 							q.geoSource == "MOBDATA_RICOCHET"
 							or q.geoSource == "MOBDATA_LEAP"
 							or q.geoSource == "MOBDATA"
 							or (q.geoSource == "BOSS_TEMPEST" and q.leapOriginPredict == true)
 						) and (q.geoSource == "MOBDATA_RICOCHET" or math.abs(q.hitAt - aoeHitAt) <= 0.65)
-						local isSameSpotAoE = (q.geoSource == "SERVER_AOE") and q.fixedOriginCF and (q.fixedOriginCF.Position - pos).Magnitude <= 4.0 and math.abs(q.hitAt - aoeHitAt) <= 0.45
+						local isSameSpotAoE = sameMove and (q.geoSource == "SERVER_AOE") and q.fixedOriginCF and (q.fixedOriginCF.Position - pos).Magnitude <= 4.0 and math.abs(q.hitAt - aoeHitAt) <= 0.45
 						if isTelegraphRefine or isSameSpotAoE then
 							q.geoSource = "SERVER_AOE"
 							q.fixedOriginCF = CFrame.new(pos)
@@ -7902,7 +8059,8 @@ do (function()
 				local spd = remFlight and (dist / remFlight) or ((evName == "NPCHammerThrow") and 170 or 120)
 				if dist > 1 then
 					local flyDur = remFlight or (dist / spd)
-					activeProjectiles["ham_" .. tostring(nextSeq + 1)] = {
+					-- Local entries have no shot ID; use a unique identity per event.
+					activeProjectiles[{}] = {
 						shooter = actor, weaponId = "HammerThrow", origin = fromPos,
 						vel = delta.Unit * spd, gravity = 0, bornAt = now,
 						expiresAt = now + flyDur + 0.45,
@@ -8188,6 +8346,8 @@ do (function()
 					table.clear(queue)
 					table.clear(activeCharges)
 					table.clear(activeWhirls)
+					table.clear(activeProjectiles)
+					PE.clearPendingLogs()
 					releaseBlock()
 				end
 			end))
@@ -8239,12 +8399,27 @@ do (function()
 		table.clear(hitboxParts)
 		if hitboxHolder then pcall(function() hitboxHolder:Destroy() end); hitboxHolder = nil end
 	end
-	regCleanup(clearHitboxes)
 
 	local COL_SAFE    = Color3.fromRGB(52, 211, 153)
 	local COL_INSIDE  = Color3.fromRGB(251, 191, 36)
 	local COL_ARMED   = Color3.fromRGB(56, 189, 248)
 	local COL_DODGE   = Color3.fromRGB(244, 63, 94)
+
+	local function getChargeTrace(handle, ch)
+		local acf = getActorCF(handle)
+		if not acf then return nil end
+		local rawVel = getActorVel(handle)
+		local flatRawVel = Vector3.new(rawVel.X, 0, rawVel.Z)
+		local flatLook = Vector3.new(acf.LookVector.X, 0, acf.LookVector.Z)
+		local dir = (flatRawVel.Magnitude >= (ch.speed * 0.45)) and flatRawVel.Unit
+			or (flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1))
+		return acf.Position + dir * (ch.frontExt or 0), dir * math.max(flatRawVel.Magnitude, ch.speed),
+			math.clamp(ch.width * 0.45, 3.8, 14.0)
+	end
+
+	local function getChargeLookahead(parryWin)
+		return math.max(0.95, parryWin + 0.50)
+	end
 
 	local function updateHitboxVisuals(now, parryWin)
 		if not S.parry.showHitboxes or not S.parry.enabled then
@@ -8258,13 +8433,6 @@ do (function()
 				local baseCF = item.fixedOriginCF or getActorCF(item.attacker)
 				if baseCF then
 					local cf = applyGeoOffsetCF(baseCF, item.geo)
-					-- Ground giant-boss hitboxes to arena floor (subtract RootHeight, e.g. Illfang RootHeight=18.9 so boxes don't float 19 studs in the air!)
-					if (not item.fixedOriginCF) and typeof(item.attacker) == "Instance" then
-						local rootH = tonumber(item.attacker:GetAttribute("RootHeight")) or 3.0
-						if rootH > 4.5 then
-							cf = CFrame.new(cf.Position.X, cf.Position.Y - (rootH - 3.0), cf.Position.Z) * cf.Rotation
-						end
-					end
 					seen[item.seq] = true
 					local eta = math.max(item.hitAt - now, 0)
 					local inside = threatInside(item, eta)
@@ -8279,21 +8447,6 @@ do (function()
 						p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
 						p.Material = Enum.Material.ForceField
 						p.Transparency = 0.62
-						local g = item.geo or {}
-						if g.shape == "circle" or g.shape == "sphere" or g.shape == "ring" or g.shape == "aoe" then
-							p.Shape = Enum.PartType.Cylinder
-							local r = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
-							p.Size = Vector3.new(2.2, r * 2, r * 2)
-						elseif g.shape == "lane" or g.shape == "box" then
-							local rawRng = tonumber(g.range) or 10
-							local _, effWid, zMin, zMax, boxH = getLaneBoxBounds(g, 0)
-							local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 12) and 7.5 or 0
-							p.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max((zMax + bossRearPad) - zMin, 2))
-						else
-							local rng = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
-							local wid = (tonumber(g.width) or 8) + (tonumber(S.parry.extraRange) or 3.5)
-							p.Size = Vector3.new(wid, 5, rng)
-						end
 						local lbl = nil
 						if S.parry.hitboxShowLabels then
 							local bb = Instance.new("BillboardGui")
@@ -8317,23 +8470,31 @@ do (function()
 					entry.part.Color = col
 					entry.part.Transparency = inside and 0.45 or 0.75
 					local g = item.geo or {}
+					local isRound = g.shape == "circle" or g.shape == "sphere" or g.shape == "ring" or g.shape == "aoe"
+					entry.part.Shape = isRound and Enum.PartType.Cylinder or Enum.PartType.Block
 					if g.shape == "ring" and item.ringSpeed and item.ringStartAt then
 						local rNow = item.ringInward
 							and math.max((item.ringStartR or tonumber(g.range) or 150) - (now - item.ringStartAt) * item.ringSpeed, 2)
 							or math.max((now - item.ringStartAt) * item.ringSpeed, 2)
 						entry.part.Size = Vector3.new(2.2, rNow * 2, rNow * 2)
 						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
-					elseif g.shape == "circle" or g.shape == "sphere" or g.shape == "aoe" then
-						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
+					elseif g.shape == "circle" or g.shape == "sphere" or g.shape == "aoe" or g.shape == "ring" then
+						local ring = g.shape == "ring"
+						local radius = (ring and tonumber(g.outerRadius) or tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
+						local center = ring and cf or cf * CFrame.new(0, 0, -(tonumber(g.offset) or 0))
+						entry.part.Size = Vector3.new(2.2, radius * 2, radius * 2)
+						entry.part.CFrame = CFrame.new(center.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
 					elseif g.shape == "lane" or g.shape == "box" then
 						local rawRng = tonumber(g.range) or 10
 						local _, effWid, zMin, zMax, boxH = getLaneBoxBounds(g, 0)
 						local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 12) and 7.5 or 0
 						local adjZMax = zMax + bossRearPad
-						entry.part.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(adjZMax - zMin, 2))
+						entry.part.Size = Vector3.new(effWid, g.ignoreY and 5 or 2 * getHitboxHalfHeight(boxH), math.max(adjZMax - zMin, 2))
 						entry.part.CFrame = cf * CFrame.new(0, 0, (zMin + adjZMax) * 0.5)
 					else
 						local rng = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
+						local wid = (tonumber(g.width) or 8) + (tonumber(S.parry.extraRange) or 3.5)
+						entry.part.Size = Vector3.new(wid, 5, rng)
 						entry.part.CFrame = cf * CFrame.new(0, 0, -rng * 0.5 - (g.offset or 0))
 					end
 					if entry.label then
@@ -8343,8 +8504,36 @@ do (function()
 							or ((item.forceDodge or item.preferDodge) and "DODGE")
 							or (inside and "IN" or "OUT")
 						entry.label.TextColor3 = col
+						if item.geoSource == "SWEPT_CHARGE_TTC" then tag = "TTC zone " .. tag
+						elseif g.shape == "ring" then tag = "RIM " .. tag
+						elseif g.ignoreY then tag = tag .. " / XZ" end
 						entry.label.Text = string.format("%s · %.2fs [%s]", tostring(item.source), eta, tag)
 					end
+				end
+			end
+		end
+		-- Flat purple box bounds the solver sweep; the circular TTC zone is separate.
+		for handle, ch in pairs(activeCharges) do
+			if now >= ch.startsAt - math.max(0.30, parryWin + 0.12) and now < ch.endsAt then
+				local origin, vel, rad = getChargeTrace(handle, ch)
+				if origin and vel.Magnitude > 0.01 then
+					seen[ch] = true
+					local entry = hitboxParts[ch]
+					if not entry then
+						local part = Instance.new("Part")
+						part.Name = "ChargeSweepBounds"
+						part.Anchored = true; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false; part.CastShadow = false
+						part.Color = Color3.fromRGB(167, 139, 250)
+						part.Transparency = 0.72
+						part.Parent = holder
+						entry = { part = part }
+						hitboxParts[ch] = entry
+					end
+					local delta = vel * getChargeLookahead(parryWin)
+					local center = origin + delta * 0.5
+					local band = 2 * (rad + 2.2)
+					entry.part.Size = Vector3.new(band, 0.35, delta.Magnitude + band)
+					entry.part.CFrame = CFrame.lookAt(center, center + vel)
 				end
 			end
 		end
@@ -8359,8 +8548,12 @@ do (function()
 	-- ========================================================================
 	-- 7. HIGH-RESPONSIVENESS PRIORITY SCHEDULER (RenderStepped)
 	-- ========================================================================
-	regConn(RunService.RenderStepped:Connect(function()
+	regConn(RunService.RenderStepped:Connect(function(dt)
 		if not isAliveEpoch() then return end
+		PE.frameMs = math.round(dt * 1000)
+		if PE.frameMs >= 100 then
+			PE.lastStallAt, PE.lastStallMs = os.clock(), PE.frameMs
+		end
 		local now = os.clock()
 
 		if blockingActive and now >= blockReleaseAt then
@@ -8413,18 +8606,10 @@ do (function()
 			if now >= ch.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
 				activeCharges[handle] = nil
 			elseif now >= ch.startsAt - math.max(0.30, parryOpenWindow + 0.12) and not ch.hitFired then
-				local acf = getActorCF(handle)
-				if acf then
-					local rawVel = getActorVel(handle)
-					local flatRawVel = Vector3.new(rawVel.X, 0, rawVel.Z)
-					local flatLook = Vector3.new(acf.LookVector.X, 0, acf.LookVector.Z)
-					local dir = (flatRawVel.Magnitude >= (ch.speed * 0.45)) and flatRawVel.Unit or (flatLook.Magnitude > 0.05 and flatLook.Unit or Vector3.new(0, 0, -1))
-					local chargeVel = dir * math.max(flatRawVel.Magnitude, ch.speed)
+				local frontPos, chargeVel, effRad = getChargeTrace(handle, ch)
+				if frontPos then
 					local waitBeforeStart = math.max(0, ch.startsAt - now)
-					local frontShift = ch.frontExt or 0
-					local frontPos = acf.Position + dir * frontShift
-					local effRad = math.clamp(ch.width * 0.45, 3.8, 14.0)
-					local chargeLookahead = math.max(0.95, parryOpenWindow + 0.50)
+					local chargeLookahead = getChargeLookahead(parryOpenWindow)
 					local ttc = computeChargeTTC2D(frontPos, chargeVel, effRad, hrp.Position, hrp.AssemblyLinearVelocity, 2.2, chargeLookahead, 24)
 					local effTtc = ttc and (ttc + waitBeforeStart) or nil
 					local dXZ = Vector3.new(frontPos.X - hrp.Position.X, 0, frontPos.Z - hrp.Position.Z).Magnitude
@@ -8432,8 +8617,7 @@ do (function()
 						effTtc = math.min(effTtc or waitBeforeStart, waitBeforeStart)
 					end
 					if effTtc and effTtc <= (parryOpenWindow + 0.07) then
-						ch.hitFired = true
-						enqueueThreat({
+						local queued = enqueueThreat({
 							attacker    = handle,
 							source      = ch.source,
 							geoSource   = "SWEPT_CHARGE_TTC",
@@ -8444,6 +8628,8 @@ do (function()
 							unblockable = ch.unblockable == true,
 							unparryable = ch.unparryable == true,
 						})
+						ch.pendingThreat = queued
+						ch.hitFired = queued ~= nil
 					end
 				end
 			end
@@ -8500,7 +8686,11 @@ do (function()
 
 		-- Prune expired queue entries
 		for i = #queue, 1, -1 do
-			if queue[i].handled or queue[i].hitAt < (now - 0.12) then
+			local old = queue[i]
+			if old.handled or old.hitAt < (now - 0.12) then
+				if not old.handled and S.parry.logSkips then
+					PE.pushLog("SKIP", old.attacker, old.source, { threatId = old.seq, hb = old.geoSource, note = old.skipReason or "Expired before evaluation" })
+				end
 				table.remove(queue, i)
 			end
 		end
@@ -8521,7 +8711,7 @@ do (function()
 			end
 		end
 
-		table.sort(queue, function(a, b) return a.hitAt < b.hitAt end)
+		table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
 
 		-- Continuous facing lock (skipped while in Clash/Pin):
 		-- 1) While actively blocking, keep HRP facing lastParryAttacker every frame so nothing turns our back mid-parry.
@@ -8563,19 +8753,27 @@ do (function()
 				local eta = item.hitAt - now
 				local pWin = item.serverSynced and parryOpenWindowSrv or (item.geoSource == "SERVER_AOE" and parryOpenWindowAoe or parryOpenWindow)
 				local dWin = item.serverSynced and dodgeOpenWindowSrv or dodgeOpenWindow
-				local triggerWin = item.jumpOnly and math.clamp(0.20 + pingComp * 0.35, 0.18, 0.45)
-					or ((item.unparryable or item.forceDodge or (item.preferDodge and S.parry.dodgeUnblockables)) and dWin or pWin)
-				if eta <= triggerWin and eta >= -0.05 then
+				local jumpWin = math.clamp(0.20 + pingComp * 0.35, 0.18, 0.45)
+				-- This is only an evaluation horizon. The chosen action owns its deadline.
+				local horizon = item.jumpOnly and jumpWin or math.max(pWin, dWin)
+				if eta <= horizon and eta >= -0.05 then
 					if threatInside(item, math.max(eta, 0)) then
-						local fired = executeDefense(item, now)
+						item.skipReason = nil
+						local fired = executeDefense(item, now, pWin, dWin, jumpWin)
+						if not fired and not item.skipReason then item.skipReason = "Defense declined" end
 						if fired then
 							item.handled = true
+							if item.attacker and canCoverReactiveSwing(item) then
+								lastSwingCoverage[item.attacker] = item.hitAt
+							end
 							if item.jumpOnly == true then
 								break
 							else
 								nonJumpFired = true
 							end
 						end
+					else
+						item.skipReason = "Outside predicted hitbox"
 					end
 				end
 			end
@@ -8797,43 +8995,45 @@ do (function()
 		return sg
 	end
 
-	regConn(LocalPlayer.CharacterAdded:Connect(function()
-		if not isAliveEpoch() then return end
-		releaseBlock()
-		lastParrySuccessAt = -10
-		activePin = false
-		PE.activePin = false
-		activeClash = false
-		activeClashFoe = nil
-		PE.activeClash = false
-		PE.jumpingUntil = 0
-		clashToken = clashToken + 1
-		if clashConn then
-			pcall(clashConn.Disconnect, clashConn)
-			clashConn = nil
-		end
+	-- A toggle is not a new character: preserve cooldowns and live pin/clash state.
+	function PE.clearPending()
+		PE.clearPendingLogs()
 		table.clear(queue)
 		table.clear(activeCharges)
 		table.clear(activeWhirls)
+		table.clear(activeProjectiles)
 		table.clear(rawHandleVel)
-	end))
-
-	regCleanup(function()
+		table.clear(lastSwingCoverage)
+		PE.defendingUntil, PE.jumpingUntil = 0, 0
+		clearHitboxes()
 		releaseBlock()
-		lastParrySuccessAt = -10
-		activePin = false
-		PE.activePin = false
-		activeClash = false
-		activeClashFoe = nil
-		PE.activeClash = false
-		PE.jumpingUntil = 0
+	end
+
+	local function resetCharacterState()
+		table.clear(observed)
+		PE.lastStallAt, PE.lastStallMs = nil, nil
 		clashToken = clashToken + 1
 		if clashConn then
 			pcall(clashConn.Disconnect, clashConn)
 			clashConn = nil
 		end
-		table.clear(activeCharges)
-		table.clear(activeWhirls)
+		activeClash, PE.activeClash = false, false
+		activePin, PE.activePin = false, false
+		activeClashFoe, activeClashEndsAt, lastPinPulse = nil, 0, 0
+		nextDefense, nextParryAt, nextDodgeAt, relentlessUntil = 0, 0, 0, 0
+		lastParryAt, lastParryHitAt, blockReleaseAt = -10, 0, 0
+		lastParryAttacker = nil
+		localAttackKind, localAttackFeintUntil = nil, 0
+		nextFeintAt.m1, nextFeintAt.heavy, nextFeintAt.skill = 0, 0, 0
+		PE.clearPending()
+	end
+
+	regConn(LocalPlayer.CharacterAdded:Connect(function()
+		if isAliveEpoch() then resetCharacterState() end
+	end))
+
+	regCleanup(function()
+		resetCharacterState()
 		if parryHudGui then pcall(function() parryHudGui:Destroy() end) end
 	end)
 
@@ -19375,7 +19575,11 @@ do (function()
 			local tgParry = gbL:AddToggle("ParryEnabled", {
 				Text = "Auto Parry", Default = S.parry.enabled,
 				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp & all anims",
-				Callback = function(v) S.parry.enabled = v end,
+				Callback = function(v)
+					local wasEnabled = S.parry.enabled
+					S.parry.enabled = v
+					if wasEnabled and not v then PE.clearPending() end
+				end,
 			})
 			ClientCtx.Toggles.ParryEnabled = tgParry
 			tgParry:AddKeyPicker("ParryKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Parry" })
@@ -19401,13 +19605,14 @@ do (function()
 
 			gbL:AddToggle("ParryShowHitboxes", {
 				Text = "3D Hitbox Visualizer", Default = S.parry.showHitboxes,
+				Tooltip = "Local prediction only. Purple bounds show charge sweep; TTC zone is the queued candidate.",
 				Callback = function(v) S.parry.showHitboxes = v end,
 			})
 			gbL:AddDivider("Telemetry")
 			ui.lblParryStats = gbL:AddLabel("Parry: 0 | Dodge: 0 | Hit: 0 | Ping: 0ms", true)
 
 			gbR:AddSlider("ParryRange", {
-				Text = "Detect Range", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = "m",
+				Text = "Detection buffer (+125 studs)", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = " studs",
 				Callback = function(v) S.parry.range = v end,
 			})
 
@@ -19418,8 +19623,8 @@ do (function()
 			local depAdv = gbR:AddDependencyBox()
 			depAdv:SetupDependencies({ { tgAdvTiming, true } })
 			depAdv:AddSlider("ParryLeadMs", { Text = "Timing Lead", Default = S.parry.leadMs, Min = 0, Max = 160, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.leadMs = v end })
-			depAdv:AddSlider("ParryHoldMs", { Text = "Guard Hold", Default = S.parry.holdMs, Min = 120, Max = 350, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.holdMs = v end })
-			depAdv:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = "m", Callback = function(v) S.parry.extraRange = v end })
+			depAdv:AddSlider("ParryHoldMs", { Text = "Guard Hold", Default = S.parry.holdMs, Min = 140, Max = 350, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.holdMs = v end })
+			depAdv:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = " studs", Callback = function(v) S.parry.extraRange = v end })
 
 			local tgDebug = gbR:AddToggle("ParryDebugMenu", {
 				Text = "Telemetry & Logs", Default = false,
@@ -19427,6 +19632,8 @@ do (function()
 			})
 			local depDebug = gbR:AddDependencyBox()
 			depDebug:SetupDependencies({ { tgDebug, true } })
+			depDebug:AddToggle("ParryCombatState", { Text = "Combat state snapshots", Default = S.parry.recording, Callback = function(v) S.parry.recording = v end })
+			depDebug:AddToggle("ParryLogSkips", { Text = "Log skipped / expired threats", Default = S.parry.logSkips, Callback = function(v) S.parry.logSkips = v end })
 			bindFlags(depDebug, "ParryDebugOpts", "Display", S.parry, {
 				{ "Response Alerts", "notifyResponse" },
 				{ "Telemetry HUD", "logHud" },
