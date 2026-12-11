@@ -152,6 +152,7 @@ do (function()
 	local activePin = false
 	local activeClash = false
 	local activeClashFoe = nil
+	local activeClashEndsAt = 0
 	local clashToken = 0
 	local clashConn = nil
 	local lastPinPulse = 0
@@ -1077,12 +1078,17 @@ do (function()
 			local isMe1 = (char and a1 == char) or (a1 == LocalPlayer)
 			local isMe2 = (char and a2 == char) or (a2 == LocalPlayer)
 			if isMe1 or isMe2 then
-				if activeClash then return end
+				if activeClash and os.clock() < activeClashEndsAt then return end
 				local foe = isMe1 and a2 or a1
+				local clashDur = math.clamp(tonumber(args[3]) or 5.5, 0.8, 12.0)
 				activeClash = true
 				activeClashFoe = foe
+				activeClashEndsAt = os.clock() + clashDur + 0.8
 				PE.activeClash = true
-				releaseBlock()
+				-- Clear block state locally ONLY (never FireServer("Block", false) when ClashStart arrives, matching CombatClient.stopBlock!)
+				blockingActive = false
+				lastParrySuccessAt = -10
+				blockSeqToken = blockSeqToken + 1
 				cancelAttackerThreats(resolveMobHandle(foe) or foe, "ClashStart")
 				clashToken = clashToken + 1
 				local myToken = clashToken
@@ -1097,7 +1103,8 @@ do (function()
 						-- Ring QTE Clash: arcs[i] = { passServerTime, halfWindow, width }
 						-- Use RenderStepped synced to Workspace:GetServerTimeNow() (same clock as CombatHUD.ringStep)
 						-- so narrow 34-degree (+/-28ms) late pips never drift out of window.
-						local fromIdx = (isMe1 and type(ringData.from) == "number") and ringData.from or 1
+						local fromIdx = (isMe1 and type(ringData.from) == "number") and math.max(1, math.floor(ringData.from)) or 1
+						local ringStartSrv = (type(ringData.start) == "number") and ringData.start or 0
 						local clashQueue = {}
 						for i = fromIdx, #ringData.arcs do
 							local arc = ringData.arcs[i]
@@ -1110,7 +1117,7 @@ do (function()
 						end
 						local qIdx = 1
 						local hud = LS.ccMod("CombatHUD")
-						local safetyEnd = os.clock() + math.clamp(tonumber(args[3]) or 5.5, 1.0, 12.0) + 1.0
+						local safetyEnd = os.clock() + clashDur + 1.0
 						clashConn = RunService.RenderStepped:Connect(function()
 							if (not isAliveEpoch()) or (not activeClash) or clashToken ~= myToken or os.clock() > safetyEnd or qIdx > #clashQueue then
 								if clashConn then
@@ -1123,8 +1130,8 @@ do (function()
 							local cur = clashQueue[qIdx]
 							local nowSrv = Workspace:GetServerTimeNow()
 							local lead = math.min(cur.half * 0.35, 0.018)
-							if nowSrv >= (cur.pass - lead) then
-								local pressT = math.clamp(nowSrv, cur.pass - cur.half * 0.5, cur.pass + cur.half * 0.5)
+							if nowSrv >= math.max(cur.pass - lead, ringStartSrv) then
+								local pressT = math.clamp(nowSrv, math.max(ringStartSrv, cur.pass - cur.half * 0.5), cur.pass + cur.half * 0.5)
 								if hud and type(hud.clashPress) == "function" then
 									pcall(hud.clashPress, pressT)
 								end
@@ -1165,7 +1172,6 @@ do (function()
 						regConn(clashConn)
 					else
 						-- Classic Mash Clash (CombatHUD.ringOn() == false): fire ClashPress every 0.06s until ClashEnd
-						local clashDur = math.clamp(tonumber(args[3]) or 4.0, 0.5, 10.0)
 						task.spawn(function()
 							local endT = os.clock() + clashDur + 0.3
 							while isAliveEpoch() and activeClash and clashToken == myToken and S.parry.enabled and S.parry.autoClash and os.clock() < endT do
@@ -1174,7 +1180,7 @@ do (function()
 							end
 						end)
 					end
-					PE.pushLog("CLASH", foe, "ClashStart", { note = (type(ringData) == "table" and type(ringData.arcs) == "table") and ("RingQTE x" .. tostring(#ringData.arcs)) or "MashClash" })
+					PE.pushLog("CLASH", foe, "ClashStart", { note = (type(ringData) == "table" and type(ringData.arcs) == "table") and ("RingQTE x" .. tostring(#ringData.arcs) .. " from=" .. tostring(ringData.from or 1)) or "MashClash" })
 				end
 			end
 			return
@@ -1183,14 +1189,17 @@ do (function()
 			return
 		end
 		if evName == "ClashEnd" then
-			-- Verify participant/foe belongs to OUR active clash so teammates ending their clash never cross-kill ours!
+			-- Verify participant/foe belongs to OUR active clash (resolving handles/models) so teammates ending their clash never cross-kill ours!
 			if not activeClash then return end
 			local char = getChar()
 			local foe, participants = args[1], args[2]
-			local mine = (char and foe == char) or (activeClashFoe ~= nil and foe == activeClashFoe)
+			local activeH = activeClashFoe and (resolveMobHandle(activeClashFoe) or activeClashFoe) or nil
+			local foeH = foe and (resolveMobHandle(foe) or foe) or nil
+			local mine = (char and foe == char) or (foe == LocalPlayer) or (activeH ~= nil and foeH == activeH)
 			if (not mine) and char and type(participants) == "table" then
 				for _, p in ipairs(participants) do
-					if p == char or p == LocalPlayer then
+					local pH = resolveMobHandle(p) or p
+					if p == char or p == LocalPlayer or (activeH ~= nil and pH == activeH) then
 						mine = true
 						break
 					end
@@ -1199,6 +1208,7 @@ do (function()
 			if not mine and activeClashFoe ~= nil then return end
 			activeClash = false
 			activeClashFoe = nil
+			activeClashEndsAt = 0
 			PE.activeClash = false
 			clashToken = clashToken + 1
 			if clashConn then
@@ -3176,6 +3186,17 @@ do (function()
 		if blockingActive and now >= blockReleaseAt then
 			releaseBlock()
 		end
+		if activeClash and activeClashEndsAt > 0 and now > activeClashEndsAt then
+			activeClash = false
+			activeClashFoe = nil
+			activeClashEndsAt = 0
+			PE.activeClash = false
+			clashToken = clashToken + 1
+			if clashConn then
+				pcall(clashConn.Disconnect, clashConn)
+				clashConn = nil
+			end
+		end
 
 		-- Auto Pin masher
 		if activePin and S.parry.enabled and S.parry.autoPin and (now - lastPinPulse) >= 0.09 then
@@ -3227,7 +3248,7 @@ do (function()
 					local ttc = computeChargeTTC2D(frontPos, chargeVel, effRad, hrp.Position, hrp.AssemblyLinearVelocity, 2.2, chargeLookahead, 24)
 					local effTtc = ttc and (ttc + waitBeforeStart) or nil
 					local dXZ = Vector3.new(frontPos.X - hrp.Position.X, 0, frontPos.Z - hrp.Position.Z).Magnitude
-					if math.abs(frontPos.Y - hrp.Position.Y) <= 24 and now >= ch.startsAt - (parryOpenWindow + 0.05) and dXZ <= math.clamp(ch.width * 0.45 + 5.0, 9.0, 18.0) then
+					if math.abs(frontPos.Y - hrp.Position.Y) <= 24 and waitBeforeStart <= 0.16 and now >= ch.startsAt - math.min(parryOpenWindow, 0.22) and dXZ <= math.clamp(ch.width * 0.5 + 1.5, 4.0, 10.0) then
 						effTtc = math.min(effTtc or waitBeforeStart, waitBeforeStart)
 					end
 					if effTtc and effTtc <= (parryOpenWindow + 0.07) then

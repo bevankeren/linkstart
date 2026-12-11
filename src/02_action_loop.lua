@@ -418,17 +418,19 @@ do (function()
 		end
 		if pe and S.parry and S.parry.enabled then
 			if type(pe.getSoonestIncomingEta) == "function" then
-				-- Weapon-speed-aware M1 hold inside Boss Room: slow Greatsword/Greathammer (SwingSpeed 0.82) lock out Block(true) if started right before an attack!
+				local wt = tostring(LocalPlayer:GetAttribute("WeaponType") or "")
+				-- Weapon-speed-aware M1 hold: slow Greatsword/Greathammer (0.83-0.91s total swing) lock out Block(true)/Dodge if started right before an attack!
 				if inBoss then
-					local wt = tostring(LocalPlayer:GetAttribute("WeaponType") or "")
 					local bossHold = (wt == "Greatsword" or wt == "Greathammer") and 0.58
 						or ((wt == "Spear" or wt == "Katana") and 0.30 or 0.16)
 					if pe.getSoonestIncomingEta(bossHold) ~= nil then
 						return
 					end
 				else
+					local ovHold = (wt == "Greatsword" or wt == "Greathammer") and 0.85
+						or ((wt == "Spear" or wt == "Katana") and 0.65 or 0.56)
 					local pingPad = (type(pe.getPingCompSec) == "function" and math.clamp(pe.getPingCompSec() * 0.65, 0, 0.30)) or 0
-					if pe.getSoonestIncomingEta(0.56 + pingPad) ~= nil then
+					if pe.getSoonestIncomingEta(ovHold + pingPad) ~= nil then
 						return
 					end
 				end
