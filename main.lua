@@ -3654,8 +3654,10 @@ do (function()
 		local wantSkills = S.farm.autoSkills or (S.level and S.level.enabled and S.level.autoSkills ~= false)
 		if wantSkills and now >= Combat.nextSkillAt then
 			local hs = LS.ps("HotbarState")
+			local cc = LS.shared("CombatConfig")
 			local wType = LocalPlayer:GetAttribute("WeaponType")
 			local sp = tonumber(LocalPlayer:GetAttribute("SP")) or 0
+			local baseSpCost = (cc and type(cc.SP) == "table" and tonumber(cc.SP.skillCost)) or 25
 			if hs and type(hs.skillAt) == "function" and sp >= 1 then
 				local order = {}
 				local seen = {}
@@ -3679,7 +3681,17 @@ do (function()
 					local slot = order[idx]
 					if allowAllSlots or S.farm.skillSlots[tostring(slot)] then
 						local sk = hs.skillAt(slot)
-						local spCost = sk and (tonumber(sk.sp) or tonumber(sk.cost) or 1) or 1
+						local spCost = baseSpCost
+						if sk then
+							if cc and type(cc.skillCost) == "function" then
+								local okC, cVal = pcall(cc.skillCost, LocalPlayer, sk)
+								if okC and type(cVal) == "number" and cVal > 0 then
+									spCost = cVal
+								end
+							elseif tonumber(sk.sp) or tonumber(sk.cost) then
+								spCost = tonumber(sk.sp) or tonumber(sk.cost)
+							end
+						end
 						local isOpen = sk and (type(sk.skillOpen) ~= "function" or select(2, pcall(sk.skillOpen, sk)) ~= false)
 						if sk and sk.weapon == wType and isOpen and sp >= spCost then
 							local cdAt = Combat.skillCooldowns[sk.id] or 0
@@ -3892,13 +3904,16 @@ do (function()
 			return
 		end
 
-		-- Safety Guard #2: Hold ground (just face boss for Parry) when boss is perched high on pillars/walls (e.g. Illfang HelmSplitter/Skyfall)!
+		-- Safety Guard #2: Hold ground (just face boss for Parry) when boss is ACTUALLY airborne/perched high on pillars (subtract boss RootHeight, e.g. Illfang RootHeight=18.9!)
 		local liveMobCF = getMobCF(target)
-		if inBoss and liveMobCF and refFloorY and (liveMobCF.Position.Y - refFloorY) > 12.0 then
-			setNoclipOwner("Combat", false)
-			setFlatFacing(ch, liveMobCF.Position)
-			Combat.status = "Holding Ground (Boss Airborne)"
-			return
+		if inBoss and liveMobCF and refFloorY then
+			local bossRootH = (typeof(target) == "Instance" and tonumber(target:GetAttribute("RootHeight"))) or 3.0
+			if (liveMobCF.Position.Y - (refFloorY + bossRootH)) > 12.0 then
+				setNoclipOwner("Combat", false)
+				setFlatFacing(ch, liveMobCF.Position)
+				Combat.status = "Holding Ground (Boss Airborne)"
+				return
+			end
 		end
 
 		setNoclipOwner("Combat", true)
@@ -3940,14 +3955,14 @@ do (function()
 				end)
 			elseif horizDist > 0.35 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				-- Safety Guard #3: Use high attachSpeed ONLY for short-range behind-attach (<= 22 studs); cap long arena chases (> 22 studs) to safe 24 st/s!
-				local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
-				local followSpd = (horizDist > 22) and safeLongSpd or math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80)
+				-- Keep full attachSpeed up to 75 studs (so arena chases after Rush/LeapCleave stay snappy like the 8/10 build); cap only extreme cross-room sprints (> 75 studs)
+				local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
+				local followSpd = (horizDist > 75) and safeLongSpd or math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80)
 				local ms = ClientCtx.MovementStatus
 				if ms and type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) < 6 then
-					followSpd = math.min(followSpd, math.max(18, ms.speedCap))
+					followSpd = math.min(followSpd, math.max(22, ms.speedCap))
 				end
-				local attachStepMax = (horizDist > 22) and (tonumber(S.travel.safeStepMax) or 1.4) or math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
+				local attachStepMax = (horizDist > 75) and (tonumber(S.travel.safeStepMax) or 1.4) or math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
 				local step = math.min(horizDist, followSpd * dt, attachStepMax)
 				local nextX, nextZ
 				local mcf = getMobCF(target)
@@ -13148,13 +13163,13 @@ do (function()
 		local dist = delta.Magnitude
 		if dist <= 0.6 then return true end
 		local inRoom = isInBossRoomNow(hrp)
-		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
-		local spd = (inRoom and dist <= 22) and math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80) or safeLongSpd
+		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
+		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80) or safeLongSpd
 		local ms = ClientCtx.MovementStatus
 		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
-			spd = math.min(spd, math.max(18, ms.speedCap))
+			spd = math.min(spd, math.max(22, ms.speedCap))
 		end
-		local stepMax = (inRoom and dist <= 22) and math.max(tonumber(S.travel.safeStepMax) or 1.4, spd * 0.065) or (tonumber(S.travel.safeStepMax) or 1.4)
+		local stepMax = (inRoom and dist <= 75) and math.max(tonumber(S.travel.safeStepMax) or 1.4, spd * 0.065) or (tonumber(S.travel.safeStepMax) or 1.4)
 		local step = math.min(dist, spd * dt, stepMax)
 		local dir = delta.Unit
 		local nx = hrp.Position.X + dir.X * step
