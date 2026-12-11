@@ -418,9 +418,12 @@ do (function()
 		end
 		if pe and S.parry and S.parry.enabled then
 			if type(pe.getSoonestIncomingEta) == "function" then
-				-- Inside Boss Room, only hold M1 for imminent (<0.10s) impacts; Auto Parry's built-in Feint-Cancel handles mid-swing threats so DPS never parry-locks!
+				-- Weapon-speed-aware M1 hold inside Boss Room: slow Greatsword/Greathammer (SwingSpeed 0.82) lock out Block(true) if started right before an attack!
 				if inBoss then
-					if pe.getSoonestIncomingEta(0.10) ~= nil then
+					local wt = tostring(LocalPlayer:GetAttribute("WeaponType") or "")
+					local bossHold = (wt == "Greatsword" or wt == "Greathammer") and 0.58
+						or ((wt == "Spear" or wt == "Katana") and 0.30 or 0.16)
+					if pe.getSoonestIncomingEta(bossHold) ~= nil then
 						return
 					end
 				else

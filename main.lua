@@ -628,7 +628,7 @@ local S = {
 	boss = {
 		enabled           = false,
 		minLevel          = 12,                -- Wait until character reaches this level before entering BossDoor
-		bossDist          = 5.5,               -- Direct distance in studs from boss center (0-8m slider, no forced rawReach offset)
+		bossDist          = 4.0,               -- Direct distance in studs from boss center (0-8m slider, tuned to 4.0m sweet spot)
 		autoEnter         = true,              -- Auto travel to current floor BossDoor & trigger entry prompt
 		autoLoop          = true,              -- Automatically loop boss runs after victory & loot pickup
 		evadeAoE          = true,              -- Step smoothly outside active red SERVER_AOE circles, then re-attach behind
@@ -3621,9 +3621,12 @@ do (function()
 		end
 		if pe and S.parry and S.parry.enabled then
 			if type(pe.getSoonestIncomingEta) == "function" then
-				-- Inside Boss Room, only hold M1 for imminent (<0.10s) impacts; Auto Parry's built-in Feint-Cancel handles mid-swing threats so DPS never parry-locks!
+				-- Weapon-speed-aware M1 hold inside Boss Room: slow Greatsword/Greathammer (SwingSpeed 0.82) lock out Block(true) if started right before an attack!
 				if inBoss then
-					if pe.getSoonestIncomingEta(0.10) ~= nil then
+					local wt = tostring(LocalPlayer:GetAttribute("WeaponType") or "")
+					local bossHold = (wt == "Greatsword" or wt == "Greathammer") and 0.58
+						or ((wt == "Spear" or wt == "Katana") and 0.30 or 0.16)
+					if pe.getSoonestIncomingEta(bossHold) ~= nil then
 						return
 					end
 				else
@@ -5416,8 +5419,8 @@ do (function()
 		elseif shape == "lane" or shape == "box" then
 			local rawRng = tonumber(geo.range) or 10
 			local _, effWid, zMin, zMax = getLaneBoxBounds(geo, extraPad)
-			-- Scale rear/close catch for huge bosses (Illfang/Asterius body radius ~7-9 studs) so behind-attach never misses wide cleaves!
-			local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 18) and 7.5 or 0
+			-- Scale rear/close catch for huge bosses (Illfang/Asterius) down to rawRng >= 12 (catches Kick 15, TailSweep 17, AxeCleave 26 at tight 2.5m behind!)
+			local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 12) and 7.5 or 0
 			if geo.behind ~= true and (tonumber(geo.near) or 0) <= 0 and horizDist <= math.min(rawRng + 0.8, 6.5 + bossRearPad) then
 				return true
 			end
@@ -5823,8 +5826,8 @@ do (function()
 									notifyAP("Dodge", attLabel, item.source, etaLeft, "BackstabDodge")
 									return true
 								end
-							elseif lastParryHitAt == 0 or now >= (lastParryHitAt + 0.03) then
-								-- Dodge on cooldown & Boss A already passed: snap-face Boss B and refresh parry if expired/unblockable
+							elseif lastParrySuccessAt >= lastParryAt or lastParryHitAt == 0 or now >= (lastParryHitAt + 0.03) then
+								-- Dodge on cooldown & Boss A already parried/passed: snap-face Add/Boss B and immediately issue a fresh parry!
 								hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toAtt2.Unit)
 								lastParryAttacker = item.attacker
 								if (not isUnblockable) and (item.hitAt or now) <= (lastParryAt + cc.parryWindow) then
@@ -8096,6 +8099,13 @@ do (function()
 				local baseCF = item.fixedOriginCF or getActorCF(item.attacker)
 				if baseCF then
 					local cf = applyGeoOffsetCF(baseCF, item.geo)
+					-- Ground giant-boss hitboxes to arena floor (subtract RootHeight, e.g. Illfang RootHeight=18.9 so boxes don't float 19 studs in the air!)
+					if (not item.fixedOriginCF) and typeof(item.attacker) == "Instance" then
+						local rootH = tonumber(item.attacker:GetAttribute("RootHeight")) or 3.0
+						if rootH > 4.5 then
+							cf = CFrame.new(cf.Position.X, cf.Position.Y - (rootH - 3.0), cf.Position.Z) * cf.Rotation
+						end
+					end
 					seen[item.seq] = true
 					local eta = math.max(item.hitAt - now, 0)
 					local inside = threatInside(item, eta)
@@ -8111,13 +8121,15 @@ do (function()
 						p.Material = Enum.Material.ForceField
 						p.Transparency = 0.62
 						local g = item.geo or {}
-						if g.shape == "circle" or g.shape == "sphere" or g.shape == "ring" then
+						if g.shape == "circle" or g.shape == "sphere" or g.shape == "ring" or g.shape == "aoe" then
 							p.Shape = Enum.PartType.Cylinder
 							local r = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
 							p.Size = Vector3.new(2.2, r * 2, r * 2)
 						elseif g.shape == "lane" or g.shape == "box" then
+							local rawRng = tonumber(g.range) or 10
 							local _, effWid, zMin, zMax, boxH = getLaneBoxBounds(g, 0)
-							p.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(zMax - zMin, 2))
+							local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 12) and 7.5 or 0
+							p.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max((zMax + bossRearPad) - zMin, 2))
 						else
 							local rng = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
 							local wid = (tonumber(g.width) or 8) + (tonumber(S.parry.extraRange) or 3.5)
@@ -8152,12 +8164,15 @@ do (function()
 							or math.max((now - item.ringStartAt) * item.ringSpeed, 2)
 						entry.part.Size = Vector3.new(2.2, rNow * 2, rNow * 2)
 						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
-					elseif g.shape == "circle" or g.shape == "sphere" then
+					elseif g.shape == "circle" or g.shape == "sphere" or g.shape == "aoe" then
 						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
 					elseif g.shape == "lane" or g.shape == "box" then
+						local rawRng = tonumber(g.range) or 10
 						local _, effWid, zMin, zMax, boxH = getLaneBoxBounds(g, 0)
-						entry.part.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(zMax - zMin, 2))
-						entry.part.CFrame = cf * CFrame.new(0, 0, (zMin + zMax) * 0.5)
+						local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 12) and 7.5 or 0
+						local adjZMax = zMax + bossRearPad
+						entry.part.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(adjZMax - zMin, 2))
+						entry.part.CFrame = cf * CFrame.new(0, 0, (zMin + adjZMax) * 0.5)
 					else
 						local rng = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
 						entry.part.CFrame = cf * CFrame.new(0, 0, -rng * 0.5 - (g.offset or 0))
@@ -13458,14 +13473,15 @@ do (function()
 			local minAddDist = math.huge
 			for _, a in ipairs(addsList) do
 				if a.dist < minAddDist then minAddDist = a.dist end
-				if a.dist <= 22 then
+				-- Trigger add-kiting BEFORE slow Sentinels enter halberd swing range (28m instead of 22m)
+				if a.dist <= 28 then
 					closeSum = closeSum + a.pos
 					closeCnt = closeCnt + 1
 				end
 			end
 			if now < BR.kiteUntil and BR.kiteGoal then
 				local dGoal = Vector3.new(BR.kiteGoal.X - hrp.Position.X, 0, BR.kiteGoal.Z - hrp.Position.Z).Magnitude
-				if dGoal <= 5.0 or minAddDist >= 34 then
+				if dGoal <= 5.0 or minAddDist >= 40 then
 					BR.kiteUntil = 0
 					BR.kiteGoal = nil
 				else
@@ -13478,13 +13494,13 @@ do (function()
 			elseif closeCnt > 0 and now >= BR.kiteCooldownUntil then
 				local bossCF = getMobCF(mainBoss)
 				local bossDist = bossCF and (bossCF.Position - hrp.Position).Magnitude or 999
-				if bossDist <= 32 then
+				if bossDist <= 38 then
 					local avgAddPos = closeSum / closeCnt
-					local escapePt = findSafeEscapePoint(hrp, avgAddPos, 56)
+					local escapePt = findSafeEscapePoint(hrp, avgAddPos, 60)
 					if escapePt then
 						BR.kiteGoal = escapePt
 						BR.kiteUntil = now + 1.85
-						BR.kiteCooldownUntil = now + 6.0
+						BR.kiteCooldownUntil = now + 4.5
 						BR.status = "Kiting Adds (Pulling Boss 1v1)"
 						if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
 						stepTowardSafePoint(ch, hrp, BR.kiteGoal, dt)

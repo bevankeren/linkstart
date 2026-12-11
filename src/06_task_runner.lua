@@ -4524,14 +4524,15 @@ do (function()
 			local minAddDist = math.huge
 			for _, a in ipairs(addsList) do
 				if a.dist < minAddDist then minAddDist = a.dist end
-				if a.dist <= 22 then
+				-- Trigger add-kiting BEFORE slow Sentinels enter halberd swing range (28m instead of 22m)
+				if a.dist <= 28 then
 					closeSum = closeSum + a.pos
 					closeCnt = closeCnt + 1
 				end
 			end
 			if now < BR.kiteUntil and BR.kiteGoal then
 				local dGoal = Vector3.new(BR.kiteGoal.X - hrp.Position.X, 0, BR.kiteGoal.Z - hrp.Position.Z).Magnitude
-				if dGoal <= 5.0 or minAddDist >= 34 then
+				if dGoal <= 5.0 or minAddDist >= 40 then
 					BR.kiteUntil = 0
 					BR.kiteGoal = nil
 				else
@@ -4544,13 +4545,13 @@ do (function()
 			elseif closeCnt > 0 and now >= BR.kiteCooldownUntil then
 				local bossCF = getMobCF(mainBoss)
 				local bossDist = bossCF and (bossCF.Position - hrp.Position).Magnitude or 999
-				if bossDist <= 32 then
+				if bossDist <= 38 then
 					local avgAddPos = closeSum / closeCnt
-					local escapePt = findSafeEscapePoint(hrp, avgAddPos, 56)
+					local escapePt = findSafeEscapePoint(hrp, avgAddPos, 60)
 					if escapePt then
 						BR.kiteGoal = escapePt
 						BR.kiteUntil = now + 1.85
-						BR.kiteCooldownUntil = now + 6.0
+						BR.kiteCooldownUntil = now + 4.5
 						BR.status = "Kiting Adds (Pulling Boss 1v1)"
 						if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
 						stepTowardSafePoint(ch, hrp, BR.kiteGoal, dt)

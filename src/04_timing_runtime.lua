@@ -388,8 +388,8 @@ do (function()
 		elseif shape == "lane" or shape == "box" then
 			local rawRng = tonumber(geo.range) or 10
 			local _, effWid, zMin, zMax = getLaneBoxBounds(geo, extraPad)
-			-- Scale rear/close catch for huge bosses (Illfang/Asterius body radius ~7-9 studs) so behind-attach never misses wide cleaves!
-			local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 18) and 7.5 or 0
+			-- Scale rear/close catch for huge bosses (Illfang/Asterius) down to rawRng >= 12 (catches Kick 15, TailSweep 17, AxeCleave 26 at tight 2.5m behind!)
+			local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 12) and 7.5 or 0
 			if geo.behind ~= true and (tonumber(geo.near) or 0) <= 0 and horizDist <= math.min(rawRng + 0.8, 6.5 + bossRearPad) then
 				return true
 			end
@@ -795,8 +795,8 @@ do (function()
 									notifyAP("Dodge", attLabel, item.source, etaLeft, "BackstabDodge")
 									return true
 								end
-							elseif lastParryHitAt == 0 or now >= (lastParryHitAt + 0.03) then
-								-- Dodge on cooldown & Boss A already passed: snap-face Boss B and refresh parry if expired/unblockable
+							elseif lastParrySuccessAt >= lastParryAt or lastParryHitAt == 0 or now >= (lastParryHitAt + 0.03) then
+								-- Dodge on cooldown & Boss A already parried/passed: snap-face Add/Boss B and immediately issue a fresh parry!
 								hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toAtt2.Unit)
 								lastParryAttacker = item.attacker
 								if (not isUnblockable) and (item.hitAt or now) <= (lastParryAt + cc.parryWindow) then
@@ -3068,6 +3068,13 @@ do (function()
 				local baseCF = item.fixedOriginCF or getActorCF(item.attacker)
 				if baseCF then
 					local cf = applyGeoOffsetCF(baseCF, item.geo)
+					-- Ground giant-boss hitboxes to arena floor (subtract RootHeight, e.g. Illfang RootHeight=18.9 so boxes don't float 19 studs in the air!)
+					if (not item.fixedOriginCF) and typeof(item.attacker) == "Instance" then
+						local rootH = tonumber(item.attacker:GetAttribute("RootHeight")) or 3.0
+						if rootH > 4.5 then
+							cf = CFrame.new(cf.Position.X, cf.Position.Y - (rootH - 3.0), cf.Position.Z) * cf.Rotation
+						end
+					end
 					seen[item.seq] = true
 					local eta = math.max(item.hitAt - now, 0)
 					local inside = threatInside(item, eta)
@@ -3083,13 +3090,15 @@ do (function()
 						p.Material = Enum.Material.ForceField
 						p.Transparency = 0.62
 						local g = item.geo or {}
-						if g.shape == "circle" or g.shape == "sphere" or g.shape == "ring" then
+						if g.shape == "circle" or g.shape == "sphere" or g.shape == "ring" or g.shape == "aoe" then
 							p.Shape = Enum.PartType.Cylinder
 							local r = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
 							p.Size = Vector3.new(2.2, r * 2, r * 2)
 						elseif g.shape == "lane" or g.shape == "box" then
+							local rawRng = tonumber(g.range) or 10
 							local _, effWid, zMin, zMax, boxH = getLaneBoxBounds(g, 0)
-							p.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(zMax - zMin, 2))
+							local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 12) and 7.5 or 0
+							p.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max((zMax + bossRearPad) - zMin, 2))
 						else
 							local rng = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
 							local wid = (tonumber(g.width) or 8) + (tonumber(S.parry.extraRange) or 3.5)
@@ -3124,12 +3133,15 @@ do (function()
 							or math.max((now - item.ringStartAt) * item.ringSpeed, 2)
 						entry.part.Size = Vector3.new(2.2, rNow * 2, rNow * 2)
 						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
-					elseif g.shape == "circle" or g.shape == "sphere" then
+					elseif g.shape == "circle" or g.shape == "sphere" or g.shape == "aoe" then
 						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
 					elseif g.shape == "lane" or g.shape == "box" then
+						local rawRng = tonumber(g.range) or 10
 						local _, effWid, zMin, zMax, boxH = getLaneBoxBounds(g, 0)
-						entry.part.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(zMax - zMin, 2))
-						entry.part.CFrame = cf * CFrame.new(0, 0, (zMin + zMax) * 0.5)
+						local bossRearPad = (LocalPlayer:GetAttribute("BossFight") ~= nil and rawRng >= 12) and 7.5 or 0
+						local adjZMax = zMax + bossRearPad
+						entry.part.Size = Vector3.new(effWid, math.clamp(boxH, 4.5, 10), math.max(adjZMax - zMin, 2))
+						entry.part.CFrame = cf * CFrame.new(0, 0, (zMin + adjZMax) * 0.5)
 					else
 						local rng = (tonumber(g.range) or 10) + (tonumber(S.parry.extraRange) or 3.5)
 						entry.part.CFrame = cf * CFrame.new(0, 0, -rng * 0.5 - (g.offset or 0))
