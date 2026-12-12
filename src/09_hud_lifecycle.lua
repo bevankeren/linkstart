@@ -126,7 +126,7 @@ do
 		return false
 	end
 
-	function ClientCtx.hopServer()
+	function ClientCtx.hopServer(mode)
 		local now = os.clock()
 		if now < hopInFlightUntil then return end
 		hopInFlightUntil = now + 8
@@ -141,7 +141,8 @@ do
 			end))
 		end
 
-		notify("Server Hop", "Searching for a clean low-pop public server...", 3.5)
+		local lowestPingMode = (mode == "lowest_ping")
+		notify("Server Hop", lowestPingMode and "Searching same-floor lowest-player & lowest-ping server..." or "Searching for a clean low-pop public server...", 3.5)
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
 			hopCandidates = {}
@@ -158,16 +159,27 @@ do
 							local playing = tonumber(srv.playing) or 0
 							local maxP = tonumber(srv.maxPlayers) or 999
 							if playing > 0 and playing < (maxP - 1) then
-								list[#list + 1] = { id = srv.id, playing = playing }
+								list[#list + 1] = {
+									id = srv.id,
+									playing = playing,
+									ping = tonumber(srv.ping) or 999999,
+								}
 							end
 						end
 					end
-					table.sort(list, function(a, b) return a.playing < b.playing end)
-					-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
-					local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
-					for i = poolMax, 2, -1 do
-						local j = math.random(1, i)
-						list[i], list[j] = list[j], list[i]
+					if lowestPingMode then
+						table.sort(list, function(a, b)
+							if a.playing ~= b.playing then return a.playing < b.playing end
+							return a.ping < b.ping
+						end)
+					else
+						table.sort(list, function(a, b) return a.playing < b.playing end)
+						-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
+						local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
+						for i = poolMax, 2, -1 do
+							local j = math.random(1, i)
+							list[i], list[j] = list[j], list[i]
+						end
 					end
 					for i = 1, #list do
 						hopCandidates[#hopCandidates + 1] = list[i].id

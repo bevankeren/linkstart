@@ -1054,6 +1054,12 @@ do (function()
 			gbR:AddDivider("Server")
 			gbR:AddButton({ Text = "Server Hop", DoubleClick = true, Func = function() ClientCtx.hopServer() end })
 				:AddButton({ Text = "Rejoin Server", DoubleClick = true, Func = function() ClientCtx.rejoinServer() end })
+			gbR:AddButton({
+				Text = "Hop Low Pop + Low Ping",
+				DoubleClick = true,
+				Tooltip = "Same floor: lowest player count, tie-broken by lowest ping",
+				Func = function() ClientCtx.hopServer("lowest_ping") end,
+			})
 		end
 
 		-- ====================================================================
