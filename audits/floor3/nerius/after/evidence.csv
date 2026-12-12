@@ -1,0 +1,997 @@
+﻿ref,file,placeVersion,clk,ev,att,src,phase,hb,attack,animId,match,defenseSeq,threatId,stage,plannedAction,etaMs,windowMs,localOk,dist,range,ping,deltaMs,note
+P4:5448,playtest4.txt,2502,41176.34,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1548,expired,-,-126,-,-,-,6,169,-,Outside predicted hitbox
+P4:5449,playtest4.txt,2502,41176.382,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1556,expired,-,-129,-,-,-,6,169,-,Outside predicted hitbox
+P4:5450,playtest4.txt,2502,41177.022,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1558,expired,-,-121,-,-,-,6,169,-,Outside predicted hitbox
+P4:5451,playtest4.txt,2502,41177.694,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1561,expired,-,-125,-,-,-,6,169,-,Outside predicted hitbox
+P4:5452,playtest4.txt,2502,41178.186,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1546,expired,-,-127,-,-,-,6,169,-,Outside predicted hitbox
+P4:5453,playtest4.txt,2502,41178.263,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1563,expired,-,-128,-,-,-,6,169,-,Outside predicted hitbox
+P4:5454,playtest4.txt,2502,41178.648,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1559,expired,-,-128,-,-,-,6,169,-,Outside predicted hitbox
+P4:5455,playtest4.txt,2502,41178.794,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1564,expired,-,-122,-,-,-,6,160,-,Outside predicted hitbox
+P4:5456,playtest4.txt,2502,41178.922,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1550,expired,-,-126,-,-,-,6,160,-,Outside predicted hitbox
+P4:5457,playtest4.txt,2502,41179.368,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1565,expired,-,-123,-,-,-,6,163,-,Outside predicted hitbox
+P4:5458,playtest4.txt,2502,41179.395,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1566,expired,-,-130,-,-,-,10,163,-,Outside predicted hitbox
+P4:5459,playtest4.txt,2502,41179.448,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1562,expired,-,-126,-,-,-,6,163,-,Outside predicted hitbox
+P4:5460,playtest4.txt,2502,41179.472,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1568,expired,-,-136,-,-,-,10,163,-,Outside predicted hitbox
+P4:5461,playtest4.txt,2502,41179.535,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1570,expired,-,-127,-,-,-,10,163,-,Outside predicted hitbox
+P4:5462,playtest4.txt,2502,41179.614,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1572,expired,-,-121,-,-,-,10,163,-,Outside predicted hitbox
+P4:5463,playtest4.txt,2502,41179.72,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1575,expired,-,-128,-,-,-,10,163,-,Outside predicted hitbox
+P4:5464,playtest4.txt,2502,41179.811,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1578,expired,-,-131,-,-,-,10,166,-,Outside predicted hitbox
+P4:5465,playtest4.txt,2502,41179.918,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1580,expired,-,-127,-,-,-,10,166,-,Outside predicted hitbox
+P4:5466,playtest4.txt,2502,41179.955,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1582,expired,-,-128,-,-,-,10,166,-,Outside predicted hitbox
+P4:5467,playtest4.txt,2502,41180.022,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1584,expired,-,-122,-,-,-,10,166,-,Outside predicted hitbox
+P4:5468,playtest4.txt,2502,41180.034,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1574,expired,-,-131,-,-,-,6,166,-,Outside predicted hitbox
+P4:5469,playtest4.txt,2502,41180.111,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1586,expired,-,-124,-,-,-,10,166,-,Outside predicted hitbox
+P4:5470,playtest4.txt,2502,41180.662,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1588,expired,-,-127,-,-,-,6,157,-,Outside predicted hitbox
+P4:5471,playtest4.txt,2502,41181.239,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1590,expired,-,-121,-,-,-,6,157,-,Outside predicted hitbox
+P4:5472,playtest4.txt,2502,41181.248,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1560,expired,-,-127,-,-,-,6,157,-,Outside predicted hitbox
+P4:5473,playtest4.txt,2502,41181.552,DEF_BLK,Nerius the Evil Treant,Spin,base,SERVER_AOE,-,-,-,-,1594,requested,Block,227,236,True,13.130550384521484,42.9,160,-,Parry
+P4:5474,playtest4.txt,2502,41181.771,PARRY,Nerius the Evil Treant,Melee,-,SERVER_AOE,Spin,-,estimated,5473,1594,outcome,-,-,-,-,-,-,153,219,-
+P4:5475,playtest4.txt,2502,41181.812,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1592,expired,-,-130,-,-,-,6,153,-,Outside predicted hitbox
+P4:5476,playtest4.txt,2502,41182.427,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1593,expired,-,-129,-,-,-,6,155,-,Outside predicted hitbox
+P4:5477,playtest4.txt,2502,41182.695,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1591,expired,-,-126,-,-,-,6,155,-,Outside predicted hitbox
+P4:5478,playtest4.txt,2502,41182.975,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1596,expired,-,-129,-,-,-,6,153,-,Outside predicted hitbox
+P4:5479,playtest4.txt,2502,41183.607,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1597,expired,-,-126,-,-,-,6,147,-,Outside predicted hitbox
+P4:5480,playtest4.txt,2502,41183.699,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1577,expired,-,-124,-,-,-,6,147,-,Outside predicted hitbox
+P4:5481,playtest4.txt,2502,41184.083,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1595,expired,-,-131,-,-,-,6,149,-,Outside predicted hitbox
+P4:5482,playtest4.txt,2502,41184.203,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1600,expired,-,-122,-,-,-,6,149,-,Outside predicted hitbox
+P4:5483,playtest4.txt,2502,41184.524,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1589,expired,-,-123,-,-,-,6,143,-,Outside predicted hitbox
+P4:5484,playtest4.txt,2502,41184.839,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1602,expired,-,-125,-,-,-,6,141,-,Outside predicted hitbox
+P4:5485,playtest4.txt,2502,41185.351,SKIP,Nerius the Evil Treant,Rootwalk,base,SERVER_AOE,-,-,-,-,1598,expired,-,-130,-,-,-,19.5,143,-,Outside predicted hitbox
+P4:5486,playtest4.txt,2502,41185.407,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1555,expired,-,-133,-,-,-,9,143,-,Outside predicted hitbox
+P4:5487,playtest4.txt,2502,41185.407,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1553,expired,-,-134,-,-,-,9,143,-,Outside predicted hitbox
+P4:5488,playtest4.txt,2502,41185.486,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1603,expired,-,-124,-,-,-,6,143,-,Outside predicted hitbox
+P4:5489,playtest4.txt,2502,41185.886,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1601,expired,-,-126,-,-,-,6,148,-,Outside predicted hitbox
+P4:5490,playtest4.txt,2502,41186.052,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1605,expired,-,-122,-,-,-,6,148,-,Outside predicted hitbox
+P4:5491,playtest4.txt,2502,41186.688,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1606,expired,-,-124,-,-,-,6,152,-,Outside predicted hitbox
+P4:5492,playtest4.txt,2502,41186.826,FEINT_PARRY,Nerius the Evil Treant,LeftJab,-,-,-,-,-,-,-,-,-,-,-,-,-,-,156,-,Feint->Parry
+P4:5493,playtest4.txt,2502,41186.826,DEF_BLK,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,1611,requested,Block,221,228,True,15.492321014404297,21,156,-,Parry
+P4:5494,playtest4.txt,2502,41187.119,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,LeftJab,-,estimated,5493,1611,outcome,-,-,-,-,-,-,156,292,-
+P4:5495,playtest4.txt,2502,41187.241,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1607,expired,-,-128,-,-,-,6,156,-,Outside predicted hitbox
+P4:5496,playtest4.txt,2502,41187.722,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1599,expired,-,-120,-,-,-,6,151,-,Outside predicted hitbox
+P4:5497,playtest4.txt,2502,41187.779,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1610,expired,-,-125,-,-,-,6,151,-,Outside predicted hitbox
+P4:5498,playtest4.txt,2502,41188.336,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,1614,expired,-,-121,-,-,-,16,150,-,Outside predicted hitbox
+P4:5499,playtest4.txt,2502,41188.402,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1613,expired,-,-123,-,-,-,6,150,-,Outside predicted hitbox
+P4:5500,playtest4.txt,2502,41188.479,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,1617,requested,Block,174,182,True,31.50971794128418,200,150,-,Parry
+P4:5501,playtest4.txt,2502,41188.997,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1609,expired,-,-126,-,-,-,6,155,-,Outside predicted hitbox
+P4:5502,playtest4.txt,2502,41189.085,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1615,expired,-,-122,-,-,-,6,155,-,Outside predicted hitbox
+P4:5503,playtest4.txt,2502,41189.112,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1604,expired,-,-134,-,-,-,6,155,-,Outside predicted hitbox
+P4:5504,playtest4.txt,2502,41189.196,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1612,expired,-,-122,-,-,-,6,155,-,Outside predicted hitbox
+P4:5505,playtest4.txt,2502,41189.34,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1567,expired,-,-124,-,-,-,10,155,-,Outside predicted hitbox
+P4:5506,playtest4.txt,2502,41189.415,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1569,expired,-,-127,-,-,-,10,157,-,Expired before evaluation
+P4:5507,playtest4.txt,2502,41189.483,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1571,expired,-,-124,-,-,-,10,157,-,Outside predicted hitbox
+P4:5508,playtest4.txt,2502,41189.566,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1573,expired,-,-121,-,-,-,10,157,-,Outside predicted hitbox
+P4:5509,playtest4.txt,2502,41189.666,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1576,expired,-,-124,-,-,-,10,157,-,Outside predicted hitbox
+P4:5510,playtest4.txt,2502,41189.686,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1616,expired,-,-122,-,-,-,6,157,-,Outside predicted hitbox
+P4:5511,playtest4.txt,2502,41189.757,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1579,expired,-,-126,-,-,-,10,157,-,Outside predicted hitbox
+P4:5512,playtest4.txt,2502,41189.865,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1581,expired,-,-122,-,-,-,10,156,-,Outside predicted hitbox
+P4:5513,playtest4.txt,2502,41189.909,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1583,expired,-,-131,-,-,-,10,156,-,Outside predicted hitbox
+P4:5514,playtest4.txt,2502,41189.972,DEF_BLK,Nerius the Evil Treant,Spin,base,SERVER_AOE,-,-,-,-,1623,requested,Block,227,236,True,36.67112731933594,42.9,156,-,Parry
+P4:5515,playtest4.txt,2502,41189.982,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1585,expired,-,-130,-,-,-,10,156,-,Outside predicted hitbox
+P4:5516,playtest4.txt,2502,41190.067,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1587,expired,-,-129,-,-,-,10,156,-,Outside predicted hitbox
+P4:5517,playtest4.txt,2502,41190.219,PARRY,Nerius the Evil Treant,Melee,-,SERVER_AOE,Spin,-,estimated,5514,1623,outcome,-,-,-,-,-,-,156,247,-
+P4:5518,playtest4.txt,2502,41190.235,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1618,expired,-,-129,-,-,-,6,156,-,Outside predicted hitbox
+P4:5519,playtest4.txt,2502,41190.911,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1622,expired,-,-131,-,-,-,6,150,-,Outside predicted hitbox
+P4:5520,playtest4.txt,2502,41190.942,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1608,expired,-,-121,-,-,-,6,150,-,Outside predicted hitbox
+P4:5521,playtest4.txt,2502,41191.475,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1624,expired,-,-129,-,-,-,6,150,-,Outside predicted hitbox
+P4:5522,playtest4.txt,2502,41192.11,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1625,expired,-,-122,-,-,-,6,152,-,Outside predicted hitbox
+P4:5523,playtest4.txt,2502,41192.177,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1621,expired,-,-122,-,-,-,6,152,-,Outside predicted hitbox
+P4:5524,playtest4.txt,2502,41192.754,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1626,expired,-,-125,-,-,-,6,152,-,Outside predicted hitbox
+P4:5525,playtest4.txt,2502,41193.424,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1627,expired,-,-129,-,-,-,6,149,-,Outside predicted hitbox
+P4:5526,playtest4.txt,2502,41193.903,DEF_BLK,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1620,requested,Block,223,227,True,34.35020446777344,6,148,-,Parry
+P4:5527,playtest4.txt,2502,41193.99,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1630,expired,-,-127,-,-,-,6,148,-,Outside predicted hitbox
+P4:5528,playtest4.txt,2502,41194.023,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1619,expired,-,-123,-,-,-,6,148,-,Outside predicted hitbox
+P4:5529,playtest4.txt,2502,41194.261,DEF_BLK,Nerius the Evil Treant,VineSpin,base,BOSS_WHIRL,-,-,-,-,1631,requested,Block,240,247,True,55.472267150878906,110,148,-,MultiParry
+P4:5530,playtest4.txt,2502,41194.588,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1632,expired,-,-125,-,-,-,6,152,-,Outside predicted hitbox
+P4:5531,playtest4.txt,2502,41195.174,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1633,expired,-,-129,-,-,-,6,152,-,Outside predicted hitbox
+P4:5532,playtest4.txt,2502,41195.256,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1629,expired,-,-127,-,-,-,6,152,-,Outside predicted hitbox
+P4:5533,playtest4.txt,2502,41195.736,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1634,expired,-,-124,-,-,-,6,154,-,Outside predicted hitbox
+P4:5534,playtest4.txt,2502,41196.017,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,156,-,-
+P4:5535,playtest4.txt,2502,41196.302,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1635,expired,-,-123,-,-,-,6,156,-,Outside predicted hitbox
+P4:5536,playtest4.txt,2502,41196.67,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,156,-,-
+P4:5537,playtest4.txt,2502,41196.873,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1637,expired,-,-127,-,-,-,6,156,-,Outside predicted hitbox
+P4:5538,playtest4.txt,2502,41197.18,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1628,expired,-,-122,-,-,-,6,151,-,Outside predicted hitbox
+P4:5539,playtest4.txt,2502,41197.362,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,151,-,-
+P4:5540,playtest4.txt,2502,41197.44,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1639,expired,-,-128,-,-,-,6,151,-,Outside predicted hitbox
+P4:5541,playtest4.txt,2502,41197.916,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,151,-,-
+P4:5542,playtest4.txt,2502,41198.001,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1640,expired,-,-122,-,-,-,6,150,-,Outside predicted hitbox
+P4:5543,playtest4.txt,2502,41198.44,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1638,expired,-,-125,-,-,-,6,148,-,Outside predicted hitbox
+P4:5544,playtest4.txt,2502,41198.444,BLOCK,Nerius the Evil Treant,Block,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,148,-,-
+P4:5545,playtest4.txt,2502,41198.573,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1641,expired,-,-126,-,-,-,6,148,-,Outside predicted hitbox
+P4:5546,playtest4.txt,2502,41199.122,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1642,expired,-,-126,-,-,-,6,151,-,Outside predicted hitbox
+P4:5547,playtest4.txt,2502,41199.143,HIT,Nerius the Evil Treant,Hit,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,151,-,-
+P4:5548,playtest4.txt,2502,41199.429,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,151,-,-
+P4:5549,playtest4.txt,2502,41199.671,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1643,expired,-,-125,-,-,-,6,152,-,Outside predicted hitbox
+P4:5550,playtest4.txt,2502,41199.861,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,152,-,-
+P4:5551,playtest4.txt,2502,41200.303,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1646,expired,-,-121,-,-,-,6,152,-,Outside predicted hitbox
+P4:5552,playtest4.txt,2502,41200.303,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1636,expired,-,-124,-,-,-,6,152,-,Outside predicted hitbox
+P4:5553,playtest4.txt,2502,41200.315,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,152,-,-
+P4:5554,playtest4.txt,2502,41200.696,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,153,-,-
+P4:5555,playtest4.txt,2502,41200.957,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1647,expired,-,-128,-,-,-,6,153,-,Outside predicted hitbox
+P4:5556,playtest4.txt,2502,41201.06,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,154,-,-
+P4:5557,playtest4.txt,2502,41201.399,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,154,-,-
+P4:5558,playtest4.txt,2502,41201.536,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1645,expired,-,-123,-,-,-,6,152,-,Outside predicted hitbox
+P4:5559,playtest4.txt,2502,41201.591,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1648,expired,-,-128,-,-,-,6,152,-,Outside predicted hitbox
+P4:5560,playtest4.txt,2502,41201.759,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,152,-,-
+P4:5561,playtest4.txt,2502,41202.08,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,149,-,-
+P4:5562,playtest4.txt,2502,41202.19,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1649,expired,-,-128,-,-,-,6,149,-,Outside predicted hitbox
+P4:5563,playtest4.txt,2502,41202.421,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,149,-,-
+P4:5564,playtest4.txt,2502,41202.716,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,151,-,-
+P4:5565,playtest4.txt,2502,41202.741,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1651,expired,-,-128,-,-,-,6,151,-,Outside predicted hitbox
+P4:5566,playtest4.txt,2502,41202.994,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,149,-,-
+P4:5567,playtest4.txt,2502,41203.339,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1653,expired,-,-126,-,-,-,6,149,-,Outside predicted hitbox
+P4:5568,playtest4.txt,2502,41203.467,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1644,expired,-,-121,-,-,-,6,149,-,Outside predicted hitbox
+P4:5569,playtest4.txt,2502,41203.761,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1650,expired,-,-129,-,-,-,6,149,-,Outside predicted hitbox
+P4:5570,playtest4.txt,2502,41203.971,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1655,expired,-,-125,-,-,-,6,149,-,Outside predicted hitbox
+P4:5571,playtest4.txt,2502,41204.572,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1656,expired,-,-125,-,-,-,6,151,-,Outside predicted hitbox
+P4:5572,playtest4.txt,2502,41204.754,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1654,expired,-,-120,-,-,-,6,151,-,Outside predicted hitbox
+P4:5573,playtest4.txt,2502,41205.206,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1658,expired,-,-127,-,-,-,6,152,-,Outside predicted hitbox
+P4:5574,playtest4.txt,2502,41205.854,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1659,expired,-,-124,-,-,-,6,154,-,Outside predicted hitbox
+P4:5575,playtest4.txt,2502,41206.542,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1662,expired,-,-127,-,-,-,6,148,-,Outside predicted hitbox
+P4:5576,playtest4.txt,2502,41206.585,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1652,expired,-,-127,-,-,-,6,148,-,Outside predicted hitbox
+P4:5577,playtest4.txt,2502,41207.223,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1663,expired,-,-128,-,-,-,6,144,-,Outside predicted hitbox
+P4:5578,playtest4.txt,2502,41207.76,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1665,expired,-,-129,-,-,-,6,141,-,Outside predicted hitbox
+P4:5579,playtest4.txt,2502,41207.822,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1661,expired,-,-127,-,-,-,6,141,-,Outside predicted hitbox
+P4:5580,playtest4.txt,2502,41208.06,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1667,expired,-,-122,-,-,-,10,142,-,Outside predicted hitbox
+P4:5581,playtest4.txt,2502,41208.122,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1669,expired,-,-121,-,-,-,10,142,-,Outside predicted hitbox
+P4:5582,playtest4.txt,2502,41208.184,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1671,expired,-,-127,-,-,-,10,142,-,Outside predicted hitbox
+P4:5583,playtest4.txt,2502,41208.267,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1673,expired,-,-129,-,-,-,10,142,-,Outside predicted hitbox
+P4:5584,playtest4.txt,2502,41208.34,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1666,expired,-,-127,-,-,-,6,142,-,Outside predicted hitbox
+P4:5585,playtest4.txt,2502,41208.35,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1675,expired,-,-129,-,-,-,10,142,-,Outside predicted hitbox
+P4:5586,playtest4.txt,2502,41208.45,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1677,expired,-,-133,-,-,-,10,142,-,Outside predicted hitbox
+P4:5587,playtest4.txt,2502,41208.517,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1679,expired,-,-125,-,-,-,10,142,-,Outside predicted hitbox
+P4:5588,playtest4.txt,2502,41208.598,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1682,expired,-,-131,-,-,-,10,144,-,Outside predicted hitbox
+P4:5589,playtest4.txt,2502,41208.681,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1684,expired,-,-123,-,-,-,10,144,-,Outside predicted hitbox
+P4:5590,playtest4.txt,2502,41208.772,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,1686,expired,-,-120,-,-,-,10,144,-,Outside predicted hitbox
+P4:5591,playtest4.txt,2502,41208.772,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1657,expired,-,-130,-,-,-,6,144,-,Outside predicted hitbox
+P4:5592,playtest4.txt,2502,41208.856,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1664,expired,-,-125,-,-,-,6,144,-,Outside predicted hitbox
+P4:5593,playtest4.txt,2502,41208.971,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1681,expired,-,-124,-,-,-,6,144,-,Outside predicted hitbox
+P4:5594,playtest4.txt,2502,41209.655,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1689,expired,-,-124,-,-,-,6,144,-,Outside predicted hitbox
+P4:5595,playtest4.txt,2502,41209.772,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1660,expired,-,-121,-,-,-,6,144,-,Outside predicted hitbox
+P4:5596,playtest4.txt,2502,41209.772,SKIP,Fruit Nepenthes,Lob,base,SERVER_AOE,-,-,-,-,1690,expired,-,-124,-,-,-,5,144,-,Outside predicted hitbox
+P4:5597,playtest4.txt,2502,41210.204,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1691,expired,-,-125,-,-,-,6,144,-,Outside predicted hitbox
+P4:5598,playtest4.txt,2502,41210.801,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1693,expired,-,-123,-,-,-,6,143,-,Outside predicted hitbox
+P4:5599,playtest4.txt,2502,41211.439,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1695,expired,-,-127,-,-,-,6,144,-,Outside predicted hitbox
+P4:5600,playtest4.txt,2502,41211.974,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1697,expired,-,-128,-,-,-,6,140,-,Outside predicted hitbox
+P4:5601,playtest4.txt,2502,41212.057,SKIP,Nerius the Evil Treant,RoofClimb,-,SERVER_AOE,-,-,-,-,-,ingest,-,-,-,-,224.4683837890625,-,140,-,Outside queue range
+P4:5602,playtest4.txt,2502,41212.058,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,-,ingest,-,-,-,-,224.4683837890625,-,140,-,Outside queue range
+P4:5603,playtest4.txt,2502,41212.587,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1698,expired,-,-125,-,-,-,6,142,-,Outside predicted hitbox
+P4:5604,playtest4.txt,2502,41212.751,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1710,expired,-,-125,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5605,playtest4.txt,2502,41212.751,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1708,expired,-,-125,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5606,playtest4.txt,2502,41212.751,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1706,expired,-,-126,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5607,playtest4.txt,2502,41212.751,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1704,expired,-,-126,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5608,playtest4.txt,2502,41212.751,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1702,expired,-,-126,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5609,playtest4.txt,2502,41212.822,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1701,expired,-,-122,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5610,playtest4.txt,2502,41212.831,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1709,expired,-,-122,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5611,playtest4.txt,2502,41212.831,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1707,expired,-,-125,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5612,playtest4.txt,2502,41212.831,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1705,expired,-,-126,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5613,playtest4.txt,2502,41212.831,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1703,expired,-,-129,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5614,playtest4.txt,2502,41212.876,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1688,expired,-,-122,-,-,-,6,142,-,Outside predicted hitbox
+P4:5615,playtest4.txt,2502,41212.969,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1696,expired,-,-130,-,-,-,6,142,-,Outside predicted hitbox
+P4:5616,playtest4.txt,2502,41213.255,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1700,expired,-,-128,-,-,-,6,137,-,Outside predicted hitbox
+P4:5617,playtest4.txt,2502,41213.724,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1725,expired,-,-132,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5618,playtest4.txt,2502,41213.724,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1723,expired,-,-132,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5619,playtest4.txt,2502,41213.724,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1721,expired,-,-133,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5620,playtest4.txt,2502,41213.725,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1719,expired,-,-133,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5621,playtest4.txt,2502,41213.725,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1717,expired,-,-133,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5622,playtest4.txt,2502,41213.725,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1715,expired,-,-133,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5623,playtest4.txt,2502,41213.783,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1724,expired,-,-123,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5624,playtest4.txt,2502,41213.784,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1722,expired,-,-125,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5625,playtest4.txt,2502,41213.784,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1720,expired,-,-127,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5626,playtest4.txt,2502,41213.784,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1718,expired,-,-128,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5627,playtest4.txt,2502,41213.784,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1716,expired,-,-131,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5628,playtest4.txt,2502,41213.784,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1714,expired,-,-133,-,-,-,5.5,147,-,Outside predicted hitbox
+P4:5629,playtest4.txt,2502,41213.832,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1711,expired,-,-124,-,-,-,6,147,-,Outside predicted hitbox
+P4:5630,playtest4.txt,2502,41213.874,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1692,expired,-,-123,-,-,-,6,147,-,Outside predicted hitbox
+P4:5631,playtest4.txt,2502,41213.952,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1699,expired,-,-123,-,-,-,6,147,-,Outside predicted hitbox
+P4:5632,playtest4.txt,2502,41214.357,DEF_BLK,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1731,requested,Block,216,220,True,2.8473708629608154,5.5,143,-,Parry
+P4:5633,playtest4.txt,2502,41214.504,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1713,expired,-,-129,-,-,-,6,143,-,Outside predicted hitbox
+P4:5634,playtest4.txt,2502,41214.613,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1740,expired,-,-122,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5635,playtest4.txt,2502,41214.613,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1738,expired,-,-122,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5636,playtest4.txt,2502,41214.613,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1736,expired,-,-122,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5637,playtest4.txt,2502,41214.613,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1734,expired,-,-123,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5638,playtest4.txt,2502,41214.613,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1732,expired,-,-123,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5639,playtest4.txt,2502,41214.613,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1730,expired,-,-123,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5640,playtest4.txt,2502,41214.695,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1733,expired,-,-121,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5641,playtest4.txt,2502,41214.695,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1729,expired,-,-123,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5642,playtest4.txt,2502,41214.706,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1739,expired,-,-128,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5643,playtest4.txt,2502,41214.706,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1737,expired,-,-129,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5644,playtest4.txt,2502,41214.706,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1735,expired,-,-131,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5645,playtest4.txt,2502,41214.809,SKIP,Fruit Nepenthes,Lob,base,SERVER_AOE,-,-,-,-,1726,expired,-,-122,-,-,-,5,141,-,Outside predicted hitbox
+P4:5646,playtest4.txt,2502,41214.819,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1694,expired,-,-131,-,-,-,5,141,-,Outside predicted hitbox
+P4:5647,playtest4.txt,2502,41215.1,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1727,expired,-,-126,-,-,-,6,142,-,Outside predicted hitbox
+P4:5648,playtest4.txt,2502,41215.467,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1753,expired,-,-124,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5649,playtest4.txt,2502,41215.467,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1751,expired,-,-124,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5650,playtest4.txt,2502,41215.467,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1749,expired,-,-125,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5651,playtest4.txt,2502,41215.467,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1747,expired,-,-125,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5652,playtest4.txt,2502,41215.467,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1745,expired,-,-125,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5653,playtest4.txt,2502,41215.535,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1748,expired,-,-121,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5654,playtest4.txt,2502,41215.535,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1746,expired,-,-122,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5655,playtest4.txt,2502,41215.535,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1744,expired,-,-125,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5656,playtest4.txt,2502,41215.544,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1752,expired,-,-126,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5657,playtest4.txt,2502,41215.544,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1750,expired,-,-128,-,-,-,5.5,142,-,Outside predicted hitbox
+P4:5658,playtest4.txt,2502,41215.666,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1741,expired,-,-125,-,-,-,6,142,-,Outside predicted hitbox
+P4:5659,playtest4.txt,2502,41216.015,DEF_BLK,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1760,requested,Block,207,218,True,7.3588385581970215,5.5,142,-,Parry
+P4:5660,playtest4.txt,2502,41216.138,DEF_DDG,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1761,requested,Dodge,5,120,True,7.3588385581970215,5.5,143,-,Unblockable
+P4:5661,playtest4.txt,2502,41216.22,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1742,expired,-,-129,-,-,-,6,143,-,Outside predicted hitbox
+P4:5662,playtest4.txt,2502,41216.27,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1765,expired,-,-127,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5663,playtest4.txt,2502,41216.27,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1763,expired,-,-127,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5664,playtest4.txt,2502,41216.27,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1759,expired,-,-127,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5665,playtest4.txt,2502,41216.27,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1757,expired,-,-128,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5666,playtest4.txt,2502,41216.285,HIT,Nerius the Evil Treant,Hit,-,-,-,-,ambiguous,-,-,outcome,-,-,-,-,-,-,143,-,-
+P4:5667,playtest4.txt,2502,41216.348,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1764,expired,-,-124,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5668,playtest4.txt,2502,41216.348,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1762,expired,-,-125,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5669,playtest4.txt,2502,41216.348,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1758,expired,-,-128,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5670,playtest4.txt,2502,41216.348,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1756,expired,-,-130,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5671,playtest4.txt,2502,41216.823,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1755,expired,-,-131,-,-,-,6,141,-,Outside predicted hitbox
+P4:5672,playtest4.txt,2502,41217.033,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1779,expired,-,-125,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5673,playtest4.txt,2502,41217.033,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1777,expired,-,-125,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5674,playtest4.txt,2502,41217.033,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1775,expired,-,-126,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5675,playtest4.txt,2502,41217.033,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1773,expired,-,-126,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5676,playtest4.txt,2502,41217.033,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1771,expired,-,-126,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5677,playtest4.txt,2502,41217.033,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1769,expired,-,-126,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5678,playtest4.txt,2502,41217.105,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1774,expired,-,-121,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5679,playtest4.txt,2502,41217.105,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1772,expired,-,-123,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5680,playtest4.txt,2502,41217.105,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1770,expired,-,-126,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5681,playtest4.txt,2502,41217.105,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1768,expired,-,-129,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5682,playtest4.txt,2502,41217.115,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1778,expired,-,-129,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5683,playtest4.txt,2502,41217.115,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1776,expired,-,-131,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5684,playtest4.txt,2502,41217.351,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1766,expired,-,-126,-,-,-,6,141,-,Outside predicted hitbox
+P4:5685,playtest4.txt,2502,41217.752,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1791,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5686,playtest4.txt,2502,41217.753,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1789,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5687,playtest4.txt,2502,41217.753,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1787,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5688,playtest4.txt,2502,41217.753,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1785,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5689,playtest4.txt,2502,41217.753,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1783,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5690,playtest4.txt,2502,41217.829,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1790,expired,-,-123,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5691,playtest4.txt,2502,41217.83,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1788,expired,-,-125,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5692,playtest4.txt,2502,41217.83,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1786,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5693,playtest4.txt,2502,41217.83,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1784,expired,-,-128,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5694,playtest4.txt,2502,41217.83,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1782,expired,-,-130,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5695,playtest4.txt,2502,41217.985,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1712,expired,-,-124,-,-,-,6,134,-,Outside predicted hitbox
+P4:5696,playtest4.txt,2502,41217.997,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1780,expired,-,-123,-,-,-,6,134,-,Outside predicted hitbox
+P4:5697,playtest4.txt,2502,41218.01,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1668,expired,-,-120,-,-,-,10,134,-,Outside predicted hitbox
+P4:5698,playtest4.txt,2502,41218.079,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1670,expired,-,-127,-,-,-,10,134,-,Outside predicted hitbox
+P4:5699,playtest4.txt,2502,41218.091,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1754,expired,-,-123,-,-,-,6,134,-,Outside predicted hitbox
+P4:5700,playtest4.txt,2502,41218.134,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1672,expired,-,-126,-,-,-,10,134,-,Outside predicted hitbox
+P4:5701,playtest4.txt,2502,41218.219,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1674,expired,-,-130,-,-,-,10,134,-,Outside predicted hitbox
+P4:5702,playtest4.txt,2502,41218.303,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1676,expired,-,-131,-,-,-,10,134,-,Outside predicted hitbox
+P4:5703,playtest4.txt,2502,41218.398,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1678,expired,-,-130,-,-,-,10,134,-,Outside predicted hitbox
+P4:5704,playtest4.txt,2502,41218.435,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1803,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5705,playtest4.txt,2502,41218.435,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1801,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5706,playtest4.txt,2502,41218.435,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1799,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5707,playtest4.txt,2502,41218.435,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1796,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5708,playtest4.txt,2502,41218.435,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1794,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5709,playtest4.txt,2502,41218.47,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1680,expired,-,-127,-,-,-,10,134,-,Outside predicted hitbox
+P4:5710,playtest4.txt,2502,41218.504,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1793,expired,-,-122,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5711,playtest4.txt,2502,41218.516,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1802,expired,-,-125,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5712,playtest4.txt,2502,41218.516,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1800,expired,-,-127,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5713,playtest4.txt,2502,41218.516,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1798,expired,-,-128,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5714,playtest4.txt,2502,41218.516,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1797,expired,-,-130,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5715,playtest4.txt,2502,41218.517,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1795,expired,-,-131,-,-,-,5.5,134,-,Outside predicted hitbox
+P4:5716,playtest4.txt,2502,41218.54,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1683,expired,-,-123,-,-,-,10,134,-,Outside predicted hitbox
+P4:5717,playtest4.txt,2502,41218.581,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1781,expired,-,-123,-,-,-,6,134,-,Outside predicted hitbox
+P4:5718,playtest4.txt,2502,41218.631,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1685,expired,-,-121,-,-,-,10,134,-,Outside predicted hitbox
+P4:5719,playtest4.txt,2502,41218.732,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1687,expired,-,-130,-,-,-,10,136,-,Expired before evaluation
+P4:5720,playtest4.txt,2502,41218.979,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1728,expired,-,-123,-,-,-,6,136,-,Outside predicted hitbox
+P4:5721,playtest4.txt,2502,41219.058,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1767,expired,-,-125,-,-,-,6,136,-,Outside predicted hitbox
+P4:5722,playtest4.txt,2502,41219.067,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1817,expired,-,-124,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5723,playtest4.txt,2502,41219.068,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1815,expired,-,-125,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5724,playtest4.txt,2502,41219.068,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1813,expired,-,-125,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5725,playtest4.txt,2502,41219.068,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1811,expired,-,-125,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5726,playtest4.txt,2502,41219.068,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1809,expired,-,-125,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5727,playtest4.txt,2502,41219.068,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1807,expired,-,-125,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5728,playtest4.txt,2502,41219.131,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1810,expired,-,-121,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5729,playtest4.txt,2502,41219.131,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1808,expired,-,-123,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5730,playtest4.txt,2502,41219.131,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1806,expired,-,-124,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5731,playtest4.txt,2502,41219.14,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1816,expired,-,-126,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5732,playtest4.txt,2502,41219.14,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1814,expired,-,-128,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5733,playtest4.txt,2502,41219.141,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1812,expired,-,-129,-,-,-,5.5,136,-,Outside predicted hitbox
+P4:5734,playtest4.txt,2502,41219.203,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1792,expired,-,-129,-,-,-,6,141,-,Outside predicted hitbox
+P4:5735,playtest4.txt,2502,41219.662,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1829,expired,-,-121,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5736,playtest4.txt,2502,41219.662,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1827,expired,-,-121,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5737,playtest4.txt,2502,41219.663,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1825,expired,-,-121,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5738,playtest4.txt,2502,41219.663,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1823,expired,-,-122,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5739,playtest4.txt,2502,41219.663,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1821,expired,-,-122,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5740,playtest4.txt,2502,41219.739,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1828,expired,-,-121,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5741,playtest4.txt,2502,41219.74,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1826,expired,-,-122,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5742,playtest4.txt,2502,41219.74,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1824,expired,-,-124,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5743,playtest4.txt,2502,41219.74,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1822,expired,-,-125,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5744,playtest4.txt,2502,41219.74,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1820,expired,-,-128,-,-,-,5.5,141,-,Outside predicted hitbox
+P4:5745,playtest4.txt,2502,41219.826,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1743,expired,-,-126,-,-,-,5,141,-,Outside predicted hitbox
+P4:5746,playtest4.txt,2502,41219.834,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1805,expired,-,-128,-,-,-,6,141,-,Outside predicted hitbox
+P4:5747,playtest4.txt,2502,41220.235,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1844,expired,-,-127,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5748,playtest4.txt,2502,41220.235,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1842,expired,-,-127,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5749,playtest4.txt,2502,41220.235,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1840,expired,-,-127,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5750,playtest4.txt,2502,41220.235,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1838,expired,-,-128,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5751,playtest4.txt,2502,41220.235,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1836,expired,-,-128,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5752,playtest4.txt,2502,41220.235,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1834,expired,-,-128,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5753,playtest4.txt,2502,41220.235,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,1832,expired,-,-128,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5754,playtest4.txt,2502,41220.315,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1831,expired,-,-121,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5755,playtest4.txt,2502,41220.324,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1843,expired,-,-121,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5756,playtest4.txt,2502,41220.324,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1841,expired,-,-123,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5757,playtest4.txt,2502,41220.324,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1839,expired,-,-125,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5758,playtest4.txt,2502,41220.324,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1837,expired,-,-126,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5759,playtest4.txt,2502,41220.324,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1835,expired,-,-128,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5760,playtest4.txt,2502,41220.325,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1833,expired,-,-129,-,-,-,5.5,143,-,Outside predicted hitbox
+P4:5761,playtest4.txt,2502,41220.456,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1819,expired,-,-129,-,-,-,6,143,-,Outside predicted hitbox
+P4:5762,playtest4.txt,2502,41221.129,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1845,expired,-,-120,-,-,-,6,142,-,Outside predicted hitbox
+P4:5763,playtest4.txt,2502,41221.215,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1818,expired,-,-126,-,-,-,6,140,-,Outside predicted hitbox
+P4:5764,playtest4.txt,2502,41221.671,SKIP,Nerius the Evil Treant,RoofDrop,-,ROOF_DROP,-,-,-,-,1849,expired,-,-131,-,-,-,24,138,-,Outside predicted hitbox
+P4:5765,playtest4.txt,2502,41221.702,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1847,expired,-,-128,-,-,-,6,138,-,Outside predicted hitbox
+P4:5766,playtest4.txt,2502,41221.741,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,1846,expired,-,-123,-,-,-,24,138,-,Outside predicted hitbox
+P4:5767,playtest4.txt,2502,41222.107,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,1854,requested,Block,169,176,True,36.8574333190918,200,138,-,Parry
+P4:5768,playtest4.txt,2502,41222.332,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1848,expired,-,-125,-,-,-,6,137,-,Outside predicted hitbox
+P4:5769,playtest4.txt,2502,41222.98,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1852,expired,-,-126,-,-,-,6,137,-,Outside predicted hitbox
+P4:5770,playtest4.txt,2502,41223.103,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1804,expired,-,-125,-,-,-,6,137,-,Outside predicted hitbox
+P4:5771,playtest4.txt,2502,41223.569,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1855,expired,-,-130,-,-,-,6,133,-,Outside predicted hitbox
+P4:5772,playtest4.txt,2502,41223.681,DEF_BLK,Nerius the Evil Treant,RootEruption,base,SERVER_AOE,-,-,-,-,1857,requested,Block,212,216,True,4.660884380340576,9,134,-,Parry
+P4:5773,playtest4.txt,2502,41224.02,SKIP,Nerius the Evil Treant,RootEruption,base,SERVER_AOE,-,-,-,-,1859,expired,-,-126,-,-,-,9,134,-,Outside predicted hitbox
+P4:5774,playtest4.txt,2502,41224.095,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1830,expired,-,-124,-,-,-,6,134,-,Outside predicted hitbox
+P4:5775,playtest4.txt,2502,41224.153,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1856,expired,-,-131,-,-,-,6,134,-,Outside predicted hitbox
+P4:5776,playtest4.txt,2502,41224.171,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1851,expired,-,-125,-,-,-,6,134,-,Outside predicted hitbox
+P4:5777,playtest4.txt,2502,41224.395,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1853,expired,-,-128,-,-,-,6,137,-,Outside predicted hitbox
+P4:5778,playtest4.txt,2502,41224.795,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1861,expired,-,-125,-,-,-,6,138,-,Outside predicted hitbox
+P4:5779,playtest4.txt,2502,41225.419,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1862,expired,-,-132,-,-,-,6,138,-,Outside predicted hitbox
+P4:5780,playtest4.txt,2502,41226.033,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1865,expired,-,-130,-,-,-,6,138,-,Outside predicted hitbox
+P4:5781,playtest4.txt,2502,41226.152,DEF_BLK,Nerius the Evil Treant,HeartbeatPulse,-,NERIUS_RING,-,-,-,-,1868,requested,Block,164,176,True,60.77204895019531,200,138,-,Parry
+P4:5782,playtest4.txt,2502,41226.218,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1850,expired,-,-129,-,-,-,6,140,-,Outside predicted hitbox
+P4:5783,playtest4.txt,2502,41226.676,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1867,expired,-,-124,-,-,-,6,140,-,Outside predicted hitbox
+P4:5784,playtest4.txt,2502,41226.754,DEF_BLK,Nerius the Evil Treant,HeartbeatPulse,-,NERIUS_RING,-,-,-,-,1870,requested,Block,167,177,True,64.77884674072266,200,140,-,Parry
+P4:5785,playtest4.txt,2502,41227.361,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1869,expired,-,-124,-,-,-,6,141,-,Outside predicted hitbox
+P4:5786,playtest4.txt,2502,41227.574,DEF_BLK,Nerius the Evil Treant,HeartbeatPulse,-,NERIUS_RING,-,-,-,-,1873,requested,Block,172,177,True,62.072269439697266,200,141,-,Parry
+P4:5787,playtest4.txt,2502,41227.644,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1866,expired,-,-125,-,-,-,6,141,-,Outside predicted hitbox
+P4:5788,playtest4.txt,2502,41227.943,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1871,expired,-,-123,-,-,-,6,137,-,Outside predicted hitbox
+P4:5789,playtest4.txt,2502,41228.595,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1874,expired,-,-125,-,-,-,6,135,-,Outside predicted hitbox
+P4:5790,playtest4.txt,2502,41229.037,SKIP,Nerius the Evil Treant,Trample#1,base,MOBDATA_VOLLEY,-,-,-,-,1878,expired,-,-125,-,-,-,15.6,137,-,Outside predicted hitbox
+P4:5791,playtest4.txt,2502,41229.147,SKIP,Nerius the Evil Treant,Trample,base,SERVER_AOE,-,-,-,-,1883,expired,-,-128,-,-,-,15.6,137,-,Outside predicted hitbox
+P4:5792,playtest4.txt,2502,41229.205,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1863,expired,-,-125,-,-,-,6,137,-,Outside predicted hitbox
+P4:5793,playtest4.txt,2502,41229.224,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1876,expired,-,-121,-,-,-,6,137,-,Outside predicted hitbox
+P4:5794,playtest4.txt,2502,41229.298,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1872,expired,-,-130,-,-,-,6,139,-,Outside predicted hitbox
+P4:5795,playtest4.txt,2502,41229.419,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1864,expired,-,-125,-,-,-,6,139,-,Outside predicted hitbox
+P4:5796,playtest4.txt,2502,41229.686,SKIP,Nerius the Evil Treant,Trample#2,base,MOBDATA_VOLLEY,-,-,-,-,1879,expired,-,-123,-,-,-,15.6,139,-,Outside predicted hitbox
+P4:5797,playtest4.txt,2502,41229.745,SKIP,Nerius the Evil Treant,Trample,base,SERVER_AOE,-,-,-,-,1885,expired,-,-123,-,-,-,15.6,139,-,Outside predicted hitbox
+P4:5798,playtest4.txt,2502,41229.852,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1881,expired,-,-132,-,-,-,6,141,-,Outside predicted hitbox
+P4:5799,playtest4.txt,2502,41230.392,SKIP,Nerius the Evil Treant,Trample#3,base,MOBDATA_VOLLEY,-,-,-,-,1880,expired,-,-130,-,-,-,15.6,144,-,Outside predicted hitbox
+P4:5800,playtest4.txt,2502,41230.441,SKIP,Nerius the Evil Treant,Trample,base,SERVER_AOE,-,-,-,-,1887,expired,-,-122,-,-,-,15.6,144,-,Outside predicted hitbox
+P4:5801,playtest4.txt,2502,41230.46,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1882,expired,-,-124,-,-,-,6,144,-,Outside predicted hitbox
+P4:5802,playtest4.txt,2502,41230.817,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1877,expired,-,-122,-,-,-,6,145,-,Outside predicted hitbox
+P4:5803,playtest4.txt,2502,41231.011,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1886,expired,-,-122,-,-,-,6,145,-,Outside predicted hitbox
+P4:5804,playtest4.txt,2502,41231.68,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1888,expired,-,-124,-,-,-,6,143,-,Outside predicted hitbox
+P4:5805,playtest4.txt,2502,41232.279,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1890,expired,-,-124,-,-,-,6,142,-,Outside predicted hitbox
+P4:5806,playtest4.txt,2502,41232.279,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1897,expired,-,-125,-,-,-,9,142,-,Outside predicted hitbox
+P4:5807,playtest4.txt,2502,41232.279,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1896,expired,-,-126,-,-,-,9,142,-,Outside predicted hitbox
+P4:5808,playtest4.txt,2502,41232.279,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1895,expired,-,-126,-,-,-,9,142,-,Outside predicted hitbox
+P4:5809,playtest4.txt,2502,41232.28,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1894,expired,-,-127,-,-,-,9,142,-,Outside predicted hitbox
+P4:5810,playtest4.txt,2502,41232.28,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1893,expired,-,-128,-,-,-,9,142,-,Outside predicted hitbox
+P4:5811,playtest4.txt,2502,41232.609,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1899,expired,-,-121,-,-,-,9,142,-,Outside predicted hitbox
+P4:5812,playtest4.txt,2502,41232.609,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1898,expired,-,-122,-,-,-,9,142,-,Outside predicted hitbox
+P4:5813,playtest4.txt,2502,41232.622,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1902,expired,-,-131,-,-,-,9,142,-,Outside predicted hitbox
+P4:5814,playtest4.txt,2502,41232.622,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1901,expired,-,-132,-,-,-,9,142,-,Outside predicted hitbox
+P4:5815,playtest4.txt,2502,41232.622,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1900,expired,-,-133,-,-,-,9,142,-,Outside predicted hitbox
+P4:5816,playtest4.txt,2502,41232.655,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1875,expired,-,-120,-,-,-,6,142,-,Outside predicted hitbox
+P4:5817,playtest4.txt,2502,41232.817,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1892,expired,-,-131,-,-,-,6,141,-,Outside predicted hitbox
+P4:5818,playtest4.txt,2502,41232.981,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1908,expired,-,-123,-,-,-,9,141,-,Outside predicted hitbox
+P4:5819,playtest4.txt,2502,41232.981,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1907,expired,-,-124,-,-,-,9,141,-,Outside predicted hitbox
+P4:5820,playtest4.txt,2502,41232.981,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1906,expired,-,-125,-,-,-,9,141,-,Outside predicted hitbox
+P4:5821,playtest4.txt,2502,41232.981,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1905,expired,-,-126,-,-,-,9,141,-,Outside predicted hitbox
+P4:5822,playtest4.txt,2502,41232.982,SKIP,Nerius the Evil Treant,ThornVolley,base,SERVER_AOE,-,-,-,-,1904,expired,-,-127,-,-,-,9,141,-,Outside predicted hitbox
+P4:5823,playtest4.txt,2502,41233.39,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1903,expired,-,-122,-,-,-,6,142,-,Outside predicted hitbox
+P4:5824,playtest4.txt,2502,41233.993,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1909,expired,-,-122,-,-,-,6,138,-,Outside predicted hitbox
+P4:5825,playtest4.txt,2502,41234.058,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1891,expired,-,-122,-,-,-,6,138,-,Outside predicted hitbox
+P4:5826,playtest4.txt,2502,41234.06,DEF_BLK,Nerius the Evil Treant,RightJab,base,SERVER_AOE,-,-,-,-,1911,requested,Block,211,219,True,17.219642639160156,21,138,-,Parry
+P4:5827,playtest4.txt,2502,41234.317,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1884,expired,-,-128,-,-,-,6,138,-,Outside predicted hitbox
+P4:5828,playtest4.txt,2502,41234.333,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,RightJab,-,estimated,5826,1911,outcome,-,-,-,-,-,-,138,273,-
+P4:5829,playtest4.txt,2502,41234.365,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1860,expired,-,-126,-,-,-,9,138,-,Expired before evaluation
+P4:5830,playtest4.txt,2502,41234.365,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1858,expired,-,-128,-,-,-,9,138,-,Outside predicted hitbox
+P4:5831,playtest4.txt,2502,41234.574,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1910,expired,-,-122,-,-,-,6,138,-,Outside predicted hitbox
+P4:5832,playtest4.txt,2502,41234.959,SKIP,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,1915,expired,-,-129,-,-,-,21,140,-,Outside predicted hitbox
+P4:5833,playtest4.txt,2502,41235.209,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1912,expired,-,-124,-,-,-,6,140,-,Outside predicted hitbox
+P4:5834,playtest4.txt,2502,41235.807,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1914,expired,-,-121,-,-,-,6,140,-,Outside predicted hitbox
+P4:5835,playtest4.txt,2502,41235.862,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1889,expired,-,-128,-,-,-,6,141,-,Outside predicted hitbox
+P4:5836,playtest4.txt,2502,41236.49,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1917,expired,-,-122,-,-,-,6,142,-,Outside predicted hitbox
+P4:5837,playtest4.txt,2502,41237.139,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1919,expired,-,-121,-,-,-,6,145,-,Outside predicted hitbox
+P4:5838,playtest4.txt,2502,41237.258,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1916,expired,-,-121,-,-,-,6,145,-,Outside predicted hitbox
+P4:5839,playtest4.txt,2502,41237.795,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1920,expired,-,-125,-,-,-,6,151,-,Outside predicted hitbox
+P4:5840,playtest4.txt,2502,41237.977,SKIP,Nerius the Evil Treant,Rootwalk,base,SERVER_AOE,-,-,-,-,1918,expired,-,-125,-,-,-,19.5,145,-,Outside predicted hitbox
+P4:5841,playtest4.txt,2502,41238.388,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1921,expired,-,-123,-,-,-,6,145,-,Outside predicted hitbox
+P4:5842,playtest4.txt,2502,41239.008,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1923,expired,-,-124,-,-,-,6,168,-,Outside predicted hitbox
+P4:5843,playtest4.txt,2502,41239.082,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1913,expired,-,-121,-,-,-,6,168,-,Outside predicted hitbox
+P4:5844,playtest4.txt,2502,41239.578,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1925,expired,-,-127,-,-,-,6,161,-,Outside predicted hitbox
+P4:5845,playtest4.txt,2502,41239.704,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,161,-,Cancelled (2)
+P4:5846,playtest4.txt,2502,41240.197,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1926,expired,-,-127,-,-,-,6,153,-,Outside predicted hitbox
+P4:5847,playtest4.txt,2502,41240.479,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1924,expired,-,-125,-,-,-,6,161,-,Outside predicted hitbox
+P4:5848,playtest4.txt,2502,41240.859,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1928,expired,-,-124,-,-,-,6,161,-,Outside predicted hitbox
+P4:5849,playtest4.txt,2502,41241.393,SKIP,Nerius the Evil Treant,RootEruption,base,SERVER_AOE,-,-,-,-,1932,expired,-,-126,-,-,-,9,155,-,Outside predicted hitbox
+P4:5850,playtest4.txt,2502,41241.41,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1930,expired,-,-126,-,-,-,6,155,-,Outside predicted hitbox
+P4:5851,playtest4.txt,2502,41242.047,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1934,expired,-,-129,-,-,-,6,171,-,Outside predicted hitbox
+P4:5852,playtest4.txt,2502,41242.288,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1922,expired,-,-126,-,-,-,6,171,-,Outside predicted hitbox
+P4:5853,playtest4.txt,2502,41242.696,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1937,expired,-,-127,-,-,-,6,171,-,Outside predicted hitbox
+P4:5854,playtest4.txt,2502,41243.228,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1938,expired,-,-126,-,-,-,6,166,-,Outside predicted hitbox
+P4:5855,playtest4.txt,2502,41243.384,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,1939,expired,-,-122,-,-,-,16,166,-,Outside predicted hitbox
+P4:5856,playtest4.txt,2502,41243.708,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1935,expired,-,-127,-,-,-,6,159,-,Outside predicted hitbox
+P4:5857,playtest4.txt,2502,41243.875,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1940,expired,-,-124,-,-,-,6,159,-,Outside predicted hitbox
+P4:5858,playtest4.txt,2502,41243.947,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1936,expired,-,-128,-,-,-,6,155,-,Outside predicted hitbox
+P4:5859,playtest4.txt,2502,41244.13,SKIP,Nerius the Evil Treant,LifeforceStalks,-,-,-,-,-,-,-,-,-,-,-,-,-,-,155,-,ZeroDmg
+P4:5860,playtest4.txt,2502,41244.49,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1941,expired,-,-122,-,-,-,6,152,-,Outside predicted hitbox
+P4:5861,playtest4.txt,2502,41245.047,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1943,expired,-,-129,-,-,-,6,146,-,Outside predicted hitbox
+P4:5862,playtest4.txt,2502,41245.064,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,1942,requested,Block,172,180,True,150.2869873046875,200,146,-,Parry
+P4:5863,playtest4.txt,2502,41245.534,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1931,expired,-,-126,-,-,-,6,146,-,Outside predicted hitbox
+P4:5864,playtest4.txt,2502,41245.662,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1947,expired,-,-125,-,-,-,6,146,-,Outside predicted hitbox
+P4:5865,playtest4.txt,2502,41246.23,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1948,expired,-,-130,-,-,-,6,146,-,Outside predicted hitbox
+P4:5866,playtest4.txt,2502,41246.84,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1949,expired,-,-122,-,-,-,6,140,-,Outside predicted hitbox
+P4:5867,playtest4.txt,2502,41246.874,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1946,expired,-,-122,-,-,-,6,140,-,Outside predicted hitbox
+P4:5868,playtest4.txt,2502,41247.475,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1950,expired,-,-124,-,-,-,6,141,-,Outside predicted hitbox
+P4:5869,playtest4.txt,2502,41248.023,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1952,expired,-,-121,-,-,-,6,138,-,Outside predicted hitbox
+P4:5870,playtest4.txt,2502,41248.654,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1954,expired,-,-120,-,-,-,6,131,-,Outside predicted hitbox
+P4:5871,playtest4.txt,2502,41248.738,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1944,expired,-,-124,-,-,-,6,131,-,Outside predicted hitbox
+P4:5872,playtest4.txt,2502,41248.988,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1945,expired,-,-127,-,-,-,6,124,-,Outside predicted hitbox
+P4:5873,playtest4.txt,2502,41249.038,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1951,expired,-,-125,-,-,-,6,124,-,Outside predicted hitbox
+P4:5874,playtest4.txt,2502,41249.325,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1956,expired,-,-122,-,-,-,6,124,-,Outside predicted hitbox
+P4:5875,playtest4.txt,2502,41249.715,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1955,expired,-,-124,-,-,-,6,126,-,Outside predicted hitbox
+P4:5876,playtest4.txt,2502,41249.919,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1957,expired,-,-128,-,-,-,6,126,-,Outside predicted hitbox
+P4:5877,playtest4.txt,2502,41250.477,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1958,expired,-,-125,-,-,-,6,130,-,Outside predicted hitbox
+P4:5878,playtest4.txt,2502,41251.135,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1960,expired,-,-126,-,-,-,6,128,-,Outside predicted hitbox
+P4:5879,playtest4.txt,2502,41251.494,SKIP,Fruit Nepenthes,LongLob,-,SERVER_AOE,-,-,-,-,-,ingest,-,-,-,-,5294.82421875,-,128,-,Outside queue range
+P4:5880,playtest4.txt,2502,41251.62,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,1933,expired,-,-128,-,-,-,9,162,-,Outside predicted hitbox
+P4:5881,playtest4.txt,2502,41251.832,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1963,expired,-,-141,-,-,-,6,162,-,Outside predicted hitbox
+P4:5882,playtest4.txt,2502,41251.907,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1953,expired,-,-122,-,-,-,6,162,-,Outside predicted hitbox
+P4:5883,playtest4.txt,2502,41252.404,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,1964,expired,-,-130,-,-,-,6,159,-,Outside predicted hitbox
+P4:5884,playtest4.txt,2502,41252.823,SKIP,Fruit Nepenthes,LongLob,base,SERVER_AOE,-,-,-,-,1962,expired,-,-130,-,-,-,6,151,-,Outside predicted hitbox
+P4:5885,playtest4.txt,2502,41254.092,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1959,expired,-,-126,-,-,-,6,140,-,Outside predicted hitbox
+P4:5889,playtest4.txt,2502,41254.734,SKIP,Fruit Nepenthes,AoE Zone,-,SERVER_AOE,-,-,-,-,1961,expired,-,-126,-,-,-,6,141,-,Outside predicted hitbox
+P5:8099,playtest5.txt,2502,41803.977,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2831,expired,-,-128,-,-,-,6,121,-,Outside predicted hitbox
+P5:8100,playtest5.txt,2502,41804.165,PARRY,Vine Stalk,Melee,-,MOBDATA,Whip,-,estimated,8098,2833,outcome,-,-,-,-,-,-,121,215,-
+P5:8101,playtest5.txt,2502,41804.53,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2832,expired,-,-127,-,-,-,6,126,-,Outside predicted hitbox
+P5:8102,playtest5.txt,2502,41805.17,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2834,expired,-,-121,-,-,-,6,124,-,Outside predicted hitbox
+P5:8103,playtest5.txt,2502,41805.759,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2835,expired,-,-127,-,-,-,6,124,-,Outside predicted hitbox
+P5:8104,playtest5.txt,2502,41806.328,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2836,expired,-,-128,-,-,-,6,128,-,Outside predicted hitbox
+P5:8105,playtest5.txt,2502,41806.566,SKIP,Vine Stalk,Shatter,-,-,-,-,-,-,-,-,-,-,-,-,-,-,128,-,Cancelled (1)
+P5:8106,playtest5.txt,2502,41806.896,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2837,expired,-,-130,-,-,-,6,128,-,Outside predicted hitbox
+P5:8107,playtest5.txt,2502,41807.463,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2838,expired,-,-128,-,-,-,6,125,-,Outside predicted hitbox
+P5:8108,playtest5.txt,2502,41808.025,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2840,expired,-,-126,-,-,-,6,129,-,Outside predicted hitbox
+P5:8109,playtest5.txt,2502,41808.56,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2841,expired,-,-127,-,-,-,6,126,-,Outside predicted hitbox
+P5:8110,playtest5.txt,2502,41809.108,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2842,expired,-,-125,-,-,-,6,129,-,Outside predicted hitbox
+P5:8111,playtest5.txt,2502,41809.722,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2843,expired,-,-124,-,-,-,6,136,-,Outside predicted hitbox
+P5:8112,playtest5.txt,2502,41810.241,FEINT_PARRY,Nerius the Evil Treant,LeftJab,-,-,-,-,-,-,-,-,-,-,-,-,-,-,138,-,Feint->Parry
+P5:8113,playtest5.txt,2502,41810.241,DEF_BLK,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,2846,requested,Block,210,214,True,12.703161239624023,21,138,-,Parry
+P5:8114,playtest5.txt,2502,41810.288,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2844,expired,-,-122,-,-,-,6,138,-,Outside predicted hitbox
+P5:8115,playtest5.txt,2502,41810.844,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2845,expired,-,-126,-,-,-,6,129,-,Outside predicted hitbox
+P5:8116,playtest5.txt,2502,41811.411,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2847,expired,-,-126,-,-,-,6,133,-,Outside predicted hitbox
+P5:8117,playtest5.txt,2502,41811.742,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,2849,expired,-,-122,-,-,-,16,133,-,Outside predicted hitbox
+P5:8118,playtest5.txt,2502,41811.847,FEINT_PARRY,Nerius the Evil Treant,NeriusRing,-,-,-,-,-,-,-,-,-,-,-,-,-,-,127,-,Feint->Parry
+P5:8119,playtest5.txt,2502,41811.847,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,2851,requested,Block,166,171,True,32.36048126220703,200,127,-,Parry
+P5:8120,playtest5.txt,2502,41811.96,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2848,expired,-,-125,-,-,-,6,127,-,Outside predicted hitbox
+P5:8121,playtest5.txt,2502,41812.162,PARRY,Nerius the Evil Treant,Melee,-,NERIUS_RING,NeriusRing,-,estimated,8119,2851,outcome,-,-,-,-,-,-,127,314,-
+P5:8122,playtest5.txt,2502,41812.646,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2850,expired,-,-128,-,-,-,6,123,-,Outside predicted hitbox
+P5:8123,playtest5.txt,2502,41813.324,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2852,expired,-,-128,-,-,-,6,125,-,Outside predicted hitbox
+P5:8124,playtest5.txt,2502,41813.802,FEINT_PARRY,Nerius the Evil Treant,HeartbeatPulse,-,-,-,-,-,-,-,-,-,-,-,-,-,-,121,-,Feint->Parry
+P5:8125,playtest5.txt,2502,41813.802,DEF_BLK,Nerius the Evil Treant,HeartbeatPulse,-,NERIUS_RING,-,-,-,-,2856,requested,Block,140,168,True,14.179727554321289,200,121,-,Parry
+P5:8126,playtest5.txt,2502,41813.923,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2853,expired,-,-120,-,-,-,6,123,-,Outside predicted hitbox
+P5:8127,playtest5.txt,2502,41814.335,DEF_BLK,Nerius the Evil Treant,HeartbeatPulse,-,NERIUS_RING,-,-,-,-,2858,requested,Block,161,169,True,14.179727554321289,200,123,-,Parry
+P5:8128,playtest5.txt,2502,41814.59,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2854,expired,-,-122,-,-,-,6,124,-,Outside predicted hitbox
+P5:8129,playtest5.txt,2502,41815.183,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2855,expired,-,-131,-,-,-,6,125,-,Outside predicted hitbox
+P5:8130,playtest5.txt,2502,41815.685,FEINT_PARRY,Nerius the Evil Treant,HeartbeatPulse,-,-,-,-,-,-,-,-,-,-,-,-,-,-,127,-,Feint->Parry
+P5:8131,playtest5.txt,2502,41815.685,DEF_BLK,Nerius the Evil Treant,HeartbeatPulse,-,NERIUS_RING,-,-,-,-,2861,requested,Block,99,171,True,11.748180389404297,200,127,-,Parry
+P5:8132,playtest5.txt,2502,41815.867,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2857,expired,-,-132,-,-,-,6,127,-,Outside predicted hitbox
+P5:8133,playtest5.txt,2502,41816.429,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2859,expired,-,-125,-,-,-,6,122,-,Outside predicted hitbox
+P5:8134,playtest5.txt,2502,41816.913,DEF_BLK,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,2863,requested,Block,199,203,True,21.228187561035156,21,122,-,Parry
+P5:8135,playtest5.txt,2502,41817.056,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2860,expired,-,-131,-,-,-,6,130,-,Outside predicted hitbox
+P5:8136,playtest5.txt,2502,41817.626,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2862,expired,-,-122,-,-,-,6,134,-,Outside predicted hitbox
+P5:8137,playtest5.txt,2502,41818.29,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2864,expired,-,-122,-,-,-,6,131,-,Outside predicted hitbox
+P5:8138,playtest5.txt,2502,41818.405,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,2865,expired,-,-131,-,-,-,16,131,-,Outside predicted hitbox
+P5:8139,playtest5.txt,2502,41818.523,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,2868,requested,Block,166,172,True,33.616668701171875,200,130,-,Parry
+P5:8140,playtest5.txt,2502,41818.981,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2866,expired,-,-127,-,-,-,6,122,-,Outside predicted hitbox
+P5:8141,playtest5.txt,2502,41819.644,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2867,expired,-,-124,-,-,-,6,122,-,Outside predicted hitbox
+P5:8142,playtest5.txt,2502,41820.165,DEF_BLK,Nerius the Evil Treant,RootRake#1,base,MOBCLIP_MULTI,-,-,-,-,2871,requested,Block,214,225,True,16.886194229125977,43.08143525123596,123,-,Parry
+P5:8143,playtest5.txt,2502,41820.229,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2869,expired,-,-126,-,-,-,6,123,-,Outside predicted hitbox
+P5:8144,playtest5.txt,2502,41820.463,HIT,Nerius the Evil Treant,Hit,-,MOBCLIP_MULTI,RootRake#1,-,estimated,8142,2871,outcome,-,-,-,-,-,-,123,298,-
+P5:8145,playtest5.txt,2502,41820.582,DEF_DDG,Nerius the Evil Treant,RootRake#2,base,MOBCLIP_MULTI,-,-,-,-,2872,requested,Dodge,97,163,True,16.886194229125977,43.08143525123596,127,-,Dodge
+P5:8146,playtest5.txt,2502,41820.858,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2870,expired,-,-128,-,-,-,6,127,-,Outside predicted hitbox
+P5:8147,playtest5.txt,2502,41821.432,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2873,expired,-,-127,-,-,-,6,126,-,Outside predicted hitbox
+P5:8148,playtest5.txt,2502,41821.721,FEINT_PARRY,Nerius the Evil Treant,BrambleLash,-,-,-,-,-,-,-,-,-,-,-,-,-,-,125,-,Feint->Parry
+P5:8149,playtest5.txt,2502,41821.721,DEF_BLK,Nerius the Evil Treant,BrambleLash,base,MOBDATA,-,-,-,-,2876,requested,Block,216,227,True,15.588407516479492,35.28143525123596,125,-,Parry
+P5:8150,playtest5.txt,2502,41821.947,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,BrambleLash,-,estimated,8149,2876,outcome,-,-,-,-,-,-,125,226,-
+P5:8151,playtest5.txt,2502,41822.043,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2874,expired,-,-123,-,-,-,6,125,-,Outside predicted hitbox
+P5:8152,playtest5.txt,2502,41822.592,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2875,expired,-,-123,-,-,-,6,134,-,Outside predicted hitbox
+P5:8153,playtest5.txt,2502,41823.025,FEINT_PARRY,Nerius the Evil Treant,Kick,-,-,-,-,-,-,-,-,-,-,-,-,-,-,134,-,Feint->Parry
+P5:8154,playtest5.txt,2502,41823.025,DEF_BLK,Nerius the Evil Treant,Kick,base,MOBDATA,-,-,-,-,2879,requested,Block,232,235,True,15.290731430053711,30.031435251235962,134,-,Parry
+P5:8155,playtest5.txt,2502,41823.258,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2877,expired,-,-121,-,-,-,6,134,-,Outside predicted hitbox
+P5:8156,playtest5.txt,2502,41823.273,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,Kick,-,estimated,8154,2879,outcome,-,-,-,-,-,-,134,247,-
+P5:8157,playtest5.txt,2502,41823.812,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2878,expired,-,-126,-,-,-,6,135,-,Outside predicted hitbox
+P5:8158,playtest5.txt,2502,41824.456,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2880,expired,-,-121,-,-,-,6,134,-,Outside predicted hitbox
+P5:8159,playtest5.txt,2502,41824.484,DEF_BLK,Nerius the Evil Treant,RootEruption,base,SERVER_AOE,-,-,-,-,2882,requested,Block,205,214,True,2.9999985694885254,9,134,-,Parry
+P5:8160,playtest5.txt,2502,41824.684,PARRY,Nerius the Evil Treant,Melee,-,SERVER_AOE,RootEruption,-,estimated,8159,2882,outcome,-,-,-,-,-,-,135,200,-
+P5:8161,playtest5.txt,2502,41825.077,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2881,expired,-,-125,-,-,-,6,136,-,Outside predicted hitbox
+P5:8162,playtest5.txt,2502,41825.657,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2884,expired,-,-121,-,-,-,6,132,-,Outside predicted hitbox
+P5:8163,playtest5.txt,2502,41825.892,DEF_BLK,Nerius the Evil Treant,BrambleLash,base,MOBDATA,-,-,-,-,2886,requested,Block,229,233,True,12.154566764831543,35.28143525123596,132,-,Parry
+P5:8164,playtest5.txt,2502,41826.119,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,BrambleLash,-,estimated,8163,2886,outcome,-,-,-,-,-,-,133,227,-
+P5:8165,playtest5.txt,2502,41826.298,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2885,expired,-,-126,-,-,-,6,133,-,Outside predicted hitbox
+P5:8166,playtest5.txt,2502,41826.875,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2887,expired,-,-122,-,-,-,6,132,-,Outside predicted hitbox
+P5:8167,playtest5.txt,2502,41827.492,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2888,expired,-,-122,-,-,-,6,128,-,Outside predicted hitbox
+P5:8168,playtest5.txt,2502,41828.032,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2889,expired,-,-129,-,-,-,6,127,-,Outside predicted hitbox
+P5:8169,playtest5.txt,2502,41828.579,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2890,expired,-,-123,-,-,-,6,132,-,Outside predicted hitbox
+P5:8170,playtest5.txt,2502,41829.216,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2892,expired,-,-123,-,-,-,10,131,-,Outside predicted hitbox
+P5:8171,playtest5.txt,2502,41829.25,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2891,expired,-,-130,-,-,-,6,131,-,Outside predicted hitbox
+P5:8172,playtest5.txt,2502,41829.274,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2894,expired,-,-120,-,-,-,10,131,-,Outside predicted hitbox
+P5:8173,playtest5.txt,2502,41829.366,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2896,expired,-,-121,-,-,-,10,131,-,Outside predicted hitbox
+P5:8174,playtest5.txt,2502,41829.451,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2898,expired,-,-121,-,-,-,10,131,-,Outside predicted hitbox
+P5:8175,playtest5.txt,2502,41829.549,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2901,expired,-,-126,-,-,-,10,131,-,Outside predicted hitbox
+P5:8176,playtest5.txt,2502,41829.621,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2903,expired,-,-131,-,-,-,10,132,-,Outside predicted hitbox
+P5:8177,playtest5.txt,2502,41829.707,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2905,expired,-,-130,-,-,-,10,132,-,Outside predicted hitbox
+P5:8178,playtest5.txt,2502,41829.796,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2907,expired,-,-131,-,-,-,10,132,-,Outside predicted hitbox
+P5:8179,playtest5.txt,2502,41829.868,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2909,expired,-,-130,-,-,-,10,132,-,Outside predicted hitbox
+P5:8180,playtest5.txt,2502,41829.893,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2900,expired,-,-124,-,-,-,6,132,-,Outside predicted hitbox
+P5:8181,playtest5.txt,2502,41829.985,SKIP,Nerius the Evil Treant,CanopyShake,base,SERVER_AOE,-,-,-,-,2911,expired,-,-129,-,-,-,10,132,-,Outside predicted hitbox
+P5:8182,playtest5.txt,2502,41830.498,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2913,expired,-,-129,-,-,-,6,136,-,Outside predicted hitbox
+P5:8183,playtest5.txt,2502,41830.976,DEF_BLK,Nerius the Evil Treant,Spin,base,SERVER_AOE,-,-,-,-,2916,requested,Block,208,217,True,11.638909339904785,42.9,138,-,Parry
+P5:8184,playtest5.txt,2502,41831.056,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2914,expired,-,-125,-,-,-,6,138,-,Outside predicted hitbox
+P5:8185,playtest5.txt,2502,41831.271,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,Spin,-,estimated,8183,2916,outcome,-,-,-,-,-,-,137,294,-
+P5:8186,playtest5.txt,2502,41831.644,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2915,expired,-,-125,-,-,-,6,133,-,Outside predicted hitbox
+P5:8187,playtest5.txt,2502,41832.202,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2917,expired,-,-129,-,-,-,6,133,-,Outside predicted hitbox
+P5:8188,playtest5.txt,2502,41832.605,DEF_BLK,Nerius the Evil Treant,Trample#1,base,MOBDATA_VOLLEY,-,-,-,-,2920,requested,Block,225,233,True,14.891646385192871,15.6,132,-,Parry
+P5:8189,playtest5.txt,2502,41832.777,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2918,expired,-,-123,-,-,-,6,132,-,Outside predicted hitbox
+P5:8190,playtest5.txt,2502,41832.864,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,132,-,Cancelled (3)
+P5:8191,playtest5.txt,2502,41832.865,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA_VOLLEY,Trample#1,-,estimated,8188,2920,outcome,-,-,-,-,-,-,132,260,-
+P5:8192,playtest5.txt,2502,41833.408,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2919,expired,-,-128,-,-,-,6,135,-,Outside predicted hitbox
+P5:8193,playtest5.txt,2502,41834.009,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2923,expired,-,-123,-,-,-,6,134,-,Outside predicted hitbox
+P5:8194,playtest5.txt,2502,41834.682,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2925,expired,-,-128,-,-,-,6,144,-,Outside predicted hitbox
+P5:8195,playtest5.txt,2502,41835.045,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2883,expired,-,-130,-,-,-,9,144,-,Expired before evaluation
+P5:8196,playtest5.txt,2502,41835.266,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2926,expired,-,-128,-,-,-,6,138,-,Outside predicted hitbox
+P5:8197,playtest5.txt,2502,41835.529,DEF_BLK,Nerius the Evil Treant,RootRake#1,base,MOBCLIP_MULTI,-,-,-,-,2928,requested,Block,230,238,True,14.891646385192871,43.08143525123596,138,-,Parry
+P5:8198,playtest5.txt,2502,41835.77,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,138,-,Cancelled (1)
+P5:8199,playtest5.txt,2502,41835.771,PARRY,Nerius the Evil Treant,Melee,-,MOBCLIP_MULTI,RootRake#1,-,estimated,8197,2928,outcome,-,-,-,-,-,-,138,241,-
+P5:8200,playtest5.txt,2502,41835.832,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2927,expired,-,-129,-,-,-,6,138,-,Outside predicted hitbox
+P5:8201,playtest5.txt,2502,41836.395,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2930,expired,-,-124,-,-,-,6,137,-,Outside predicted hitbox
+P5:8202,playtest5.txt,2502,41836.954,FEINT_PARRY,Nerius the Evil Treant,RightJab,-,-,-,-,-,-,-,-,-,-,-,-,-,-,157,-,Feint->Parry
+P5:8203,playtest5.txt,2502,41836.954,DEF_BLK,Nerius the Evil Treant,RightJab,base,SERVER_AOE,-,-,-,-,2933,requested,Block,221,223,True,18.880001068115234,21,157,-,Parry
+P5:8204,playtest5.txt,2502,41837.049,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2931,expired,-,-126,-,-,-,6,157,-,Outside predicted hitbox
+P5:8205,playtest5.txt,2502,41837.25,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,RightJab,-,estimated,8203,2933,outcome,-,-,-,-,-,-,150,296,-
+P5:8206,playtest5.txt,2502,41837.585,DEF_DDG,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,2935,requested,Dodge,164,180,True,22.841650009155273,21,150,-,Unblockable
+P5:8207,playtest5.txt,2502,41837.628,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2932,expired,-,-125,-,-,-,6,150,-,Outside predicted hitbox
+P5:8208,playtest5.txt,2502,41838.23,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2934,expired,-,-124,-,-,-,6,148,-,Outside predicted hitbox
+P5:8209,playtest5.txt,2502,41838.883,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2936,expired,-,-128,-,-,-,6,145,-,Outside predicted hitbox
+P5:8210,playtest5.txt,2502,41839.054,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,2937,expired,-,-124,-,-,-,16,145,-,Outside predicted hitbox
+P5:8211,playtest5.txt,2502,41839.056,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,2940,requested,Block,170,179,True,24.75975227355957,200,145,-,Parry
+P5:8212,playtest5.txt,2502,41839.165,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2893,expired,-,-121,-,-,-,10,145,-,Outside predicted hitbox
+P5:8213,playtest5.txt,2502,41839.234,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2895,expired,-,-129,-,-,-,10,143,-,Outside predicted hitbox
+P5:8214,playtest5.txt,2502,41839.323,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2897,expired,-,-125,-,-,-,10,143,-,Outside predicted hitbox
+P5:8215,playtest5.txt,2502,41839.408,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2899,expired,-,-128,-,-,-,10,143,-,Outside predicted hitbox
+P5:8216,playtest5.txt,2502,41839.424,PARRY,Nerius the Evil Treant,Melee,-,NERIUS_RING,NeriusRing,-,estimated,8211,2940,outcome,-,-,-,-,-,-,143,367,-
+P5:8217,playtest5.txt,2502,41839.474,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2938,expired,-,-131,-,-,-,6,143,-,Outside predicted hitbox
+P5:8218,playtest5.txt,2502,41839.497,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2902,expired,-,-123,-,-,-,10,143,-,Outside predicted hitbox
+P5:8219,playtest5.txt,2502,41839.574,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2904,expired,-,-133,-,-,-,10,143,-,Outside predicted hitbox
+P5:8220,playtest5.txt,2502,41839.662,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2906,expired,-,-134,-,-,-,10,143,-,Outside predicted hitbox
+P5:8221,playtest5.txt,2502,41839.741,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2908,expired,-,-125,-,-,-,10,141,-,Outside predicted hitbox
+P5:8222,playtest5.txt,2502,41839.821,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2910,expired,-,-131,-,-,-,10,141,-,Outside predicted hitbox
+P5:8223,playtest5.txt,2502,41839.928,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2912,expired,-,-120,-,-,-,10,141,-,Outside predicted hitbox
+P5:8224,playtest5.txt,2502,41840.079,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2939,expired,-,-122,-,-,-,6,141,-,Outside predicted hitbox
+P5:8225,playtest5.txt,2502,41840.729,DEF_BLK,Nerius the Evil Treant,RootEruption,base,SERVER_AOE,-,-,-,-,2943,requested,Block,206,217,True,2.9999983310699463,9,136,-,Parry
+P5:8226,playtest5.txt,2502,41840.792,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2941,expired,-,-129,-,-,-,6,136,-,Outside predicted hitbox
+P5:8227,playtest5.txt,2502,41840.991,PERFECT_DODGE,Nerius the Evil Treant,Dodge,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,136,-,-
+P5:8228,playtest5.txt,2502,41841.376,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2942,expired,-,-121,-,-,-,6,134,-,Outside predicted hitbox
+P5:8229,playtest5.txt,2502,41842.094,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2945,expired,-,-131,-,-,-,6,157,-,Outside predicted hitbox
+P5:8230,playtest5.txt,2502,41842.63,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2946,expired,-,-127,-,-,-,6,148,-,Outside predicted hitbox
+P5:8231,playtest5.txt,2502,41843.184,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2948,expired,-,-128,-,-,-,6,157,-,Outside predicted hitbox
+P5:8232,playtest5.txt,2502,41843.842,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2949,expired,-,-123,-,-,-,6,156,-,Outside predicted hitbox
+P5:8233,playtest5.txt,2502,41844.058,DEF_BLK,Nerius the Evil Treant,Rootwalk,base,SERVER_AOE,-,-,-,-,2947,requested,Block,-9,230,True,38.62239456176758,19.5,156,-,Parry
+P5:8234,playtest5.txt,2502,41844.532,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2950,expired,-,-127,-,-,-,6,154,-,Outside predicted hitbox
+P5:8235,playtest5.txt,2502,41845.209,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2951,expired,-,-122,-,-,-,6,147,-,Outside predicted hitbox
+P5:8236,playtest5.txt,2502,41845.781,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2952,expired,-,-127,-,-,-,6,139,-,Outside predicted hitbox
+P5:8237,playtest5.txt,2502,41846.214,DEF_BLK,Nerius the Evil Treant,Spin,base,SERVER_AOE,-,-,-,-,2955,requested,Block,200,212,True,15.387772560119629,42.9,139,-,Parry
+P5:8238,playtest5.txt,2502,41846.435,PARRY,Nerius the Evil Treant,Melee,-,SERVER_AOE,Spin,-,estimated,8237,2955,outcome,-,-,-,-,-,-,135,220,-
+P5:8239,playtest5.txt,2502,41846.444,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2953,expired,-,-125,-,-,-,6,135,-,Outside predicted hitbox
+P5:8240,playtest5.txt,2502,41846.994,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2954,expired,-,-121,-,-,-,6,134,-,Outside predicted hitbox
+P5:8241,playtest5.txt,2502,41847.634,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2956,expired,-,-128,-,-,-,6,134,-,Outside predicted hitbox
+P5:8242,playtest5.txt,2502,41847.754,DEF_BLK,Nerius the Evil Treant,RightJab,base,SERVER_AOE,-,-,-,-,2958,requested,Block,206,213,True,19.233112335205078,21,134,-,Parry
+P5:8243,playtest5.txt,2502,41848.028,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,RightJab,-,estimated,8242,2958,outcome,-,-,-,-,-,-,130,274,-
+P5:8244,playtest5.txt,2502,41848.209,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2957,expired,-,-124,-,-,-,6,130,-,Outside predicted hitbox
+P5:8245,playtest5.txt,2502,41848.365,DEF_DDG,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,2961,requested,Dodge,161,165,True,17.58812141418457,21,129,-,Unblockable
+P5:8246,playtest5.txt,2502,41848.53,PERFECT_DODGE,Nerius the Evil Treant,Dodge,-,SERVER_AOE,LeftJab,-,estimated,8245,2961,outcome,-,-,-,-,-,-,129,166,-
+P5:8247,playtest5.txt,2502,41848.815,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2959,expired,-,-129,-,-,-,6,130,-,Outside predicted hitbox
+P5:8248,playtest5.txt,2502,41849.452,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2960,expired,-,-130,-,-,-,6,131,-,Outside predicted hitbox
+P5:8249,playtest5.txt,2502,41849.818,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,2963,expired,-,-127,-,-,-,16,133,-,Outside predicted hitbox
+P5:8250,playtest5.txt,2502,41850.042,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,2965,requested,Block,165,174,True,39.34364700317383,200,133,-,Parry
+P5:8251,playtest5.txt,2502,41850.111,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2962,expired,-,-122,-,-,-,6,133,-,Outside predicted hitbox
+P5:8252,playtest5.txt,2502,41850.379,PARRY,Nerius the Evil Treant,Melee,-,NERIUS_RING,NeriusRing,-,estimated,8250,2965,outcome,-,-,-,-,-,-,137,336,-
+P5:8253,playtest5.txt,2502,41850.734,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2964,expired,-,-131,-,-,-,6,137,-,Outside predicted hitbox
+P5:8254,playtest5.txt,2502,41851.288,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2944,expired,-,-127,-,-,-,9,138,-,Outside predicted hitbox
+P5:8255,playtest5.txt,2502,41851.4,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2966,expired,-,-127,-,-,-,6,137,-,Outside predicted hitbox
+P5:8256,playtest5.txt,2502,41851.87,DEF_BLK,Nerius the Evil Treant,RootRake#1,base,MOBCLIP_MULTI,-,-,-,-,2968,requested,Block,235,237,True,18.578351974487305,43.08143525123596,137,-,Parry
+P5:8257,playtest5.txt,2502,41852.02,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2967,expired,-,-126,-,-,-,6,137,-,Outside predicted hitbox
+P5:8258,playtest5.txt,2502,41852.114,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,137,-,Cancelled (1)
+P5:8259,playtest5.txt,2502,41852.115,PARRY,Nerius the Evil Treant,Melee,-,MOBCLIP_MULTI,RootRake#1,-,estimated,8256,2968,outcome,-,-,-,-,-,-,137,245,-
+P5:8260,playtest5.txt,2502,41852.694,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2970,expired,-,-123,-,-,-,6,135,-,Outside predicted hitbox
+P5:8261,playtest5.txt,2502,41853.301,DEF_BLK,Nerius the Evil Treant,Kick,base,MOBDATA,-,-,-,-,2973,requested,Block,224,231,True,16.753746032714844,30.031435251235962,131,-,Parry
+P5:8262,playtest5.txt,2502,41853.378,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2971,expired,-,-126,-,-,-,6,134,-,Outside predicted hitbox
+P5:8263,playtest5.txt,2502,41853.544,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,Kick,-,estimated,8261,2973,outcome,-,-,-,-,-,-,134,243,-
+P5:8264,playtest5.txt,2502,41853.937,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2972,expired,-,-127,-,-,-,6,140,-,Outside predicted hitbox
+P5:8265,playtest5.txt,2502,41854.597,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2974,expired,-,-121,-,-,-,6,142,-,Outside predicted hitbox
+P5:8266,playtest5.txt,2502,41854.735,DEF_BLK,Nerius the Evil Treant,RootEruption,base,SERVER_AOE,-,-,-,-,2976,requested,Block,212,219,True,2.9999966621398926,9,142,-,Parry
+P5:8267,playtest5.txt,2502,41855.029,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,RootEruption,-,estimated,8266,2976,outcome,-,-,-,-,-,-,140,295,-
+P5:8268,playtest5.txt,2502,41855.261,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2975,expired,-,-123,-,-,-,6,140,-,Outside predicted hitbox
+P5:8269,playtest5.txt,2502,41855.792,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2978,expired,-,-124,-,-,-,6,141,-,Outside predicted hitbox
+P5:8270,playtest5.txt,2502,41856.01,DEF_BLK,Nerius the Evil Treant,Trample#1,base,MOBDATA_VOLLEY,-,-,-,-,2981,requested,Block,247,249,True,16.552833557128906,15.6,150,-,Parry
+P5:8271,playtest5.txt,2502,41856.328,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,150,-,Cancelled (3)
+P5:8272,playtest5.txt,2502,41856.33,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA_VOLLEY,Trample#1,-,estimated,8270,2981,outcome,-,-,-,-,-,-,150,320,-
+P5:8273,playtest5.txt,2502,41856.35,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2979,expired,-,-131,-,-,-,6,150,-,Outside predicted hitbox
+P5:8274,playtest5.txt,2502,41856.943,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2980,expired,-,-124,-,-,-,6,142,-,Outside predicted hitbox
+P5:8275,playtest5.txt,2502,41857.597,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2984,expired,-,-125,-,-,-,6,147,-,Outside predicted hitbox
+P5:8276,playtest5.txt,2502,41858.191,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2986,expired,-,-122,-,-,-,6,147,-,Outside predicted hitbox
+P5:8277,playtest5.txt,2502,41858.845,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2987,expired,-,-125,-,-,-,6,144,-,Outside predicted hitbox
+P5:8278,playtest5.txt,2502,41858.883,DEF_BLK,Nerius the Evil Treant,RightJab,base,SERVER_AOE,-,-,-,-,2989,requested,Block,210,219,True,18.084077835083008,21,140,-,Parry
+P5:8279,playtest5.txt,2502,41859.16,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,RightJab,-,estimated,8278,2989,outcome,-,-,-,-,-,-,140,277,-
+P5:8280,playtest5.txt,2502,41859.432,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2988,expired,-,-127,-,-,-,6,146,-,Outside predicted hitbox
+P5:8281,playtest5.txt,2502,41859.483,DEF_DDG,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,2992,requested,Dodge,174,181,True,14.177241325378418,21,146,-,Unblockable
+P5:8282,playtest5.txt,2502,41860.03,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2990,expired,-,-127,-,-,-,6,149,-,Outside predicted hitbox
+P5:8283,playtest5.txt,2502,41860.628,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2991,expired,-,-125,-,-,-,6,149,-,Outside predicted hitbox
+P5:8284,playtest5.txt,2502,41860.992,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,2994,expired,-,-123,-,-,-,16,149,-,Outside predicted hitbox
+P5:8285,playtest5.txt,2502,41861.181,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2993,expired,-,-121,-,-,-,6,149,-,Outside predicted hitbox
+P5:8286,playtest5.txt,2502,41861.243,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,2996,requested,Block,175,181,True,43.402923583984375,200,149,-,Parry
+P5:8287,playtest5.txt,2502,41861.644,PARRY,Nerius the Evil Treant,Melee,-,NERIUS_RING,NeriusRing,-,estimated,8286,2996,outcome,-,-,-,-,-,-,147,401,-
+P5:8288,playtest5.txt,2502,41861.824,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2995,expired,-,-121,-,-,-,6,147,-,Outside predicted hitbox
+P5:8289,playtest5.txt,2502,41862.515,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2997,expired,-,-127,-,-,-,6,155,-,Outside predicted hitbox
+P5:8290,playtest5.txt,2502,41863.156,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2998,expired,-,-121,-,-,-,6,154,-,Outside predicted hitbox
+P5:8291,playtest5.txt,2502,41863.841,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,2999,expired,-,-122,-,-,-,6,155,-,Outside predicted hitbox
+P5:8292,playtest5.txt,2502,41864.449,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3001,expired,-,-130,-,-,-,6,151,-,Outside predicted hitbox
+P5:8293,playtest5.txt,2502,41865.11,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3002,expired,-,-125,-,-,-,6,155,-,Outside predicted hitbox
+P5:8294,playtest5.txt,2502,41865.295,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,2977,expired,-,-123,-,-,-,9,155,-,Outside predicted hitbox
+P5:8295,playtest5.txt,2502,41865.56,SKIP,Nerius the Evil Treant,Rootwalk,base,SERVER_AOE,-,-,-,-,3000,expired,-,-125,-,-,-,19.5,158,-,Outside predicted hitbox
+P5:8296,playtest5.txt,2502,41865.696,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3003,expired,-,-129,-,-,-,6,158,-,Outside predicted hitbox
+P5:8297,playtest5.txt,2502,41866.327,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3004,expired,-,-122,-,-,-,6,156,-,Outside predicted hitbox
+P5:8298,playtest5.txt,2502,41866.998,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3005,expired,-,-130,-,-,-,6,150,-,Outside predicted hitbox
+P5:8299,playtest5.txt,2502,41867.544,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3006,expired,-,-124,-,-,-,6,153,-,Outside predicted hitbox
+P5:8300,playtest5.txt,2502,41868.01,DEF_BLK,Nerius the Evil Treant,RootRake#1,base,MOBCLIP_MULTI,-,-,-,-,3008,requested,Block,247,252,True,19.203386306762695,43.08143525123596,153,-,Parry
+P5:8301,playtest5.txt,2502,41868.174,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3007,expired,-,-121,-,-,-,6,157,-,Outside predicted hitbox
+P5:8302,playtest5.txt,2502,41868.271,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,157,-,Cancelled (1)
+P5:8303,playtest5.txt,2502,41868.272,PARRY,Nerius the Evil Treant,Melee,-,MOBCLIP_MULTI,RootRake#1,-,estimated,8300,3008,outcome,-,-,-,-,-,-,157,262,-
+P5:8304,playtest5.txt,2502,41868.812,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3010,expired,-,-125,-,-,-,6,155,-,Outside predicted hitbox
+P5:8305,playtest5.txt,2502,41869.454,FEINT_PARRY,Nerius the Evil Treant,Kick,-,-,-,-,-,-,-,-,-,-,-,-,-,-,155,-,Feint->Parry
+P5:8306,playtest5.txt,2502,41869.454,DEF_BLK,Nerius the Evil Treant,Kick,base,MOBDATA,-,-,-,-,3013,requested,Block,248,254,True,19.206811904907227,30.031435251235962,155,-,Parry
+P5:8307,playtest5.txt,2502,41869.493,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3011,expired,-,-123,-,-,-,6,155,-,Outside predicted hitbox
+P5:8308,playtest5.txt,2502,41869.707,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,Kick,-,estimated,8306,3013,outcome,-,-,-,-,-,-,155,252,-
+P5:8309,playtest5.txt,2502,41870.127,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3012,expired,-,-127,-,-,-,6,152,-,Outside predicted hitbox
+P5:8310,playtest5.txt,2502,41870.837,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3014,expired,-,-128,-,-,-,6,154,-,Outside predicted hitbox
+P5:8311,playtest5.txt,2502,41870.869,DEF_BLK,Nerius the Evil Treant,Trample#1,base,MOBDATA_VOLLEY,-,-,-,-,3016,requested,Block,246,253,True,17.563739776611328,15.6,154,-,Parry
+P5:8312,playtest5.txt,2502,41871.172,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,157,-,Cancelled (3)
+P5:8313,playtest5.txt,2502,41871.173,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA_VOLLEY,Trample#1,-,estimated,8311,3016,outcome,-,-,-,-,-,-,157,304,-
+P5:8314,playtest5.txt,2502,41871.462,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3015,expired,-,-128,-,-,-,6,157,-,Outside predicted hitbox
+P5:8315,playtest5.txt,2502,41872.144,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3019,expired,-,-122,-,-,-,6,157,-,Outside predicted hitbox
+P5:8316,playtest5.txt,2502,41872.774,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3021,expired,-,-136,-,-,-,6,156,-,Outside predicted hitbox
+P5:8317,playtest5.txt,2502,41873.316,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3022,expired,-,-125,-,-,-,6,157,-,Outside predicted hitbox
+P5:8318,playtest5.txt,2502,41873.641,DEF_BLK,Nerius the Evil Treant,BrambleLash,base,MOBDATA,-,-,-,-,3025,requested,Block,249,254,True,16.203306198120117,35.28143525123596,155,-,Parry
+P5:8319,playtest5.txt,2502,41873.848,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3023,expired,-,-122,-,-,-,6,155,-,Outside predicted hitbox
+P5:8320,playtest5.txt,2502,41873.88,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,BrambleLash,-,estimated,8318,3025,outcome,-,-,-,-,-,-,155,239,-
+P5:8321,playtest5.txt,2502,41874.423,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3024,expired,-,-127,-,-,-,6,156,-,Outside predicted hitbox
+P5:8322,playtest5.txt,2502,41875.04,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3026,expired,-,-127,-,-,-,6,158,-,Outside predicted hitbox
+P5:8323,playtest5.txt,2502,41875.716,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3027,expired,-,-123,-,-,-,6,155,-,Outside predicted hitbox
+P5:8324,playtest5.txt,2502,41876.348,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3028,expired,-,-122,-,-,-,6,154,-,Outside predicted hitbox
+P5:8325,playtest5.txt,2502,41877.037,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3029,expired,-,-127,-,-,-,6,154,-,Outside predicted hitbox
+P5:8326,playtest5.txt,2502,41877.701,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3030,expired,-,-125,-,-,-,6,151,-,Outside predicted hitbox
+P5:8327,playtest5.txt,2502,41877.893,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3039,expired,-,-129,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8328,playtest5.txt,2502,41877.893,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3037,expired,-,-129,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8329,playtest5.txt,2502,41877.894,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3035,expired,-,-129,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8330,playtest5.txt,2502,41877.894,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3033,expired,-,-129,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8331,playtest5.txt,2502,41877.972,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3038,expired,-,-125,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8332,playtest5.txt,2502,41877.972,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3036,expired,-,-127,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8333,playtest5.txt,2502,41877.973,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3034,expired,-,-128,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8334,playtest5.txt,2502,41877.973,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3032,expired,-,-130,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8335,playtest5.txt,2502,41878.357,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3031,expired,-,-127,-,-,-,6,151,-,Outside predicted hitbox
+P5:8336,playtest5.txt,2502,41878.855,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3049,expired,-,-126,-,-,-,5.5,149,-,Outside predicted hitbox
+P5:8337,playtest5.txt,2502,41878.855,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3047,expired,-,-126,-,-,-,5.5,149,-,Outside predicted hitbox
+P5:8338,playtest5.txt,2502,41878.855,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3045,expired,-,-127,-,-,-,5.5,149,-,Outside predicted hitbox
+P5:8339,playtest5.txt,2502,41878.856,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3043,expired,-,-127,-,-,-,5.5,149,-,Outside predicted hitbox
+P5:8340,playtest5.txt,2502,41878.936,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3048,expired,-,-123,-,-,-,5.5,149,-,Outside predicted hitbox
+P5:8341,playtest5.txt,2502,41878.936,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3046,expired,-,-124,-,-,-,5.5,149,-,Outside predicted hitbox
+P5:8342,playtest5.txt,2502,41878.936,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3044,expired,-,-125,-,-,-,5.5,149,-,Outside predicted hitbox
+P5:8343,playtest5.txt,2502,41878.936,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3042,expired,-,-127,-,-,-,5.5,149,-,Outside predicted hitbox
+P5:8344,playtest5.txt,2502,41879.028,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3040,expired,-,-131,-,-,-,6,149,-,Outside predicted hitbox
+P5:8345,playtest5.txt,2502,41879.551,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3041,expired,-,-122,-,-,-,6,149,-,Outside predicted hitbox
+P5:8346,playtest5.txt,2502,41879.754,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3060,expired,-,-126,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8347,playtest5.txt,2502,41879.754,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3058,expired,-,-126,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8348,playtest5.txt,2502,41879.754,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3056,expired,-,-126,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8349,playtest5.txt,2502,41879.754,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3054,expired,-,-126,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8350,playtest5.txt,2502,41879.754,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3052,expired,-,-126,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8351,playtest5.txt,2502,41879.825,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3055,expired,-,-121,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8352,playtest5.txt,2502,41879.825,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3053,expired,-,-123,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8353,playtest5.txt,2502,41879.826,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3051,expired,-,-124,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8354,playtest5.txt,2502,41879.834,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3059,expired,-,-126,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8355,playtest5.txt,2502,41879.834,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3057,expired,-,-128,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8356,playtest5.txt,2502,41880.173,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3050,expired,-,-129,-,-,-,6,153,-,Outside predicted hitbox
+P5:8357,playtest5.txt,2502,41880.607,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3072,expired,-,-128,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8358,playtest5.txt,2502,41880.607,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3070,expired,-,-128,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8359,playtest5.txt,2502,41880.607,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3068,expired,-,-128,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8360,playtest5.txt,2502,41880.607,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3066,expired,-,-128,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8361,playtest5.txt,2502,41880.607,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3064,expired,-,-128,-,-,-,5.5,153,-,Outside predicted hitbox
+P5:8362,playtest5.txt,2502,41880.694,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3071,expired,-,-121,-,-,-,5.5,152,-,Outside predicted hitbox
+P5:8363,playtest5.txt,2502,41880.695,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3069,expired,-,-123,-,-,-,5.5,152,-,Outside predicted hitbox
+P5:8364,playtest5.txt,2502,41880.695,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3067,expired,-,-124,-,-,-,5.5,152,-,Outside predicted hitbox
+P5:8365,playtest5.txt,2502,41880.695,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3065,expired,-,-126,-,-,-,5.5,152,-,Outside predicted hitbox
+P5:8366,playtest5.txt,2502,41880.695,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3063,expired,-,-128,-,-,-,5.5,152,-,Outside predicted hitbox
+P5:8367,playtest5.txt,2502,41880.807,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3061,expired,-,-129,-,-,-,6,152,-,Outside predicted hitbox
+P5:8368,playtest5.txt,2502,41881.355,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3062,expired,-,-124,-,-,-,6,147,-,Outside predicted hitbox
+P5:8369,playtest5.txt,2502,41881.402,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3083,expired,-,-124,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8370,playtest5.txt,2502,41881.403,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3081,expired,-,-124,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8371,playtest5.txt,2502,41881.403,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3079,expired,-,-124,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8372,playtest5.txt,2502,41881.403,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3077,expired,-,-124,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8373,playtest5.txt,2502,41881.403,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3075,expired,-,-125,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8374,playtest5.txt,2502,41881.489,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3082,expired,-,-126,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8375,playtest5.txt,2502,41881.489,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3080,expired,-,-127,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8376,playtest5.txt,2502,41881.489,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3078,expired,-,-129,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8377,playtest5.txt,2502,41881.489,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3076,expired,-,-131,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8378,playtest5.txt,2502,41881.489,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3074,expired,-,-133,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8379,playtest5.txt,2502,41882.002,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3073,expired,-,-121,-,-,-,6,150,-,Outside predicted hitbox
+P5:8380,playtest5.txt,2502,41882.17,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3094,expired,-,-125,-,-,-,5.5,150,-,Outside predicted hitbox
+P5:8381,playtest5.txt,2502,41882.17,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3092,expired,-,-125,-,-,-,5.5,150,-,Outside predicted hitbox
+P5:8382,playtest5.txt,2502,41882.17,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3090,expired,-,-125,-,-,-,5.5,150,-,Outside predicted hitbox
+P5:8383,playtest5.txt,2502,41882.17,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3088,expired,-,-125,-,-,-,5.5,150,-,Outside predicted hitbox
+P5:8384,playtest5.txt,2502,41882.171,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3086,expired,-,-125,-,-,-,5.5,150,-,Outside predicted hitbox
+P5:8385,playtest5.txt,2502,41882.248,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3089,expired,-,-122,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8386,playtest5.txt,2502,41882.248,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3087,expired,-,-125,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8387,playtest5.txt,2502,41882.248,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3085,expired,-,-127,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8388,playtest5.txt,2502,41882.257,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3093,expired,-,-128,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8389,playtest5.txt,2502,41882.257,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3091,expired,-,-130,-,-,-,5.5,151,-,Outside predicted hitbox
+P5:8390,playtest5.txt,2502,41882.532,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3084,expired,-,-122,-,-,-,6,151,-,Outside predicted hitbox
+P5:8391,playtest5.txt,2502,41882.894,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3106,expired,-,-130,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8392,playtest5.txt,2502,41882.894,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3104,expired,-,-130,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8393,playtest5.txt,2502,41882.894,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3102,expired,-,-130,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8394,playtest5.txt,2502,41882.894,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3100,expired,-,-130,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8395,playtest5.txt,2502,41882.894,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3098,expired,-,-130,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8396,playtest5.txt,2502,41882.968,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3099,expired,-,-122,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8397,playtest5.txt,2502,41882.968,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3097,expired,-,-124,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8398,playtest5.txt,2502,41882.978,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3105,expired,-,-128,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8399,playtest5.txt,2502,41882.978,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3103,expired,-,-129,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8400,playtest5.txt,2502,41882.978,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3101,expired,-,-131,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8401,playtest5.txt,2502,41883.144,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3095,expired,-,-124,-,-,-,6,146,-,Outside predicted hitbox
+P5:8402,playtest5.txt,2502,41883.572,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3117,expired,-,-122,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8403,playtest5.txt,2502,41883.573,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3115,expired,-,-122,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8404,playtest5.txt,2502,41883.573,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3113,expired,-,-122,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8405,playtest5.txt,2502,41883.573,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3111,expired,-,-122,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8406,playtest5.txt,2502,41883.573,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3109,expired,-,-123,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8407,playtest5.txt,2502,41883.654,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3114,expired,-,-122,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8408,playtest5.txt,2502,41883.654,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3112,expired,-,-123,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8409,playtest5.txt,2502,41883.654,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3110,expired,-,-125,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8410,playtest5.txt,2502,41883.654,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3108,expired,-,-127,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8411,playtest5.txt,2502,41883.664,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3116,expired,-,-130,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8412,playtest5.txt,2502,41883.742,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3096,expired,-,-128,-,-,-,6,144,-,Outside predicted hitbox
+P5:8413,playtest5.txt,2502,41884.215,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3126,expired,-,-130,-,-,-,5.5,144,-,Outside predicted hitbox
+P5:8414,playtest5.txt,2502,41884.215,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3124,expired,-,-131,-,-,-,5.5,144,-,Outside predicted hitbox
+P5:8415,playtest5.txt,2502,41884.215,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3122,expired,-,-131,-,-,-,5.5,144,-,Outside predicted hitbox
+P5:8416,playtest5.txt,2502,41884.215,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3120,expired,-,-131,-,-,-,5.5,144,-,Outside predicted hitbox
+P5:8417,playtest5.txt,2502,41884.303,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3125,expired,-,-122,-,-,-,5.5,144,-,Outside predicted hitbox
+P5:8418,playtest5.txt,2502,41884.303,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3123,expired,-,-123,-,-,-,5.5,144,-,Outside predicted hitbox
+P5:8419,playtest5.txt,2502,41884.304,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3121,expired,-,-125,-,-,-,5.5,144,-,Outside predicted hitbox
+P5:8420,playtest5.txt,2502,41884.304,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3119,expired,-,-126,-,-,-,5.5,144,-,Outside predicted hitbox
+P5:8421,playtest5.txt,2502,41884.409,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3107,expired,-,-126,-,-,-,6,144,-,Outside predicted hitbox
+P5:8422,playtest5.txt,2502,41884.807,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3135,expired,-,-123,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8423,playtest5.txt,2502,41884.807,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3133,expired,-,-123,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8424,playtest5.txt,2502,41884.807,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3131,expired,-,-123,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8425,playtest5.txt,2502,41884.808,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3129,expired,-,-123,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8426,playtest5.txt,2502,41884.878,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3128,expired,-,-122,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8427,playtest5.txt,2502,41884.889,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3134,expired,-,-128,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8428,playtest5.txt,2502,41884.889,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3132,expired,-,-130,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8429,playtest5.txt,2502,41884.889,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3130,expired,-,-131,-,-,-,5.5,146,-,Outside predicted hitbox
+P5:8430,playtest5.txt,2502,41884.957,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3118,expired,-,-127,-,-,-,6,146,-,Outside predicted hitbox
+P5:8431,playtest5.txt,2502,41885.371,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3146,expired,-,-125,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8432,playtest5.txt,2502,41885.371,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3144,expired,-,-125,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8433,playtest5.txt,2502,41885.371,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3142,expired,-,-125,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8434,playtest5.txt,2502,41885.371,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3140,expired,-,-125,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8435,playtest5.txt,2502,41885.371,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3138,expired,-,-126,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8436,playtest5.txt,2502,41885.455,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3139,expired,-,-122,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8437,playtest5.txt,2502,41885.455,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3137,expired,-,-124,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8438,playtest5.txt,2502,41885.464,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3145,expired,-,-126,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8439,playtest5.txt,2502,41885.465,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3143,expired,-,-128,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8440,playtest5.txt,2502,41885.465,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3141,expired,-,-130,-,-,-,5.5,147,-,Outside predicted hitbox
+P5:8441,playtest5.txt,2502,41885.518,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3127,expired,-,-121,-,-,-,6,147,-,Outside predicted hitbox
+P5:8442,playtest5.txt,2502,41886.124,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3136,expired,-,-128,-,-,-,6,150,-,Outside predicted hitbox
+P5:8443,playtest5.txt,2502,41886.722,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3147,expired,-,-126,-,-,-,6,150,-,Outside predicted hitbox
+P5:8444,playtest5.txt,2502,41886.833,SKIP,Nerius the Evil Treant,RoofDrop,-,ROOF_DROP,-,-,-,-,3150,expired,-,-136,-,-,-,24,153,-,Outside predicted hitbox
+P5:8445,playtest5.txt,2502,41886.884,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3148,expired,-,-122,-,-,-,24,153,-,Outside predicted hitbox
+P5:8446,playtest5.txt,2502,41887.048,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,3152,requested,Block,179,183,True,35.97043228149414,200,153,-,Parry
+P5:8447,playtest5.txt,2502,41887.277,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3149,expired,-,-130,-,-,-,6,153,-,Outside predicted hitbox
+P5:8448,playtest5.txt,2502,41887.819,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3151,expired,-,-123,-,-,-,6,147,-,Outside predicted hitbox
+P5:8449,playtest5.txt,2502,41888.5,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3153,expired,-,-121,-,-,-,6,145,-,Outside predicted hitbox
+P5:8450,playtest5.txt,2502,41889.08,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3154,expired,-,-127,-,-,-,6,148,-,Outside predicted hitbox
+P5:8451,playtest5.txt,2502,41889.583,DEF_BLK,Nerius the Evil Treant,RootRake#1,base,MOBCLIP_MULTI,-,-,-,-,3156,requested,Block,242,247,True,16.038970947265625,43.08143525123596,148,-,Parry
+P5:8452,playtest5.txt,2502,41889.705,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3155,expired,-,-125,-,-,-,6,148,-,Outside predicted hitbox
+P5:8453,playtest5.txt,2502,41889.853,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,151,-,Cancelled (1)
+P5:8454,playtest5.txt,2502,41889.854,PARRY,Nerius the Evil Treant,Melee,-,MOBCLIP_MULTI,RootRake#1,-,estimated,8451,3156,outcome,-,-,-,-,-,-,151,270,-
+P5:8455,playtest5.txt,2502,41890.374,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3158,expired,-,-126,-,-,-,6,155,-,Outside predicted hitbox
+P5:8456,playtest5.txt,2502,41891.04,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3159,expired,-,-128,-,-,-,6,153,-,Outside predicted hitbox
+P5:8457,playtest5.txt,2502,41891.669,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3160,expired,-,-122,-,-,-,6,152,-,Outside predicted hitbox
+P5:8458,playtest5.txt,2502,41891.878,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,3164,requested,Block,169,180,True,21.389694213867188,200,147,-,Parry
+P5:8459,playtest5.txt,2502,41891.942,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,3161,expired,-,-125,-,-,-,16,147,-,Outside predicted hitbox
+P5:8460,playtest5.txt,2502,41892.245,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3162,expired,-,-128,-,-,-,6,147,-,Outside predicted hitbox
+P5:8461,playtest5.txt,2502,41892.665,SKIP,Nerius the Evil Treant,LifeforceStalks,-,-,-,-,-,-,-,-,-,-,-,-,-,-,147,-,ZeroDmg
+P5:8462,playtest5.txt,2502,41892.82,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3163,expired,-,-124,-,-,-,6,150,-,Outside predicted hitbox
+P5:8463,playtest5.txt,2502,41893.454,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3165,expired,-,-125,-,-,-,6,149,-,Outside predicted hitbox
+P5:8464,playtest5.txt,2502,41894.111,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3166,expired,-,-128,-,-,-,6,150,-,Outside predicted hitbox
+P5:8465,playtest5.txt,2502,41894.634,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3167,expired,-,-122,-,-,-,6,150,-,Outside predicted hitbox
+P5:8466,playtest5.txt,2502,41895.24,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3168,expired,-,-123,-,-,-,6,151,-,Outside predicted hitbox
+P5:8467,playtest5.txt,2502,41895.885,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3169,expired,-,-122,-,-,-,6,156,-,Outside predicted hitbox
+P5:8468,playtest5.txt,2502,41896.436,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3170,expired,-,-122,-,-,-,6,158,-,Outside predicted hitbox
+P5:8469,playtest5.txt,2502,41897.12,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3171,expired,-,-125,-,-,-,6,154,-,Outside predicted hitbox
+P5:8470,playtest5.txt,2502,41897.651,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3172,expired,-,-122,-,-,-,6,160,-,Outside predicted hitbox
+P5:8471,playtest5.txt,2502,41898.238,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3173,expired,-,-125,-,-,-,6,158,-,Outside predicted hitbox
+P5:8472,playtest5.txt,2502,41898.861,FEINT_PARRY,Vine Stalk,Whip,-,-,-,-,-,-,-,-,-,-,-,-,-,-,158,-,Feint->Parry
+P5:8473,playtest5.txt,2502,41898.862,DEF_BLK,Vine Stalk,Whip,base,MOBDATA,-,-,-,-,3176,requested,Block,254,256,True,9.967281341552734,15.986119866371155,158,-,Parry
+P5:8474,playtest5.txt,2502,41898.883,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3174,expired,-,-125,-,-,-,6,158,-,Outside predicted hitbox
+P5:8475,playtest5.txt,2502,41899.149,PARRY,Vine Stalk,Melee,-,MOBDATA,Whip,-,estimated,8473,3176,outcome,-,-,-,-,-,-,158,287,-
+P5:8476,playtest5.txt,2502,41899.488,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3175,expired,-,-127,-,-,-,6,156,-,Outside predicted hitbox
+P5:8477,playtest5.txt,2502,41900.034,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3177,expired,-,-121,-,-,-,6,155,-,Outside predicted hitbox
+P5:8478,playtest5.txt,2502,41900.672,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3178,expired,-,-127,-,-,-,6,152,-,Outside predicted hitbox
+P5:8479,playtest5.txt,2502,41901.218,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3179,expired,-,-123,-,-,-,6,153,-,Outside predicted hitbox
+P5:8480,playtest5.txt,2502,41901.54,DEF_BLK,Vine Stalk,Whip,base,MOBDATA,-,-,-,-,3182,requested,Block,244,251,True,7.781229496002197,15.986119866371155,152,-,Parry
+P5:8481,playtest5.txt,2502,41901.854,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3180,expired,-,-125,-,-,-,6,146,-,Outside predicted hitbox
+P5:8482,playtest5.txt,2502,41902.442,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3181,expired,-,-129,-,-,-,6,145,-,Outside predicted hitbox
+P5:8483,playtest5.txt,2502,41903.075,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3183,expired,-,-129,-,-,-,6,138,-,Outside predicted hitbox
+P5:8484,playtest5.txt,2502,41903.653,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3184,expired,-,-125,-,-,-,6,146,-,Outside predicted hitbox
+P5:8485,playtest5.txt,2502,41904.215,DEF_BLK,Vine Stalk,Whip,base,MOBDATA,-,-,-,-,3187,requested,Block,242,246,True,8.852448463439941,15.986119866371155,146,-,Parry
+P5:8486,playtest5.txt,2502,41904.243,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3185,expired,-,-129,-,-,-,6,146,-,Outside predicted hitbox
+P5:8487,playtest5.txt,2502,41904.863,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3186,expired,-,-127,-,-,-,6,138,-,Outside predicted hitbox
+P5:8488,playtest5.txt,2502,41905.398,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3188,expired,-,-127,-,-,-,6,142,-,Outside predicted hitbox
+P5:8489,playtest5.txt,2502,41905.923,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3189,expired,-,-120,-,-,-,6,141,-,Outside predicted hitbox
+P5:8490,playtest5.txt,2502,41906.58,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3190,expired,-,-123,-,-,-,6,144,-,Outside predicted hitbox
+P5:8491,playtest5.txt,2502,41907.265,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3191,expired,-,-128,-,-,-,6,154,-,Outside predicted hitbox
+P5:8492,playtest5.txt,2502,41907.877,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3192,expired,-,-124,-,-,-,6,148,-,Outside predicted hitbox
+P5:8493,playtest5.txt,2502,41908.481,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3193,expired,-,-128,-,-,-,6,146,-,Outside predicted hitbox
+P5:8494,playtest5.txt,2502,41909.131,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3194,expired,-,-128,-,-,-,6,149,-,Outside predicted hitbox
+P5:8495,playtest5.txt,2502,41909.217,FEINT_PARRY,Nerius the Evil Treant,RootEruption,-,-,-,-,-,-,-,-,-,-,-,-,-,-,149,-,Feint->Parry
+P5:8496,playtest5.txt,2502,41909.218,DEF_BLK,Nerius the Evil Treant,RootEruption,base,SERVER_AOE,-,-,-,-,3196,requested,Block,218,223,True,4.004146575927734,9,149,-,Parry
+P5:8497,playtest5.txt,2502,41909.461,PARRY,Nerius the Evil Treant,Melee,-,SERVER_AOE,RootEruption,-,estimated,8496,3196,outcome,-,-,-,-,-,-,144,243,-
+P5:8498,playtest5.txt,2502,41909.764,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3195,expired,-,-126,-,-,-,6,144,-,Outside predicted hitbox
+P5:8499,playtest5.txt,2502,41910.446,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3198,expired,-,-126,-,-,-,6,141,-,Outside predicted hitbox
+P5:8500,playtest5.txt,2502,41910.994,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3199,expired,-,-123,-,-,-,6,142,-,Outside predicted hitbox
+P5:8501,playtest5.txt,2502,41910.994,SKIP,Nerius the Evil Treant,RightJab,base,SERVER_AOE,-,-,-,-,3201,expired,-,-128,-,-,-,21,142,-,Outside predicted hitbox
+P5:8502,playtest5.txt,2502,41911.204,DEF_BLK,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,3203,requested,Block,222,224,True,20.79958724975586,21,142,-,Parry
+P5:8503,playtest5.txt,2502,41911.518,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,LeftJab,-,estimated,8502,3203,outcome,-,-,-,-,-,-,143,314,-
+P5:8504,playtest5.txt,2502,41911.577,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3200,expired,-,-124,-,-,-,6,143,-,Outside predicted hitbox
+P5:8505,playtest5.txt,2502,41912.24,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3202,expired,-,-121,-,-,-,6,148,-,Outside predicted hitbox
+P5:8506,playtest5.txt,2502,41912.731,FEINT_PARRY,Nerius the Evil Treant,NeriusRing,-,-,-,-,-,-,-,-,-,-,-,-,-,-,145,-,Feint->Parry
+P5:8507,playtest5.txt,2502,41912.731,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,3208,requested,Block,175,179,True,25.156017303466797,200,145,-,Parry
+P5:8508,playtest5.txt,2502,41912.74,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,3205,expired,-,-124,-,-,-,16,145,-,Outside predicted hitbox
+P5:8509,playtest5.txt,2502,41912.825,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3204,expired,-,-121,-,-,-,6,145,-,Outside predicted hitbox
+P5:8510,playtest5.txt,2502,41913.19,PARRY,Nerius the Evil Treant,Melee,-,NERIUS_RING,NeriusRing,-,estimated,8507,3208,outcome,-,-,-,-,-,-,146,459,-
+P5:8511,playtest5.txt,2502,41913.453,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3206,expired,-,-130,-,-,-,6,146,-,Outside predicted hitbox
+P5:8512,playtest5.txt,2502,41914.004,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3207,expired,-,-129,-,-,-,6,145,-,Outside predicted hitbox
+P5:8513,playtest5.txt,2502,41914.392,DEF_BLK,Nerius the Evil Treant,BrambleLash,base,MOBDATA,-,-,-,-,3210,requested,Block,242,245,True,17.254531860351562,35.28143525123596,145,-,Parry
+P5:8514,playtest5.txt,2502,41914.639,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,BrambleLash,-,estimated,8513,3210,outcome,-,-,-,-,-,-,145,246,-
+P5:8515,playtest5.txt,2502,41914.716,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3209,expired,-,-122,-,-,-,6,145,-,Outside predicted hitbox
+P5:8516,playtest5.txt,2502,41915.408,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3211,expired,-,-129,-,-,-,6,147,-,Outside predicted hitbox
+P5:8517,playtest5.txt,2502,41915.867,DEF_BLK,Nerius the Evil Treant,Trample#1,base,MOBDATA_VOLLEY,-,-,-,-,3214,requested,Block,233,242,True,17.254531860351562,15.6,142,-,Parry
+P5:8518,playtest5.txt,2502,41916.025,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3212,expired,-,-123,-,-,-,6,140,-,Outside predicted hitbox
+P5:8519,playtest5.txt,2502,41916.143,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,140,-,Cancelled (3)
+P5:8520,playtest5.txt,2502,41916.144,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA_VOLLEY,Trample#1,-,estimated,8517,3214,outcome,-,-,-,-,-,-,140,278,-
+P5:8521,playtest5.txt,2502,41916.725,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3213,expired,-,-126,-,-,-,6,138,-,Outside predicted hitbox
+P5:8522,playtest5.txt,2502,41917.295,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3217,expired,-,-126,-,-,-,6,143,-,Outside predicted hitbox
+P5:8523,playtest5.txt,2502,41917.963,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3219,expired,-,-127,-,-,-,6,140,-,Outside predicted hitbox
+P5:8524,playtest5.txt,2502,41918.385,DEF_BLK,Nerius the Evil Treant,Spin,base,SERVER_AOE,-,-,-,-,3222,requested,Block,216,221,True,12.30893611907959,42.9,144,-,Parry
+P5:8525,playtest5.txt,2502,41918.558,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3220,expired,-,-122,-,-,-,6,144,-,Outside predicted hitbox
+P5:8526,playtest5.txt,2502,41918.615,PARRY,Nerius the Evil Treant,Melee,-,SERVER_AOE,Spin,-,estimated,8524,3222,outcome,-,-,-,-,-,-,144,229,-
+P5:8527,playtest5.txt,2502,41919.142,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3221,expired,-,-122,-,-,-,6,142,-,Outside predicted hitbox
+P5:8528,playtest5.txt,2502,41919.782,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3223,expired,-,-127,-,-,-,6,139,-,Outside predicted hitbox
+P5:8529,playtest5.txt,2502,41919.903,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,3197,expired,-,-123,-,-,-,9,139,-,Outside predicted hitbox
+P5:8530,playtest5.txt,2502,41920.183,DEF_BLK,Nerius the Evil Treant,RootRake#1,base,MOBCLIP_MULTI,-,-,-,-,3225,requested,Block,232,236,True,13.77718734741211,43.08143525123596,135,-,Parry
+P5:8531,playtest5.txt,2502,41920.33,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3224,expired,-,-128,-,-,-,6,135,-,Outside predicted hitbox
+P5:8532,playtest5.txt,2502,41920.434,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,135,-,Cancelled (1)
+P5:8533,playtest5.txt,2502,41920.435,PARRY,Nerius the Evil Treant,Melee,-,MOBCLIP_MULTI,RootRake#1,-,estimated,8530,3225,outcome,-,-,-,-,-,-,135,252,-
+P5:8534,playtest5.txt,2502,41920.992,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3227,expired,-,-122,-,-,-,6,136,-,Outside predicted hitbox
+P5:8535,playtest5.txt,2502,41921.543,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3228,expired,-,-125,-,-,-,6,139,-,Outside predicted hitbox
+P5:8536,playtest5.txt,2502,41921.644,DEF_BLK,Nerius the Evil Treant,RightJab,base,SERVER_AOE,-,-,-,-,3230,requested,Block,213,220,True,20.237817764282227,21,139,-,Parry
+P5:8537,playtest5.txt,2502,41921.931,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,RightJab,-,estimated,8536,3230,outcome,-,-,-,-,-,-,139,287,-
+P5:8538,playtest5.txt,2502,41922.079,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3229,expired,-,-124,-,-,-,6,141,-,Outside predicted hitbox
+P5:8539,playtest5.txt,2502,41922.263,DEF_DDG,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,3233,requested,Dodge,166,175,True,21.899736404418945,21,141,-,Unblockable
+P5:8540,playtest5.txt,2502,41922.679,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3231,expired,-,-124,-,-,-,6,141,-,Outside predicted hitbox
+P5:8541,playtest5.txt,2502,41923.348,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3232,expired,-,-129,-,-,-,6,143,-,Outside predicted hitbox
+P5:8542,playtest5.txt,2502,41923.717,DEF_BLK,Nerius the Evil Treant,NeriusRing,-,NERIUS_RING,-,-,-,-,3238,requested,Block,176,179,True,23.27817153930664,200,144,-,Parry
+P5:8543,playtest5.txt,2502,41923.727,SKIP,Nerius the Evil Treant,TwoHandSlam,base,SERVER_AOE,-,-,-,-,3235,expired,-,-130,-,-,-,16,144,-,Outside predicted hitbox
+P5:8544,playtest5.txt,2502,41923.91,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3234,expired,-,-120,-,-,-,6,144,-,Outside predicted hitbox
+P5:8545,playtest5.txt,2502,41924.456,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3236,expired,-,-120,-,-,-,6,146,-,Outside predicted hitbox
+P5:8546,playtest5.txt,2502,41925.031,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3237,expired,-,-129,-,-,-,6,146,-,Outside predicted hitbox
+P5:8547,playtest5.txt,2502,41925.154,FEINT_PARRY,Nerius the Evil Treant,RootEruption,-,-,-,-,-,-,-,-,-,-,-,-,-,-,147,-,Feint->Parry
+P5:8548,playtest5.txt,2502,41925.154,DEF_BLK,Nerius the Evil Treant,RootEruption,base,SERVER_AOE,-,-,-,-,3240,requested,Block,210,221,True,3.8814494609832764,9,147,-,Parry
+P5:8549,playtest5.txt,2502,41925.691,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3239,expired,-,-123,-,-,-,6,136,-,Outside predicted hitbox
+P5:8550,playtest5.txt,2502,41926.232,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3242,expired,-,-130,-,-,-,6,133,-,Outside predicted hitbox
+P5:8551,playtest5.txt,2502,41926.365,DEF_BLK,Nerius the Evil Treant,Spin,base,SERVER_AOE,-,-,-,-,3245,requested,Block,192,209,True,20.577726364135742,42.9,133,-,Parry
+P5:8552,playtest5.txt,2502,41926.613,PARRY,Nerius the Evil Treant,Melee,-,SERVER_AOE,Spin,-,estimated,8551,3245,outcome,-,-,-,-,-,-,133,248,-
+P5:8553,playtest5.txt,2502,41926.884,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3243,expired,-,-121,-,-,-,6,135,-,Outside predicted hitbox
+P5:8554,playtest5.txt,2502,41927.445,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3244,expired,-,-126,-,-,-,6,132,-,Outside predicted hitbox
+P5:8555,playtest5.txt,2502,41928.093,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3246,expired,-,-124,-,-,-,6,127,-,Outside predicted hitbox
+P5:8556,playtest5.txt,2502,41928.78,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3247,expired,-,-126,-,-,-,6,135,-,Outside predicted hitbox
+P5:8557,playtest5.txt,2502,41929.314,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3248,expired,-,-126,-,-,-,6,132,-,Outside predicted hitbox
+P5:8558,playtest5.txt,2502,41929.974,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3250,expired,-,-122,-,-,-,6,130,-,Outside predicted hitbox
+P5:8559,playtest5.txt,2502,41930.313,DEF_BLK,Nerius the Evil Treant,Rootwalk,base,SERVER_AOE,-,-,-,-,3249,requested,Block,162,209,True,18.838533401489258,19.5,132,-,Parry
+P5:8560,playtest5.txt,2502,41930.512,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3251,expired,-,-127,-,-,-,6,132,-,Outside predicted hitbox
+P5:8561,playtest5.txt,2502,41931.077,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3252,expired,-,-122,-,-,-,6,129,-,Outside predicted hitbox
+P5:8562,playtest5.txt,2502,41931.606,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3253,expired,-,-122,-,-,-,6,128,-,Outside predicted hitbox
+P5:8563,playtest5.txt,2502,41932.144,DEF_BLK,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,3256,requested,Block,203,207,True,13.187178611755371,21,125,-,Parry
+P5:8564,playtest5.txt,2502,41932.267,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3254,expired,-,-120,-,-,-,6,123,-,Outside predicted hitbox
+P5:8565,playtest5.txt,2502,41932.872,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3255,expired,-,-124,-,-,-,6,126,-,Outside predicted hitbox
+P5:8566,playtest5.txt,2502,41933.475,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3257,expired,-,-127,-,-,-,6,127,-,Outside predicted hitbox
+P5:8567,playtest5.txt,2502,41933.79,DEF_BLK,Nerius the Evil Treant,Kick,base,MOBDATA,-,-,-,-,3260,requested,Block,219,227,True,16.66214942932129,30.031435251235962,125,-,Parry
+P5:8568,playtest5.txt,2502,41934.033,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,Kick,-,estimated,8567,3260,outcome,-,-,-,-,-,-,125,242,-
+P5:8569,playtest5.txt,2502,41934.075,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3258,expired,-,-128,-,-,-,6,125,-,Outside predicted hitbox
+P5:8570,playtest5.txt,2502,41934.646,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3259,expired,-,-129,-,-,-,6,127,-,Outside predicted hitbox
+P5:8571,playtest5.txt,2502,41934.922,DEF_BLK,Nerius the Evil Treant,Spin,base,SERVER_AOE,-,-,-,-,3263,requested,Block,205,207,True,8.499837875366211,42.9,132,-,Parry
+P5:8572,playtest5.txt,2502,41935.13,PARRY,Nerius the Evil Treant,Melee,-,SERVER_AOE,Spin,-,estimated,8571,3263,outcome,-,-,-,-,-,-,132,207,-
+P5:8573,playtest5.txt,2502,41935.228,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3261,expired,-,-130,-,-,-,6,132,-,Outside predicted hitbox
+P5:8574,playtest5.txt,2502,41935.714,SKIP,NeriusSprout,RootSprout,-,SPROUT_SOON,-,-,-,-,3241,expired,-,-123,-,-,-,9,127,-,Outside predicted hitbox
+P5:8575,playtest5.txt,2502,41935.757,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3262,expired,-,-126,-,-,-,6,127,-,Outside predicted hitbox
+P5:8576,playtest5.txt,2502,41936.398,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3264,expired,-,-130,-,-,-,6,123,-,Outside predicted hitbox
+P5:8577,playtest5.txt,2502,41936.7,DEF_BLK,Nerius the Evil Treant,RootRake#1,base,MOBCLIP_MULTI,-,-,-,-,3266,requested,Block,222,225,True,12.582122802734375,43.08143525123596,123,-,Parry
+P5:8578,playtest5.txt,2502,41936.949,SKIP,Nerius the Evil Treant,Stagger,-,-,-,-,-,-,-,-,-,-,-,-,-,-,123,-,Cancelled (1)
+P5:8579,playtest5.txt,2502,41936.95,PARRY,Nerius the Evil Treant,Melee,-,MOBCLIP_MULTI,RootRake#1,-,estimated,8577,3266,outcome,-,-,-,-,-,-,123,249,-
+P5:8580,playtest5.txt,2502,41937.052,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3265,expired,-,-121,-,-,-,6,123,-,Outside predicted hitbox
+P5:8581,playtest5.txt,2502,41937.732,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3268,expired,-,-120,-,-,-,6,123,-,Outside predicted hitbox
+P5:8582,playtest5.txt,2502,41938.263,FEINT_PARRY,Nerius the Evil Treant,BrambleLash,-,-,-,-,-,-,-,-,-,-,-,-,-,-,121,-,Feint->Parry
+P5:8583,playtest5.txt,2502,41938.263,DEF_BLK,Nerius the Evil Treant,BrambleLash,base,MOBDATA,-,-,-,-,3271,requested,Block,211,223,True,12.582122802734375,35.28143525123596,121,-,Parry
+P5:8584,playtest5.txt,2502,41938.317,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3269,expired,-,-125,-,-,-,6,121,-,Outside predicted hitbox
+P5:8585,playtest5.txt,2502,41938.468,PARRY,Nerius the Evil Treant,Melee,-,MOBDATA,BrambleLash,-,estimated,8583,3271,outcome,-,-,-,-,-,-,121,205,-
+P5:8586,playtest5.txt,2502,41938.96,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3270,expired,-,-129,-,-,-,6,122,-,Outside predicted hitbox
+P5:8587,playtest5.txt,2502,41939.638,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3272,expired,-,-126,-,-,-,6,120,-,Outside predicted hitbox
+P5:8588,playtest5.txt,2502,41939.732,DEF_BLK,Nerius the Evil Treant,RightJab,base,SERVER_AOE,-,-,-,-,3274,requested,Block,192,199,True,21.751018524169922,21,120,-,Parry
+P5:8589,playtest5.txt,2502,41940.237,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3273,expired,-,-125,-,-,-,6,117,-,Outside predicted hitbox
+P5:8590,playtest5.txt,2502,41940.355,DEF_DDG,Nerius the Evil Treant,LeftJab,base,SERVER_AOE,-,-,-,-,3277,requested,Dodge,147,155,True,21.54933738708496,21,117,-,Unblockable
+P5:8591,playtest5.txt,2502,41940.594,HIT,Nerius the Evil Treant,Hit,-,SERVER_AOE,LeftJab,-,estimated,8590,3277,outcome,-,-,-,-,-,-,117,239,-
+P5:8592,playtest5.txt,2502,41940.859,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3275,expired,-,-129,-,-,-,6,115,-,Outside predicted hitbox
+P5:8593,playtest5.txt,2502,41941.525,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3276,expired,-,-129,-,-,-,6,114,-,Outside predicted hitbox
+P5:8594,playtest5.txt,2502,41942.185,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3278,expired,-,-127,-,-,-,6,111,-,Outside predicted hitbox
+P5:8595,playtest5.txt,2502,41942.804,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3279,expired,-,-129,-,-,-,6,113,-,Outside predicted hitbox
+P5:8596,playtest5.txt,2502,41943.48,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3280,expired,-,-124,-,-,-,6,114,-,Outside predicted hitbox
+P5:8597,playtest5.txt,2502,41944.11,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3281,expired,-,-121,-,-,-,6,113,-,Outside predicted hitbox
+P5:8598,playtest5.txt,2502,41944.712,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3282,expired,-,-122,-,-,-,6,118,-,Outside predicted hitbox
+P5:8599,playtest5.txt,2502,41944.763,DEF_BLK,Nerius the Evil Treant,VineSpin,-,BOSS_WHIRL_TICK,-,-,-,-,3286,requested,Block,32,220,True,30.87516975402832,110,118,-,MultiParry
+P5:8600,playtest5.txt,2502,41944.936,DEF_BLK,Nerius the Evil Treant,VineSpin,base,BOSS_WHIRL,-,-,-,-,3283,requested,Block,215,220,True,23.860340118408203,110,118,-,MultiParry
+P5:8601,playtest5.txt,2502,41945.061,BLOCK,Nerius the Evil Treant,Block,-,-,-,-,ambiguous,-,-,outcome,-,-,-,-,-,-,118,-,-
+P5:8602,playtest5.txt,2502,41945.186,DEF_BLK,Nerius the Evil Treant,VineSpin,-,BOSS_WHIRL_TICK,-,-,-,-,3287,requested,Block,109,220,True,31.445762634277344,110,118,-,MultiParry
+P5:8603,playtest5.txt,2502,41945.4,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3284,expired,-,-126,-,-,-,6,117,-,Outside predicted hitbox
+P5:8604,playtest5.txt,2502,41945.58,DEF_BLK,Nerius the Evil Treant,VineSpin,-,BOSS_WHIRL_TICK,-,-,-,-,3289,requested,Block,214,220,True,31.64724349975586,110,117,-,MultiParry
+P5:8605,playtest5.txt,2502,41946.045,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3285,expired,-,-122,-,-,-,6,120,-,Outside predicted hitbox
+P5:8606,playtest5.txt,2502,41946.559,EVADE,Nerius the Evil Treant,Dodge,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,121,-,-
+P5:8607,playtest5.txt,2502,41946.584,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3288,expired,-,-128,-,-,-,6,121,-,Outside predicted hitbox
+P5:8608,playtest5.txt,2502,41947.177,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3290,expired,-,-121,-,-,-,6,122,-,Outside predicted hitbox
+P5:8609,playtest5.txt,2502,41947.197,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,122,-,-
+P5:8610,playtest5.txt,2502,41947.777,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3291,expired,-,-122,-,-,-,6,121,-,Outside predicted hitbox
+P5:8611,playtest5.txt,2502,41947.891,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,121,-,-
+P5:8612,playtest5.txt,2502,41948.428,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3292,expired,-,-121,-,-,-,6,117,-,Outside predicted hitbox
+P5:8613,playtest5.txt,2502,41948.523,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,117,-,-
+P5:8614,playtest5.txt,2502,41949.032,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3293,expired,-,-126,-,-,-,6,117,-,Expired before evaluation
+P5:8615,playtest5.txt,2502,41949.145,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,117,-,-
+P5:8616,playtest5.txt,2502,41949.658,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,117,-,-
+P5:8617,playtest5.txt,2502,41949.665,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3294,expired,-,-124,-,-,-,6,117,-,Outside predicted hitbox
+P5:8618,playtest5.txt,2502,41950.044,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,119,-,-
+P5:8619,playtest5.txt,2502,41950.265,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3295,expired,-,-126,-,-,-,6,119,-,Outside predicted hitbox
+P5:8620,playtest5.txt,2502,41950.429,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,119,-,-
+P5:8621,playtest5.txt,2502,41950.772,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,119,-,-
+P5:8622,playtest5.txt,2502,41950.828,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3296,expired,-,-121,-,-,-,6,124,-,Outside predicted hitbox
+P5:8623,playtest5.txt,2502,41951.119,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,124,-,-
+P5:8624,playtest5.txt,2502,41951.362,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3297,expired,-,-123,-,-,-,6,121,-,Outside predicted hitbox
+P5:8625,playtest5.txt,2502,41951.463,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,121,-,-
+P5:8626,playtest5.txt,2502,41951.987,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,125,-,-
+P5:8627,playtest5.txt,2502,41952.037,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3298,expired,-,-131,-,-,-,6,125,-,Outside predicted hitbox
+P5:8628,playtest5.txt,2502,41952.1,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,125,-,-
+P5:8629,playtest5.txt,2502,41952.4,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,126,-,-
+P5:8630,playtest5.txt,2502,41952.696,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,126,-,-
+P5:8631,playtest5.txt,2502,41952.702,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3299,expired,-,-129,-,-,-,6,126,-,Outside predicted hitbox
+P5:8632,playtest5.txt,2502,41952.974,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,122,-,-
+P5:8633,playtest5.txt,2502,41953.293,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,122,-,-
+P5:8634,playtest5.txt,2502,41953.353,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3300,expired,-,-129,-,-,-,6,126,-,Outside predicted hitbox
+P5:8635,playtest5.txt,2502,41953.615,PARRY,Nerius the Evil Treant,Melee,-,-,-,-,unmatched,-,-,outcome,-,-,-,-,-,-,126,-,-
+P5:8636,playtest5.txt,2502,41953.979,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3301,expired,-,-124,-,-,-,6,124,-,Outside predicted hitbox
+P5:8637,playtest5.txt,2502,41954.63,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3302,expired,-,-123,-,-,-,6,122,-,Outside predicted hitbox
+P5:8638,playtest5.txt,2502,41955.282,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3303,expired,-,-127,-,-,-,6,123,-,Outside predicted hitbox
+P5:8639,playtest5.txt,2502,41955.946,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3304,expired,-,-125,-,-,-,6,119,-,Outside predicted hitbox
+P5:8640,playtest5.txt,2502,41956.604,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3305,expired,-,-129,-,-,-,6,115,-,Outside predicted hitbox
+P5:8641,playtest5.txt,2502,41957.143,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3306,expired,-,-121,-,-,-,6,116,-,Outside predicted hitbox
+P5:8642,playtest5.txt,2502,41957.783,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3307,expired,-,-128,-,-,-,6,116,-,Outside predicted hitbox
+P5:8643,playtest5.txt,2502,41958.466,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3308,expired,-,-125,-,-,-,6,114,-,Outside predicted hitbox
+P5:8644,playtest5.txt,2502,41959.033,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3309,expired,-,-127,-,-,-,6,116,-,Outside predicted hitbox
+P5:8646,playtest5.txt,2502,41959.594,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3310,expired,-,-154,-,-,-,6,141,-,Outside predicted hitbox
+P5:8648,playtest5.txt,2502,41959.951,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3319,expired,-,-129,-,-,-,5.5,148,-,Outside predicted hitbox
+P5:8649,playtest5.txt,2502,41959.951,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3317,expired,-,-129,-,-,-,5.5,148,-,Outside predicted hitbox
+P5:8650,playtest5.txt,2502,41959.951,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3315,expired,-,-129,-,-,-,5.5,148,-,Outside predicted hitbox
+P5:8651,playtest5.txt,2502,41959.951,SKIP,Nerius the Evil Treant,RoofVine,-,ROOF_VINE,-,-,-,-,3313,expired,-,-129,-,-,-,5.5,148,-,Outside predicted hitbox
+P5:8653,playtest5.txt,2502,41960.013,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3318,expired,-,-125,-,-,-,5.5,148,-,Outside predicted hitbox
+P5:8654,playtest5.txt,2502,41960.013,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3316,expired,-,-126,-,-,-,5.5,148,-,Outside predicted hitbox
+P5:8655,playtest5.txt,2502,41960.013,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3314,expired,-,-128,-,-,-,5.5,148,-,Outside predicted hitbox
+P5:8656,playtest5.txt,2502,41960.013,SKIP,Nerius the Evil Treant,RoofClimb,base,SERVER_AOE,-,-,-,-,3312,expired,-,-129,-,-,-,5.5,148,-,Outside predicted hitbox
+P5:8658,playtest5.txt,2502,41960.206,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3311,expired,-,-151,-,-,-,6,148,-,Outside predicted hitbox
+P5:8667,playtest5.txt,2502,41960.843,SKIP,NeriusDrip,AcidDrip,-,BOSS_DRIP,-,-,-,-,3320,expired,-,-137,-,-,-,6,140,-,Outside predicted hitbox

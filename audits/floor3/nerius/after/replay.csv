@@ -1,0 +1,46 @@
+﻿test,fixture_or_invariant,runtime,evidence,status
+base VineSpin yaw=0 sign=-1,start=11.4 end=20.7 length=65,"5 arms, both orders, no early or off-arm input","NeriusFXClient:6664-6686,6864-6871,6922-6945,8031-8042",PASS
+base VineSpin yaw=0 sign=1,start=11.4 end=20.7 length=65,"5 arms, both orders, no early or off-arm input","NeriusFXClient:6664-6686,6864-6871,6922-6945,8031-8042",PASS
+base VineSpin yaw=1.5 sign=-1,start=11.4 end=20.7 length=65,"5 arms, both orders, no early or off-arm input","NeriusFXClient:6664-6686,6864-6871,6922-6945,8031-8042",PASS
+base VineSpin yaw=1.5 sign=1,start=11.4 end=20.7 length=65,"5 arms, both orders, no early or off-arm input","NeriusFXClient:6664-6686,6864-6871,6922-6945,8031-8042",PASS
+base end,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+base phase,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+base cancel,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+base whirlpool,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+base fx,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+base VineSpin geometry,"translated center, width=5, retract, cue only",inside=1 outside=0 retract=0 cue=0,MobData:123-139; NeriusFXClient:6922-6936,PASS
+finalPhase VineSpin yaw=0 sign=-1,start=11.4 end=20.7 length=65,"5 arms, both orders, no early or off-arm input","NeriusFXClient:6664-6686,6864-6871,6922-6945,8031-8042",PASS
+finalPhase VineSpin yaw=0 sign=1,start=11.4 end=20.7 length=65,"5 arms, both orders, no early or off-arm input","NeriusFXClient:6664-6686,6864-6871,6922-6945,8031-8042",PASS
+finalPhase VineSpin yaw=1.5 sign=-1,start=11.4 end=20.7 length=65,"5 arms, both orders, no early or off-arm input","NeriusFXClient:6664-6686,6864-6871,6922-6945,8031-8042",PASS
+finalPhase VineSpin yaw=1.5 sign=1,start=11.4 end=20.7 length=65,"5 arms, both orders, no early or off-arm input","NeriusFXClient:6664-6686,6864-6871,6922-6945,8031-8042",PASS
+finalPhase end,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+finalPhase phase,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+finalPhase cancel,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+finalPhase whirlpool,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+finalPhase fx,clear pending VineSpin,0 threats,NeriusFXClient:8067-8075,PASS
+finalPhase VineSpin geometry,"translated center, width=5, retract, cue only",inside=1 outside=0 retract=0 cue=0,MobData:123-139; NeriusFXClient:6922-6936,PASS
+SwordSpin SpinCharge,"950ms from mock now; arg3=start, 4=end, 5=radius/extent, 6=band","950.0ms; inner=37.5, outer=49.5","NeriusFXClient:7068-7146,8044-8065; MobData:11155-11163; 04:2684-2705",PASS
+RootEruption SproutSoon,arg3 is height 11; no deadline in this signal,AoE only: 775.0 ms,"NeriusFXClient:5416,7904; MobData:10586-10609,10685-10718",PASS
+CanopyShake SproutSoon,arg3 is height 11; no deadline in this signal,AoE only: 2250.0;2330.0;2410.0;2490.0;2570.0;2650.0;2730.0;2810.0;2890.0;2970.0 ms,"NeriusFXClient:5416,7904; MobData:10586-10609,10685-10718",PASS
+Trample Telegraph first,3 contacts for 3 identical event pairs,3 queue entries: 800.0;1450.0;2150.0 ms,"MobData:10623-10659; MobClips/NeriusTheEvilTreant/Trample:10; 04:1104-1124,2167,2521",PASS
+Trample AoE first,3 contacts for 3 identical event pairs,3 queue entries: 800.0;1450.0;2150.0 ms,"MobData:10623-10659; MobClips/NeriusTheEvilTreant/Trample:10; 04:1104-1124,2167,2521",PASS
+base RootSweep yaw=0 dir=-1,entry at 2-asin(3/30),entry 1899.833 ms,"NeriusAoEFX:1361-1395,1444-1466",PASS
+base RootSweep yaw=0 dir=1,entry at 2-asin(3/30),entry 1899.833 ms,"NeriusAoEFX:1361-1395,1444-1466",PASS
+base RootSweep yaw=1.5 dir=-1,entry at 2-asin(3/30),entry 1899.833 ms,"NeriusAoEFX:1361-1395,1444-1466",PASS
+base RootSweep yaw=1.5 dir=1,entry at 2-asin(3/30),entry 1899.833 ms,"NeriusAoEFX:1361-1395,1444-1466",PASS
+finalPhase RootSweep yaw=0 dir=-1,entry at 2-asin(3/30),entry 1899.833 ms,"NeriusAoEFX:1361-1395,1444-1466",PASS
+finalPhase RootSweep yaw=0 dir=1,entry at 2-asin(3/30),entry 1899.833 ms,"NeriusAoEFX:1361-1395,1444-1466",PASS
+finalPhase RootSweep yaw=1.5 dir=-1,entry at 2-asin(3/30),entry 1899.833 ms,"NeriusAoEFX:1361-1395,1444-1466",PASS
+finalPhase RootSweep yaw=1.5 dir=1,entry at 2-asin(3/30),entry 1899.833 ms,"NeriusAoEFX:1361-1395,1444-1466",PASS
+RootSweep fixed target yaw=0,pi-yaw-asin(.1),3041.425 ms,NeriusAoEFX:1449,PASS
+RootSweep fixed target yaw=1.5,pi-yaw-asin(.1),1541.425 ms,NeriusAoEFX:1449,PASS
+base LifeforceStalks,summon only,0 threats,MobData:10921-10940,PASS
+finalPhase LifeRing lean=10.7,"arc length / 44, shift with height",node 16 at 1422.002 ms,"LifeRings:9-62; NeriusAoEFX:1146-1147,3102",PASS
+finalPhase LifeRing lean=-10.7,"arc length / 44, shift with height",node 16 at 1422.002 ms,"LifeRings:9-62; NeriusAoEFX:1146-1147,3102",PASS
+finalPhase LifeRing lean=None,"arc length / 44, shift with height",node 16 at 1422.002 ms,"LifeRings:9-62; NeriusAoEFX:1146-1147,3102",PASS
+SwordLunge,"1450ms, deathblow, single entry",1450.0 ms; deathblow=true,MobData:11664; 04:2387-2419,PASS
+SwordFlurry #4 mock parry #3=False,observe only,No available defense,"MobData:11338-11347; CombatConfig:2607,2848",BUTUH DATA
+SwordFlurry #4 mock parry #3=True,observe only,Block,"MobData:11338-11347; CombatConfig:2607,2848",BUTUH DATA
+Non-F3 negative controls,no F3 override,"legacy VineSpin, Trample, SproutSoon",place gate,PASS
+Spin,server contact unknown,"Block eta=208/217ms, localBlock=true",P5:8183 -> P5:8185 vs P5:8238,BUTUH DATA
+RootRake#1,server contact unknown,"Block eta=214/225ms, localBlock=true",P5:8142 -> P5:8144 vs P5:8199,BUTUH DATA

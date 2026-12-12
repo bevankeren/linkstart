@@ -457,8 +457,62 @@ do (function()
 	end
 	PE.isPointInThreatGeo = isPointInThreatGeo
 
+	-- NeriusAoEFX:1361-1395,1444-1466: +Z rotated by yaw + speed * elapsed.
+	-- Find entry into the finite strip, wrapping only in its direction of travel.
+	local function sweepDeadline(sweep, pos, now)
+		local x, z = pos.X - sweep.center.X, pos.Z - sweep.center.Z
+		local d = math.sqrt(x*x + z*z)
+		if d < sweep.inner or d > sweep.outer or d == 0 then return nil end
+		local at = math.max(now, sweep.start)
+		local yaw = sweep.yaw + sweep.speed * (at - sweep.start)
+		local angle = math.atan2(x, z) - yaw
+		local gap = ((sweep.speed < 0 and -angle or angle) + math.pi) % (2 * math.pi) - math.pi
+		local edge = math.min(math.asin(math.min(1, sweep.thick / d)), math.acos(sweep.inner / d))
+		if math.abs(gap) <= edge then return at end
+		if sweep.speed == 0 then return nil end
+		local entry = at + (gap % (2 * math.pi) - edge) / math.abs(sweep.speed)
+		if entry <= sweep.finish then return entry end
+		return nil
+	end
+
+	-- LifeRings:36-62; NeriusAoEFX:1093-1122,1146-1147,3089-3103.
+	-- Distance is arc length. Move the center toward the heart as the rim rises.
+	local function lifePoint(path, travel)
+		local r, y = path.lib.at(path, path.radius, path.rise, travel)
+		local c = path.center + path.lean * math.clamp(y / path.rise, 0, 1)
+		return r, c + Vector3.new(0, y, 0)
+	end
+
+	local function lifeDeadline(path, pos)
+		local function gap(at)
+			local r, c = lifePoint(path, at)
+			return math.sqrt((pos.X-c.X)^2 + (pos.Z-c.Z)^2) - r
+		end
+		local initial = gap(0)
+		if initial >= -path.flat then return path.start + math.max(-initial, 0) / path.speed end
+		-- Search the bend in order: lean can make the gap non-monotone near the throat.
+		local lo = path.flat
+		for i = 1, 32 do
+			local hi = path.flat + (path.total - path.flat) * i / 32
+			if gap(hi) >= 0 then
+				for _ = 1, 12 do
+					local mid = (lo + hi) / 2
+					if gap(mid) >= 0 then
+						hi = mid
+					else
+						lo = mid
+					end
+				end
+				return path.start + hi / path.speed
+			end
+			lo = hi
+		end
+		return path.finish
+	end
+
 	local function threatInside(item, eta)
-		if not S.parry.hitboxCheck then return true end
+		if item.sweep then return item.sweep.onPath == true end
+		if not S.parry.hitboxCheck and not item.lifePath then return true end
 		local hrp = getHRP()
 		if not hrp then return false end
 		if item.geo and item.geo.shape == "target" then return true end
@@ -509,6 +563,13 @@ do (function()
 			local elapsed = math.max((os.clock() + leadT) - item.ringStartAt, 0)
 			local band = (item.ringBand or 5) * 0.5 + (tonumber(S.parry.extraRange) or 3.5)
 			local d = (Vector3.new(myPos.X, 0, myPos.Z) - Vector3.new(predCF.Position.X, 0, predCF.Position.Z)).Magnitude
+			if item.lifePath then
+				local path = item.lifePath
+				if os.clock() > path.finish then return false end
+				local r, center = lifePoint(path, elapsed * item.ringSpeed)
+				local radial = math.sqrt((myPos.X-center.X)^2 + (myPos.Z-center.Z)^2)
+				return math.abs(radial - r) <= band and math.abs(myPos.Y-center.Y) <= getCombatConsts().hitboxHeight / 2
+			end
 			if item.ringInward == true then
 				local startR = item.ringStartR or (tonumber(item.geo.range) or 150)
 				if d > startR + band then return false end
@@ -668,6 +729,21 @@ do (function()
 		local look = hrp.CFrame.LookVector
 		local flat = Vector3.new(-look.Z, 0, look.X)
 		return flat.Magnitude > 0.05 and flat.Unit or Vector3.new(1, 0, 0)
+	end
+
+	-- Floor 3: Nerius jabs are offset circles (MobData:10739-10799).
+	-- Keep the zone for hit testing, but face the attacker, not the fist.
+	local function neriusF3(actor)
+		return game and game.PlaceId == 95274786237968 and typeof(actor) == "Instance"
+			and actor:GetAttribute("MobId") == "NeriusTheEvilTreant"
+	end
+
+	local function guardOrigin(item)
+		if item.geoSource == "SERVER_AOE" and (item.source == "RightJab" or item.source == "LeftJab")
+			and not item.deathblow and not item.jumpOnly and item.phase == "base" and neriusF3(item.attacker) then
+			return getActorCF(item.attacker) or item.fixedOriginCF
+		end
+		return item.fixedOriginCF or getActorCF(item.attacker)
 	end
 
 	local function waitForDefenseWindow(item, eta, window, action)
@@ -879,7 +955,7 @@ do (function()
 					return true
 				end
 				-- Different attacker hitting from flank/back while we are already blocking someone in front!
-				local acf2 = item.fixedOriginCF or getActorCF(item.attacker)
+				local acf2 = guardOrigin(item)
 				if acf2 and item.attacker ~= lastParryAttacker and not item.anyFacing then
 					local toAtt2 = Vector3.new(acf2.Position.X - hrp.Position.X, 0, acf2.Position.Z - hrp.Position.Z)
 					local flatLook = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
@@ -945,7 +1021,7 @@ do (function()
 
 			-- Snap faceAttacker strictly right before issuing fresh Block(true) so it never sabotages BackstabDodge or Boss A!
 			if S.parry.faceAttacker and not item.anyFacing then
-				local acf = item.fixedOriginCF or getActorCF(item.attacker)
+				local acf = guardOrigin(item)
 				if acf then
 					local toAtt = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
 					if toAtt.Magnitude > 0.2 then
@@ -1025,6 +1101,42 @@ do (function()
 		for i = #queue, 1, -1 do
 			local q = queue[i]
 			if q.attacker == spec.attacker then
+				-- Trample alone has three fixed footfalls (MobData:10631-10650).
+				-- #1 and #3 reuse the same foot; require both location and time.
+				if spec.trample and q.trample and not q.handled and q.geoSource ~= spec.geoSource
+					and math.abs(q.hitAt - hitAt) <= 0.45 then
+					local volley = spec.hitIndex and spec or q
+					local area = spec.hitIndex and q or spec
+					-- Actor scale can lag the AoE. Compare in the server radius's scale.
+					local scale = area.geo.range / volley.geo.range
+					local foot = applyGeoOffsetCF(getActorCF(spec.attacker), {
+						atLeft = volley.geo.atLeft * scale, atAhead = volley.geo.atAhead * scale,
+					})
+					if foot then
+						local delta = foot.Position - area.fixedOriginCF.Position
+						if delta.X^2 + delta.Z^2 <= 4^2 then
+							q.source, q.geoSource, q.hitAt = area.source, area.geoSource, area.hitAt
+							q.fixedOriginCF, q.geo = area.fixedOriginCF, area.geo
+							q.hitIndex, q.isMulti, q.trample = volley.hitIndex, volley.hitIndex > 1, nil
+							return q
+						end
+					end
+				end
+				-- One roof rain impact can arrive as both AoE and RoofVine.
+				-- Keep catalog rules and the absolute impact clock (NeriusAoEFX:2887).
+				if not q.handled and ((q.roofRain and spec.geoSource == "ROOF_VINE")
+					or (spec.roofRain and q.geoSource == "ROOF_VINE"))
+					and now - q.createdAt < 0.08 and math.abs(q.hitAt - hitAt) <= 0.45
+					and q.geo.range == spec.geo.range and q.fixedOriginCF.Position == spec.fixedOriginCF.Position then
+					if spec.roofRain then
+						q.source, q.geoSource, q.phase = spec.source, spec.geoSource, spec.phase
+						q.preferDodge, q.unblockable = spec.preferDodge, spec.unblockable
+						q.roofRain = true
+					else
+						q.hitAt, q.serverSynced = hitAt, true
+					end
+					return q
+				end
 				if q.source == spec.source and q.hitIndex == spec.hitIndex and q.shotId == spec.shotId and q.ringServerTime == spec.ringServerTime and not (q.geoSource == "SERVER_AOE" and spec.geoSource == "MOBDATA") and math.abs(q.hitAt - hitAt) < 0.08 then
 					local sameOrigin = (not q.fixedOriginCF) or (not spec.fixedOriginCF) or (q.fixedOriginCF.Position - spec.fixedOriginCF.Position).Magnitude <= ((spec.source == "StormCall" or spec.source == "Upthrust") and 0 or 4)
 					local qStart = q.ringStartAt or q.waveStartAt
@@ -1062,6 +1174,8 @@ do (function()
 			animId            = spec.animId or "-",
 			hitIndex          = spec.hitIndex,
 			shotId            = spec.shotId,
+			trample           = spec.trample,
+			roofRain          = spec.roofRain,
 			projectile        = spec.projectile,
 			catalogMiss       = spec.catalogMiss,
 			phase             = spec.phase,
@@ -1069,6 +1183,8 @@ do (function()
 			attackKind        = spec.attackKind,
 			geo               = spec.geo or { shape = "cone", range = 10, angle = 150, offset = 0 },
 			fixedOriginCF     = spec.fixedOriginCF,
+			lifePath          = spec.lifePath,
+			sweep             = spec.sweep,
 			ringSpeed         = spec.ringSpeed,
 			ringBand          = spec.ringBand,
 			ringStartAt       = spec.ringStartAt,
@@ -1154,6 +1270,88 @@ do (function()
 		end
 		if removed > 0 and reason then
 			PE.pushLog("SKIP", attacker, reason, { note = "Cancelled (" .. removed .. ")" })
+		end
+	end
+
+	-- NeriusFXClient:6664-6686,6704-6705,6896-6945. Use the 18-segment
+	-- centerlines, not the cosmetic node jitter or a filled disk.
+	local function rootContact(rot, t, x, z)
+		local v = rot.vines
+		local d = math.sqrt(x*x + z*z)
+		if d < v.inner or d > rot.length then return false end
+		local u = math.max(t - v.grow, 0)
+		local s = math.min(u, v.spin)
+		local omega = v.start + v.accel * s
+		local turn = v.start * s + v.accel * s * s / 2 + omega * (u - s)
+		local a = math.clamp(t < v.grow and t / v.grow or 1 - (u - v.spin) / v.retract, 0, 1)
+		local reach = rot.length * a * a * (3 - 2 * a)
+		if d > reach then return false end
+		local half, segment = v.width / 2, rot.length / 18
+		local first = math.max(0, math.floor((d - half) / segment))
+		local last = math.min(18, math.ceil((d + half) / segment) + 1)
+		for arm = 0, v.count - 1 do
+			local yaw = rot.yaw + arm * 2 * math.pi / v.count + rot.sign * turn
+			local px, pz
+			for i = first, last do
+				local theta = yaw - rot.sign * v.bend * omega * (i / 18)^2
+				local r = math.min(i * segment, reach)
+				local nx, nz = math.sin(theta) * r, math.cos(theta) * r
+				if px then
+					local dx, dz = nx - px, nz - pz
+					local len2 = dx*dx + dz*dz
+					local k = len2 > 0 and math.clamp(((x-px)*dx + (z-pz)*dz) / len2, 0, 1) or 0
+					if (x-px-k*dx)^2 + (z-pz-k*dz)^2 <= half*half then return true end
+				end
+				if r >= reach then break end
+				px, pz = nx, nz
+			end
+		end
+		return false
+	end
+
+	-- Search only the current defense window, sampling at most half a width
+	-- of tip travel per step. Recheck the player's position before dispatch.
+	local function updateRoots(rot, hrp, now, window)
+		if now < rot.startsAt then return end
+		local pending = rot.pending
+		if pending and not pending.handled and not table.find(queue, pending) then
+			rot.pending, pending = nil, nil
+		end
+		if pending and pending.handled then
+			rot.readyAt = pending.hitAt + rot.again
+			rot.pending, pending = nil, nil
+		end
+		local lo, hi = math.max(now, rot.readyAt or now), math.min(now + window, rot.endsAt)
+		if lo > hi then return end
+		local v = rot.vines
+		local omega = math.abs(v.start) + math.abs(v.accel) * v.spin
+		local speed = (omega + math.abs(v.bend * v.accel)) * rot.length
+		local vel = S.parry.predictVel and hrp.AssemblyLinearVelocity or Vector3.new()
+		local steps = math.ceil((hi - lo) * (speed + vel.Magnitude) * 2 / v.width)
+		steps = math.clamp(steps, 1, 128) -- bound per-frame work on extreme velocities
+		local pos = hrp.Position - rot.center
+		local hit
+		for i = 0, steps do
+			local at = lo + (hi - lo) * i / steps
+			if rootContact(rot, at - rot.startsAt, pos.X + vel.X * (at-now), pos.Z + vel.Z * (at-now)) then
+				hit = at
+				break
+			end
+		end
+		if not hit then
+			if pending then
+				cancelAttackerThreats(rot.handle, nil, "BOSS_WHIRL_TICK")
+				rot.pending = nil
+			end
+		elseif pending then
+			pending.hitAt = hit
+		else
+			rot.pending = enqueueThreat({
+				attacker = rot.handle, source = rot.source, phase = rot.phase, geoSource = "BOSS_WHIRL_TICK",
+				fixedOriginCF = CFrame.new(rot.center), geo = { shape = "target", range = rot.length, width = v.width },
+				hitAt = hit, serverSynced = true, relentless = true, isMulti = true,
+				autoParryWin = rot.autoParryWin, anyFacing = true,
+			})
 		end
 	end
 
@@ -1591,7 +1789,7 @@ do (function()
 
 		if evName == "NPCFeint" or evName == "Feint" or evName == "Cancel" then
 			local actor = resolveMobHandle(args[1]) or args[1]
-			if S.parry.skipFeints then
+			if S.parry.skipFeints or (evName == "Cancel" and activeWhirls[actor] and activeWhirls[actor].vines) then
 				cancelAttackerThreats(actor, evName)
 			end
 			return
@@ -1616,6 +1814,9 @@ do (function()
 				and PE.getMobAttack(mobId, attackId, isFP)
 				or ((type(mobId) == "string" and attackId and PE.mobAttackDb[mobId]) and PE.mobAttackDb[mobId][attackId] or nil)
 			local moveLabel = attackId or (typeof(attackIdOrAim) == "Vector3" and "DummyStrike") or "MobAttack"
+
+			-- Telegraph has no arm geometry. Only VineSpin may start this clock.
+			if atk and atk.kind == "vinespin" and neriusF3(handle) then return end
 
 			-- Cancel any superseded non-detached windup/combo hits from this attacker (e.g. SwordTempest/VenomTempest reprisal!)
 			cancelWindupThreats(handle)
@@ -1961,8 +2162,9 @@ do (function()
 				return
 			end
 
-			-- 5. Volley (ThornVolley, Trample — skip random onPlayers/around like RootEruption/CanopyShake handled by SproutSoon/AoE!)
+			-- 5. Volley (ThornVolley, Trample — skip random onPlayers/around like RootEruption/CanopyShake timed by AoE!)
 			if atk and atk.kind == "volley" and type(atk.blows) == "table" then
+				local trample = moveLabel == "Trample" and atk.phase == "base" and neriusF3(handle)
 				for bIdx, b in ipairs(atk.blows) do
 					if not b.onPlayers and not b.around then
 						local tOff = tonumber(b.t) or ((bIdx - 1) * 0.08)
@@ -1973,6 +2175,8 @@ do (function()
 							phase = atk and atk.phase,
 							attacker    = handle,
 							source      = moveLabel .. "#" .. bIdx,
+							trample     = trample,
+							hitIndex    = trample and bIdx or nil,
 							geoSource   = "MOBDATA_VOLLEY",
 							geo         = { shape = "circle", range = r, atLeft = left, atAhead = ahead, offset = 0, ignoreY = true },
 							hitAt       = now + totalWindup + tOff,
@@ -2170,7 +2374,12 @@ do (function()
 
 		if evName == "WhirlpoolEnd" then
 			local handle = resolveMobHandle(args[1]) or args[1]
-			if handle then activeWhirls[handle] = nil end
+			if handle then
+				if activeWhirls[handle] and activeWhirls[handle].vines then
+					cancelAttackerThreats(handle, evName, "BOSS_WHIRL_TICK")
+				end
+				activeWhirls[handle] = nil
+			end
 			return
 		end
 
@@ -2309,6 +2518,10 @@ do (function()
 				enqueueThreat({
 					attacker      = resolvedSrc,
 					source        = aoeSource,
+					trample       = aoeSource == "Trample" and catalogPhase == "base" and args[6] ~= "linger"
+						and areaShape == "circle" and neriusF3(resolvedSrc),
+					roofRain      = aoeSource == "RoofClimb" and args[6] ~= "linger" and catalogPhase == "base"
+						and not (isDeathblow or isJumpOnly or isUnparryable) and neriusF3(resolvedSrc),
 					geoSource     = "SERVER_AOE",
 					catalogMiss   = catalogMiss,
 					phase         = catalogPhase,
@@ -2416,18 +2629,41 @@ do (function()
 					local d = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(center.X, 0, center.Z)).Magnitude
 					if d <= startRadius + 10 then
 						local localStart = serverTimeToLocal(startTime)
+						local path
+						if neriusF3(handle) then
+							local throat, zone, rise, lean = args[6], args[7], args[8], args[10]
+							local lib = LS.shared("LifeRings")
+							if not lib or type(throat) ~= "number" or type(zone) ~= "number" or type(rise) ~= "number" then return end
+							if typeof(lean) ~= "Vector3" then
+								local model = resolveMobModel(handle)
+								local heart = model and model:FindFirstChild("Torso_Heart", true)
+								lean = Vector3.new()
+								if heart and heart:IsA("BasePart") then
+									local offset = heart.Position - center
+									lean = Vector3.new(offset.X, 0, offset.Z)
+									rise = math.clamp(offset.Y, 12, 80)
+								end
+							end
+							if rise <= 0 then return end
+							path = { lib = lib, center = center, radius = startRadius, throat = throat, zone = zone,
+								rise = rise, lean = lean, speed = speed, start = localStart,
+								flat = math.max(startRadius - throat - zone, 0) }
+							path.total = lib.length(path, startRadius, rise)
+							path.finish = localStart + path.total / speed
+						end
 						enqueueThreat({
 							attacker      = handle,
 							source        = "LifeforceRing",
 							geoSource     = "NERIUS_LIFE_RING",
 							fixedOriginCF = CFrame.new(center),
 							geo           = { shape = "ring", range = startRadius, ignoreY = true },
+							lifePath      = path,
 							ringInward    = true,
 							ringStartR    = startRadius,
 							ringSpeed     = speed,
 							ringBand      = 4,
 							ringStartAt   = localStart,
-							hitAt         = localStart + math.max((startRadius - d) / speed, 0.02),
+							hitAt         = path and lifeDeadline(path, hrp.Position) or localStart + math.max((startRadius - d) / speed, 0.02),
 							jumpOnly      = false,
 							relentless    = true,
 							anyFacing     = true,
@@ -2446,18 +2682,22 @@ do (function()
 		end
 
 		if evName == "SpinCharge" and S.parry.parryAoE then
-			-- Verified NeriusFXClient 31b:746: (mobHandle, center, radius, startTime, detonateAfter, band?) -> SwordSpin +0.45s detonation!
+			-- NeriusFXClient:8044-8054 sends two absolute clocks, then radius and optional band.
 			local handle = resolveMobHandle(args[1]) or args[1]
-			local center, rad, startTime, detAfter, band = args[2], args[3], args[4], args[5], args[6]
-			if actorAllowed(handle) and typeof(center) == "Vector3" and type(rad) == "number" and type(startTime) == "number" and type(detAfter) == "number" then
-				local b = tonumber(band) or 6
+			local center, startTime, detonate, rad, band = args[2], args[3], args[4], args[5], args[6]
+			local f3 = neriusF3(handle)
+			if not f3 then
+				rad, startTime, detonate = startTime, detonate, rad
+			end
+			if actorAllowed(handle) and typeof(center) == "Vector3" and type(rad) == "number" and type(startTime) == "number" and type(detonate) == "number" then
+				local b = tonumber(band) or (f3 and 5 or 6)
 				enqueueThreat({
 					attacker      = handle,
 					source        = "SwordSpin:Detonate",
 					geoSource     = "SPIN_DETONATE",
 					fixedOriginCF = CFrame.new(center),
 					geo           = { shape = "ring", innerRadius = math.max(rad - b, 0), outerRadius = rad + b, range = rad + b, ignoreY = true },
-					hitAt         = serverTimeToLocal(startTime + detAfter),
+					hitAt         = serverTimeToLocal(f3 and detonate or startTime + detonate),
 					unblockable   = true,
 					preferDodge   = false,
 					anyFacing     = true,
@@ -2575,7 +2815,9 @@ do (function()
 		end
 
 		if evName == "SproutSoon" and S.parry.parryAoE then
-			-- Verified NeriusFXClient 31b:606: (pos, radius, warnTime) -> RootEruption & CanopyShake
+			-- NeriusFXClient:5416,7904: (pos, radius, height) only prepares the model.
+			-- Each random blow has its own timed AoE (MobClient:8814).
+			if game and game.PlaceId == 95274786237968 then return end
 			local pos, rad, warnT = args[1], args[2], args[3]
 			if typeof(pos) == "Vector3" and type(warnT) == "number" then
 				enqueueThreat({
@@ -2643,8 +2885,28 @@ do (function()
 		end
 
 		if evName == "VineSpin" then
-			-- Verified NeriusFXClient 31b:733: (mobHandle, center, startTime, dur, vinesCfg, ...)
+			-- Keep the legacy event layout outside Floor 3.
 			local handle = resolveMobHandle(args[1]) or args[1]
+			if neriusF3(handle) then
+				-- NeriusFXClient:8031-8042. Yaw is NOT a timestamp.
+				local center, yaw, start, cfg, length, sign = args[2], args[3], args[4], args[5], args[6], args[7]
+				if not actorAllowed(handle) or typeof(center) ~= "Vector3" or type(yaw) ~= "number"
+					or type(start) ~= "number" or type(length) ~= "number" or length <= 0 or type(cfg) ~= "table" then return end
+				for _, k in ipairs({"grow","spin","retract","count","inner","width","start","accel","bend","again"}) do
+					if type(cfg[k]) ~= "number" then return end
+				end
+				if cfg.count < 1 or cfg.width <= 0 or cfg.grow <= 0 or cfg.retract <= 0 then return end
+				local t = serverTimeToLocal(start)
+				local atk = PE.getMobAttack(handle:GetAttribute("MobId"), "VineSpin", handle:GetAttribute("FinalPhase") == true)
+				cancelAttackerThreats(handle, nil, "BOSS_WHIRL_TICK")
+				activeWhirls[handle] = {
+					handle = handle, source = "VineSpin", center = center, yaw = yaw, vines = cfg,
+					sign = sign == -1 and -1 or 1, length = length, again = cfg.again,
+					startsAt = t, endsAt = t + cfg.grow + cfg.spin + cfg.retract,
+					autoParryWin = atk and atk.autoParry, phase = atk and atk.phase,
+				}
+				return
+			end
 			local startTime, dur, vinesCfg = args[3], args[4], args[5]
 			if actorAllowed(handle) and type(startTime) == "number" and type(dur) == "number" then
 				local localStart = serverTimeToLocal(startTime)
@@ -2665,6 +2927,12 @@ do (function()
 
 		if evName == "VineSpinEnd" then
 			local handle = resolveMobHandle(args[1]) or args[1]
+			if neriusF3(handle) then
+				activeWhirls[handle] = nil
+				cancelAttackerThreats(handle, evName, "BOSS_WHIRL_TICK")
+				cancelAttackerThreats(handle, evName, "BOSS_WHIRL")
+				return
+			end
 			local endAt = args[2]
 			if handle then
 				if type(endAt) == "number" and activeWhirls[handle] then
@@ -2707,6 +2975,20 @@ do (function()
 			local center, startTime, dur, innerR, outerR = args[2], args[5], args[6], args[7], args[8]
 			if actorAllowed(handle) and typeof(center) == "Vector3" and type(startTime) == "number" and type(dur) == "number" then
 				local localStart = serverTimeToLocal(startTime)
+				if neriusF3(handle) then
+					local yaw, speed, thick = args[3], args[4], args[9]
+					if type(yaw) ~= "number" or type(speed) ~= "number" or type(thick) ~= "number"
+						or type(innerR) ~= "number" or type(outerR) ~= "number" then return end
+					local sweep = { center = center, yaw = yaw, speed = speed, start = localStart,
+						finish = localStart + dur, inner = innerR, outer = outerR, thick = thick }
+					cancelAttackerThreats(handle, nil, "ROOT_SWEEP")
+					enqueueThreat({
+						attacker = handle, source = "RootSweep", geoSource = "ROOT_SWEEP", sweep = sweep,
+						fixedOriginCF = CFrame.new(center), geo = { shape = "lane", range = outerR, width = thick * 2 },
+						hitAt = sweep.finish, unblockable = true, serverSynced = true,
+					})
+					return
+				end
 				enqueueThreat({
 					attacker      = handle,
 					source        = "RootSweep",
@@ -2789,6 +3071,18 @@ do (function()
 				local existing = activeWhirls[handle]
 				if existing then
 					existing.endsAt = math.max(existing.endsAt, localStart + dur)
+					-- IndolentFXClient:184-226,786: refine only a pending first Whirl.
+					if game.PlaceId == 95274786237968 and handle:GetAttribute("MobId") == "TheIndolentTreent"
+						and existing.source == "Whirl" and localStart >= now then
+						for _, q in ipairs(queue) do
+							if q.attacker == handle and q.geoSource == "BOSS_WHIRL" and not q.handled and not q.serverSynced then
+								q.hitAt, q.serverSynced = localStart, true
+								existing.nextTickAt, existing.endsAt = localStart + existing.again, localStart + dur
+								existing.serverSynced = true
+								break
+							end
+						end
+					end
 				else
 					activeWhirls[handle] = {
 						handle = handle, source = "Whirl", radius = 14, again = 0.6,
@@ -3429,6 +3723,11 @@ do (function()
 						local rNow = item.ringInward
 							and math.max((item.ringStartR or tonumber(g.range) or 150) - (now - item.ringStartAt) * item.ringSpeed, 2)
 							or math.max((now - item.ringStartAt) * item.ringSpeed, 2)
+						if item.lifePath then
+							local center
+							rNow, center = lifePoint(item.lifePath, math.max(0, now - item.ringStartAt) * item.ringSpeed)
+							cf = CFrame.new(center)
+						end
 						entry.part.Size = Vector3.new(2.2, rNow * 2, rNow * 2)
 						entry.part.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, 0, math.pi * 0.5)
 					elseif g.shape == "circle" or g.shape == "sphere" or g.shape == "aoe" or g.shape == "ring" then
@@ -3586,7 +3885,12 @@ do (function()
 		local whirlLead = math.max(parryOpenWindow + 0.10, 0.22)
 		for handle, wh in pairs(activeWhirls) do
 			if now >= wh.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
+				if wh.vines then
+					cancelAttackerThreats(handle, nil, "BOSS_WHIRL_TICK")
+				end
 				activeWhirls[handle] = nil
+			elseif wh.vines then
+				updateRoots(wh, hrp, now, math.max(parryOpenWindowSrv, dodgeOpenWindowSrv))
 			elseif now >= (wh.nextTickAt - whirlLead) and wh.nextTickAt <= wh.endsAt then
 				local tickAt = wh.nextTickAt
 				wh.nextTickAt = tickAt + wh.again
@@ -3596,6 +3900,7 @@ do (function()
 					geoSource    = "BOSS_WHIRL_TICK",
 					geo          = { shape = "circle", range = wh.radius, offset = 0, ignoreY = true },
 					hitAt        = tickAt,
+					serverSynced = wh.serverSynced,
 					relentless   = true,
 					isMulti      = true,
 					autoParryWin = wh.autoParryWin,
@@ -3636,6 +3941,11 @@ do (function()
 		-- Prune expired queue entries
 		for i = #queue, 1, -1 do
 			local old = queue[i]
+			if old.sweep and not old.handled then
+				local hit = now <= old.sweep.finish and sweepDeadline(old.sweep, hrp.Position, now)
+				old.sweep.onPath = not not hit
+				old.hitAt = hit or old.sweep.finish
+			end
 			if old.handled or old.hitAt < (now - 0.12) then
 				if not old.handled then
 					PE.pushLog("SKIP", old.attacker, old.source, { threat = old, hb = old.geoSource, stage = "expired", note = old.skipReason or "Expired before evaluation" })
@@ -3649,7 +3959,9 @@ do (function()
 			local item = queue[i]
 			if item.ringSpeed and item.ringStartAt and item.fixedOriginCF then
 				local dRing = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(item.fixedOriginCF.Position.X, 0, item.fixedOriginCF.Position.Z)).Magnitude
-				if item.ringInward == true then
+				if item.lifePath then
+					item.hitAt = lifeDeadline(item.lifePath, hrp.Position)
+				elseif item.ringInward == true then
 					local startR = item.ringStartR or (item.geo and tonumber(item.geo.range)) or 150
 					item.hitAt = item.ringStartAt + math.max((startR - dRing) / math.max(item.ringSpeed, 1), 0)
 				else
@@ -3697,7 +4009,7 @@ do (function()
 						local pWin = item.serverSynced and parryOpenWindowSrv or parryOpenWindow
 						local eta = item.hitAt - now
 						if eta >= -0.02 and eta <= (pWin + preFaceLead) and threatInside(item, math.max(eta, 0)) then
-							local acfPre = item.fixedOriginCF or getActorCF(item.attacker)
+							local acfPre = guardOrigin(item)
 							if acfPre then
 								local toPre = Vector3.new(acfPre.Position.X - hrp.Position.X, 0, acfPre.Position.Z - hrp.Position.Z)
 								if toPre.Magnitude > 0.2 then

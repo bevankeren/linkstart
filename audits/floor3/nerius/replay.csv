@@ -1,0 +1,17 @@
+﻿test,fixture_or_invariant,runtime,evidence,status
+base VineSpin yaw=0,local visual start=11.4 s; end=20.7 s; origin=0; length=65,first tick=10.050; end=11.400; radius=110; inputs before start=1; queue=50.0;1833.3 ms,"NeriusFXClient:6664-6707,6864-6871,6922-6933,8031-8042; 04:2678-2695",MISMATCH
+base VineSpin yaw=1.5,local visual start=11.4 s; end=20.7 s; origin=0; length=65,first tick=10.050; end=12.900; radius=110; inputs before start=1; queue=50.0;1833.3 ms,"NeriusFXClient:6664-6707,6864-6871,6922-6933,8031-8042; 04:2678-2695",MISMATCH
+base VineSpinEnd,clear pending VineSpin when cancelled,BOSS_WHIRL,"04:2699-2717,1796-1805",MISMATCH
+base VineSpin then Telegraph,retain live start & center,Telegraph replaced live schedule; nextTick=12.3333; radius=110,"04:1777-1806,2678-2695",MISMATCH
+finalPhase VineSpin yaw=0,local visual start=11.4 s; end=20.7 s; origin=0; length=65,first tick=10.050; end=11.400; radius=110; inputs before start=1; queue=50.0;1833.3 ms,"NeriusFXClient:6664-6707,6864-6871,6922-6933,8031-8042; 04:2678-2695",MISMATCH
+finalPhase VineSpin yaw=1.5,local visual start=11.4 s; end=20.7 s; origin=0; length=65,first tick=10.050; end=12.900; radius=110; inputs before start=1; queue=50.0;1833.3 ms,"NeriusFXClient:6664-6707,6864-6871,6922-6933,8031-8042; 04:2678-2695",MISMATCH
+finalPhase VineSpinEnd,clear pending VineSpin when cancelled,BOSS_WHIRL,"04:2699-2717,1796-1805",MISMATCH
+finalPhase VineSpin then Telegraph,retain live start & center,Telegraph replaced live schedule; nextTick=12.3333; radius=110,"04:1777-1806,2678-2695",MISMATCH
+SwordSpin SpinCharge,"950ms from mock now; arg3=start, 4=end, 5=radius/extent, 6=band","44450.0ms; inner=104.5, outer=116.5","NeriusFXClient:7068-7146,8044-8065; MobData:11155-11163; 04:2481-2498",MISMATCH
+RootEruption SproutSoon,arg3 is height 11; no deadline in this signal,queued ETA=11000 ms,"NeriusFXClient:5416-5424,5440-5442,7904-7909; 04:2610-2624",MISMATCH
+CanopyShake SproutSoon,arg3 is height 11; no deadline in this signal,queued ETA=11000 ms,"NeriusFXClient:5416-5424,5440-5442,7904-7909; 04:2610-2624",MISMATCH
+Trample Telegraph first,3 contacts for 3 identical event pairs,6 queue entries: 800.0;1450.0;2150.0;800.0;1450.0;2150.0 ms,"MobData:10623-10659; MobClips/NeriusTheEvilTreant/Trample:10; 04:1995-2015,2302-2314",MISMATCH
+Trample AoE first,3 contacts for 3 identical event pairs,6 queue entries: 800.0;1450.0;2150.0;800.0;1450.0;2150.0 ms,"MobData:10623-10659; MobClips/NeriusTheEvilTreant/Trample:10; 04:1995-2015,2302-2314",MISMATCH
+RootSweep yaw=0,rotating line with varying angle; independent of move attribution,"full annulus, deadline 800.0ms","NeriusAoEFX:1444-1466,3120-3136; 04:2737-2755",PARTIAL
+RootSweep yaw=1.5,rotating line with varying angle; independent of move attribution,"full annulus, deadline 800.0ms","NeriusAoEFX:1444-1466,3120-3136; 04:2737-2755",PARTIAL
+SwordLunge,"1450ms, deathblow, single entry",1450.0 ms; deathblow=true,MobData:11664; 04:2209-2241,OK
