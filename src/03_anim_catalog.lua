@@ -5,7 +5,7 @@
 --   1. ReplicatedStorage.Shared.AnimData (28 verified clips with start/finish/hits)
 --   2. ReplicatedStorage.Shared.SkillData (35 weapon skills with windup/motion/hits)
 --   3. ReplicatedStorage.Shared.CombatConfig (Combos, Moves, Block, Dodge, Tells)
---   4. ReplicatedStorage.Shared.MobData (77 mobs / 287 attacks with telegraph/tell/feint/geometry)
+--   4. ReplicatedStorage.Shared.MobData (88 actors / 442 entries with telegraph/tell/feint/geometry)
 --   5. ReplicatedStorage.Shared.MobClips (251 procedural mob clips with windup/impact/length)
 --   6. ReplicatedStorage.Animations & KeyframeSequence markers
 --   7. Universal AnimationPlayed hook + Runtime Auto-Learn for ANY unseen AnimationId
@@ -140,13 +140,14 @@ do (function()
 		local item = info and info.threat
 		local g = item and item.geo
 		local now = os.clock()
-		if item and item.attacker then
+		if item and item.attacker and (evType == "DEF_BLK" or evType == "DEF_DDG") and item.plannedAction ~= "Jump" then
 			if #pending >= 64 then table.remove(pending, 1) end
 			table.insert(pending, { actor = item.attacker, t = now, seq = PE.logSeq, id = item.seq,
 				action = evType, source = item.source, hb = item.geoSource, animId = item.animId })
 		end
 		local rec = {
 			seq    = PE.logSeq,
+			localOk = item and item.localOk,
 			threatId = item and item.seq or (info and info.threatId),
 			match = info and info.match,
 			defenseSeq = info and info.defenseSeq,
@@ -154,6 +155,11 @@ do (function()
 			attack = info and info.attack,
 			etaMs = item and math.round((item.hitAt - now) * 1000), windowMs = item and item.windowMs, plannedAction = item and item.plannedAction,
 			frameMs = PE.frameMs,
+			stage = (info and info.stage) or (info and info.match and "outcome") or (item and "requested" or nil),
+			hitIndex = (item and item.hitIndex) or (info and info.hitIndex),
+			fallback = item and item.fallback,
+			catalogMiss = item and item.catalogMiss or nil,
+			phase = item and item.phase,
 			shape = g and g.shape, range = g and g.range, width = g and g.width,
 			padding = item and S.parry.extraRange,
 			ts     = os.date("%H:%M:%S"),
@@ -162,7 +168,7 @@ do (function()
 			kind   = evType,
 			att    = shortName(attacker),
 			src    = tostring(source or "-"),
-			animId = info and info.animId or "-",
+			animId = (info and info.animId) or (item and item.animId) or "-",
 			deltaMs= dMs,
 			dist   = info and info.dist or nil,
 			hb     = info and info.hb or "-",
@@ -413,6 +419,11 @@ do (function()
 
 		local existing = PE.animDb[id]
 		if existing then
+			-- AnimData reuses IDs across named clips with different marker sets.
+			if category == "AnimData" and existing.verified and hasHits and existing.name ~= cleanName then
+				existing.variants = existing.variants or { [existing.name] = existing.hits }
+				existing.variants[cleanName] = hits
+			end
 			if hasHits and not existing.verified then
 				existing.hits = hits
 				existing.start = data.start or existing.start
@@ -456,7 +467,17 @@ do (function()
 			end
 		end
 
-		-- B. ReplicatedStorage.Shared.SkillData (35 weapon skills)
+		-- RangedData tracks have no victim impact marker. Only Shot supplies the trajectory.
+		local ranged = LS.shared("RangedData")
+		if ranged and ranged.Tools then
+			for _, weapon in pairs(ranged.Tools) do
+				for _, id in pairs(weapon.anims or {}) do
+					PE.passiveIds[tostring(id)] = true
+				end
+			end
+		end
+
+		-- B. ReplicatedStorage.Shared.SkillData (57 skills)
 		local skillData = LS.shared("SkillData")
 		if type(skillData) == "table" then
 			for skillKey, sk in pairs(skillData) do
@@ -482,12 +503,13 @@ do (function()
 									range = hr,
 									width = hw,
 									area  = tonumber(h.area),
+									bolt  = h.bolt,
 									cutAt = tonumber(h.cutAt),
 								}
 							end
 						end
 					end
-					if #hitList == 0 then
+					if #hitList == 0 and sk.hits == nil then
 						hitList[1] = { at = math.max(mot * 0.5, 0.1), range = maxRng, width = maxWid }
 					end
 					local dashReach = 0
@@ -509,7 +531,7 @@ do (function()
 						spin        = sk.spin ~= nil,
 						dashReach   = dashReach,
 						raw         = sk,
-						unblockable = sk.unblockable == true or sk.tell == "unblockable",
+						unblockable = sk.unblockable == true,
 						tell        = sk.tell,
 					}
 					-- Also register any Animation objects / anim keys inside SkillData
@@ -544,6 +566,7 @@ do (function()
 
 		-- D. ReplicatedStorage.Shared.MobClips (251 procedural clips across 32+ templates)
 		local mobClips = LS.shared("MobClips")
+		PE.clipTemplates = mobClips and mobClips.templates
 		if type(mobClips) == "table" and type(mobClips.templates) == "table" then
 			for mobId, tmpl in pairs(mobClips.templates) do
 				if type(tmpl) == "table" and type(tmpl.clips) == "table" then
@@ -563,7 +586,7 @@ do (function()
 			end
 		end
 
-		-- E. ReplicatedStorage.Shared.MobData (77 mobs / 287 attacks — phase-scoped so finalPhase never overwrites P1!)
+		-- E. ReplicatedStorage.Shared.MobData (88 actors / 442 entries — phase-scoped so finalPhase never overwrites P1!)
 		local mobData = LS.shared("MobData")
 		if type(mobData) == "table" then
 			for mobId, m in pairs(mobData) do
@@ -571,23 +594,22 @@ do (function()
 					local baseAtks = {}
 					local phaseAtks = {}
 					local finalAtks = {}
-					local function ingestList(tbl, destMap)
+					local function ingestList(tbl, destMap, phase)
 						if type(tbl) ~= "table" then return end
 						for _, a in pairs(tbl) do
 							if type(a) == "table" and type(a.id) == "string" then
 								local tell = a.tell
 								local kind = tostring(a.kind or "melee")
-								-- BestiaryWindow:1549-1600 4-way defense classification:
+								-- BestiaryWindow:1607-1610: tell is display metadata only.
 								--   jumpOnly    : MUST jump (cannot parry or dodge)
 								--   isDeathblow : MUST parry (cannot dodge)
 								--   unparryable : parryable == false -> MUST dodge (cannot parry/block)
 								--   unblockable : breaks plain block, STILL parryable unless unparryable or jumpOnly
 								local isJumpOnly    = a.jumpOnly == true
-								local isDeathblow   = (a.deathblow ~= nil) or (tell == "deathblow")
+								local isDeathblow   = a.deathblow ~= nil
 								local isUnparryable = (a.parryable == false)
 								local isDodgeable   = (not isJumpOnly) and (a.dodgeable ~= false) and (not isDeathblow)
-								local isExplicitUnblock = (not isDeathblow) and (tell == "unblockable" or a.unblockable == true or isUnparryable)
-								local isUnblockable = isExplicitUnblock or ((not isDeathblow) and tell == nil and (kind == "aoe" or kind == "leap"))
+								local isUnblockable = not isDeathblow and (a.unblockable == true or isUnparryable or kind == "aoe" or kind == "leap")
 								local rng = tonumber(a.range) or tonumber(a.maxRange) or tonumber(a.radius) or 10
 								local wid = tonumber(a.width) or (tonumber(a.radius) and tonumber(a.radius) * 2) or 8
 								local rad = tonumber(a.radius)
@@ -600,6 +622,8 @@ do (function()
 								local atAheadVal = (type(a.at) == "table" and tonumber(a.at.ahead)) or tonumber(a.ahead) or 0
 								destMap[a.id] = {
 									id             = a.id,
+									model          = m.model or mobId,
+									phase          = phase,
 									kind           = kind,
 									damage         = dmg,
 									nonDamaging    = nonDamaging,
@@ -617,7 +641,7 @@ do (function()
 									unparryable    = isUnparryable,
 									dodgeable      = isDodgeable,
 									unblockable    = isUnblockable,
-									preferDodge    = isExplicitUnblock,
+									preferDodge    = isUnparryable,
 									jumpOnly       = isJumpOnly,
 									isDeathblow    = isDeathblow,
 									storm          = type(a.storm) == "table" and a.storm or nil,
@@ -677,10 +701,13 @@ do (function()
 							end
 						end
 					end
-					ingestList(m.attacks, baseAtks)
-					if type(m.phase) == "table" then ingestList(m.phase.attacks, phaseAtks) end
+					ingestList(m.attacks, baseAtks, "base")
+					if type(m.phase) == "table" then ingestList(m.phase.attacks, phaseAtks, "phase") end
+					if type(m.boss) == "table" and type(m.boss.flood) == "table" then
+						ingestList(m.boss.flood.attacks, phaseAtks, "flood")
+					end
 					if type(m.boss) == "table" and type(m.boss.finalPhase) == "table" then
-						ingestList(m.boss.finalPhase.attacks, finalAtks)
+						ingestList(m.boss.finalPhase.attacks, finalAtks, "finalPhase")
 					end
 					-- Add phase-only attack IDs to baseAtks fallback WITHOUT overwriting P1 shared IDs
 					for id, entry in pairs(phaseAtks) do
@@ -780,7 +807,12 @@ do (function()
 			range = entry.range or 9.5
 			width = entry.width or 8.5
 			unblockable = entry.unblockable == true
-			for _, hAt in ipairs(entry.hits) do
+			local markers = entry.hits
+			if entry.variants then
+				markers = entry.variants[animName]
+				if not markers then return nil, "Ambiguous animation ID" end
+			end
+			for _, hAt in ipairs(markers) do
 				local rem = (hAt - pos) / speed + bias
 				if rem > -0.05 then
 					hitTimes[#hitTimes + 1] = math.max(rem, 0.01)

@@ -1,0 +1,407 @@
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:12:4
+    │  
+ 12 │   do (function()
+    │ ╭────^
+ 13 │ │     local S  = ClientCtx.S
+ 14 │ │     local LS = ClientCtx.LS
+ 15 │ │     local isAliveEpoch = ClientCtx.isAliveEpoch
+    · │
+918 │ │     end)
+919 │ │ end)() end
+    │ ╰──────^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:13:13
+   │
+13 │     local S  = ClientCtx.S
+   │                ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:14:13
+   │
+14 │     local LS = ClientCtx.LS
+   │                ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:15:23
+   │
+15 │     local isAliveEpoch = ClientCtx.isAliveEpoch
+   │                          ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:16:23
+   │
+16 │     local regConn      = ClientCtx.regConn
+   │                          ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:17:23
+   │
+17 │     local regCleanup   = ClientCtx.regCleanup
+   │                          ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:66:2
+   │
+66 │     ClientCtx.PE = PE
+   │     ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:66:2
+   │
+66 │     ClientCtx.PE = PE
+   │     ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:115:34
+    │
+115 │         if type(info) == "string" then info = { note = info } end
+    │                                        ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:144:27
+    │
+144 │             if #pending >= 64 then table.remove(pending, 1) end
+    │                                    ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:181:16
+    │
+181 │                 if ok then rec.state, rec.sample = state, "event" end
+    │                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:185:31
+    │
+185 │         if #PE.logs > MAX_LOGS then table.remove(PE.logs, 1) end
+    │                                     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:208:31
+    │
+208 │         for k in pairs(PE.stats) do PE.stats[k] = 0 end
+    │                                     ^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:218:22
+    │
+218 │             if row.match then retained.matches[row.match] = (retained.matches[row.match] or 0) + 1 end
+    │                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:223:20
+    │
+223 │             scriptVersion = ClientCtx.Version,
+    │                             ^^^^^^^^^
+
+error[undefined_variable]: `HttpService` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:243:29
+    │
+243 │         local ok, encoded = pcall(HttpService.JSONEncode, HttpService, payload)
+    │                                   ^^^^^^^^^^^
+
+error[undefined_variable]: `HttpService` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:243:53
+    │
+243 │         local ok, encoded = pcall(HttpService.JSONEncode, HttpService, payload)
+    │                                                           ^^^^^^^^^^^
+
+error[undefined_variable]: `writefile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:249:11
+    │
+249 │         if type(writefile) ~= "function" then return false, "writefile unavailable" end
+    │                 ^^^^^^^^^
+
+error[undefined_variable]: `makefolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:253:12
+    │
+253 │             if type(makefolder) == "function" and type(isfolder) == "function" then
+    │                     ^^^^^^^^^^
+
+error[undefined_variable]: `isfolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:253:47
+    │
+253 │             if type(makefolder) == "function" and type(isfolder) == "function" then
+    │                                                        ^^^^^^^^
+
+error[undefined_variable]: `isfolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:254:12
+    │
+254 │                 if not isfolder("Fluffy") then makefolder("Fluffy") end
+    │                        ^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:254:36
+    │
+254 │                 if not isfolder("Fluffy") then makefolder("Fluffy") end
+    │                                                ^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `makefolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:254:36
+    │
+254 │                 if not isfolder("Fluffy") then makefolder("Fluffy") end
+    │                                                ^^^^^^^^^^
+
+error[undefined_variable]: `isfolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:255:12
+    │
+255 │                 if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
+    │                        ^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:255:46
+    │
+255 │                 if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
+    │                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `makefolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:255:46
+    │
+255 │                 if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
+    │                                                          ^^^^^^^^^^
+
+error[undefined_variable]: `writefile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:257:4
+    │
+257 │             writefile(LOG_PATH, json)
+    │             ^^^^^^^^^
+
+error[undefined_variable]: `setclipboard` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:267:11
+    │
+267 │         if type(setclipboard) == "function" then copied, result = pcall(setclipboard, encoded) end
+    │                 ^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:267:44
+    │
+267 │         if type(setclipboard) == "function" then copied, result = pcall(setclipboard, encoded) end
+    │                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `setclipboard` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:267:67
+    │
+267 │         if type(setclipboard) == "function" then copied, result = pcall(setclipboard, encoded) end
+    │                                                                         ^^^^^^^^^^^^
+
+error[undefined_variable]: `isfile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:278:11
+    │
+278 │         if type(isfile) ~= "function" or type(readfile) ~= "function" then return end
+    │                 ^^^^^^
+
+error[undefined_variable]: `readfile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:278:41
+    │
+278 │         if type(isfile) ~= "function" or type(readfile) ~= "function" then return end
+    │                                               ^^^^^^^^
+
+error[undefined_variable]: `isfile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:279:10
+    │
+279 │         if not isfile(CAL_PATH) then return end
+    │                ^^^^^^
+
+error[undefined_variable]: `readfile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:280:25
+    │
+280 │         local ok, raw = pcall(readfile, CAL_PATH)
+    │                               ^^^^^^^^
+
+error[undefined_variable]: `HttpService` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:282:30
+    │
+282 │         local okJ, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+    │                                    ^^^^^^^^^^^
+
+error[undefined_variable]: `HttpService` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:282:54
+    │
+282 │         local okJ, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+    │                                                            ^^^^^^^^^^^
+
+error[undefined_variable]: `writefile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:298:11
+    │
+298 │         if type(writefile) ~= "function" then return end
+    │                 ^^^^^^^^^
+
+error[undefined_variable]: `makefolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:302:12
+    │
+302 │             if type(makefolder) == "function" and type(isfolder) == "function" then
+    │                     ^^^^^^^^^^
+
+error[undefined_variable]: `isfolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:302:47
+    │
+302 │             if type(makefolder) == "function" and type(isfolder) == "function" then
+    │                                                        ^^^^^^^^
+
+error[undefined_variable]: `isfolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:303:12
+    │
+303 │                 if not isfolder("Fluffy") then makefolder("Fluffy") end
+    │                        ^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:303:36
+    │
+303 │                 if not isfolder("Fluffy") then makefolder("Fluffy") end
+    │                                                ^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `makefolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:303:36
+    │
+303 │                 if not isfolder("Fluffy") then makefolder("Fluffy") end
+    │                                                ^^^^^^^^^^
+
+error[undefined_variable]: `isfolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:304:12
+    │
+304 │                 if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
+    │                        ^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:304:46
+    │
+304 │                 if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
+    │                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `makefolder` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:304:46
+    │
+304 │                 if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
+    │                                                          ^^^^^^^^^^
+
+error[undefined_variable]: `writefile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:306:4
+    │
+306 │             writefile(CAL_PATH, HttpService:JSONEncode({
+    │             ^^^^^^^^^
+
+error[undefined_variable]: `HttpService` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:306:24
+    │
+306 │             writefile(CAL_PATH, HttpService:JSONEncode({
+    │                                 ^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:320:3
+    │
+320 │         ClientCtx.notify("Parry Calibration", "Cleared learned animation offsets.", 2.5)
+    │         ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:335:57
+    │
+335 │         if type(trackLen) == "number" and trackLen > 0.1 then rec.lastLen = trackLen end
+    │                                                               ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:476:35
+    │
+476 │                                 if not hr or hr <= 0 then hr = defaultRng end
+    │                                                           ^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:477:35
+    │
+477 │                                 if not hw or hw <= 0 then hw = defaultRng end
+    │                                                           ^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ReplicatedStorage` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:536:22
+    │
+536 │         local animFolder = ReplicatedStorage:FindFirstChild("Animations")
+    │                            ^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:680:39
+    │
+680 │                     if type(m.phase) == "table" then ingestList(m.phase.attacks, phaseAtks) end
+    │                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:689:35
+    │
+689 │                         if baseAtks[id] == nil then baseAtks[id] = entry end
+    │                                                     ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:692:35
+    │
+692 │                         if baseAtks[id] == nil then baseAtks[id] = entry end
+    │                                                     ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:695:37
+    │
+695 │                     if next(phaseAtks) ~= nil then PE.mobAttackDbPhase[mobId] = phaseAtks end
+    │                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:696:37
+    │
+696 │                     if next(finalAtks) ~= nil then PE.mobAttackDbFinal[mobId] = finalAtks end
+    │                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[unused_variable]: actor is defined, but never used
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:732:38
+    │
+732 │     function PE.resolveAnimTrack(track, actor)
+    │                                         ^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:853:16
+    │
+853 │             if actor == ClientCtx.getChar() then return end
+    │                         ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:862:15
+    │
+862 │         if model == ClientCtx.getChar() then return end
+    │                     ^^^^^^^^^
+
+error[undefined_variable]: `Players` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:877:22
+    │
+877 │         for _, p in ipairs(Players:GetPlayers()) do
+    │                            ^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:879:25
+    │
+879 │                 if p.Character then watchActorModel(p.Character) end
+    │                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:881:29
+    │
+881 │                     if isAliveEpoch() then watchActorModel(ch) end
+    │                                            ^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `Players` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:885:11
+    │
+885 │         regConn(Players.PlayerAdded:Connect(function(p)
+    │                 ^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:888:29
+    │
+888 │                     if isAliveEpoch() then watchActorModel(ch) end
+    │                                            ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\03_anim_catalog.lua:900:29
+    │
+900 │                     if isAliveEpoch() then watchActorModel(ch) end
+    │                                            ^^^^^^^^^^^^^^^^^^^
+
+Results:
+40 errors
+26 warnings
+0 parse errors

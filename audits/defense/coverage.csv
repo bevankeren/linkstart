@@ -1,0 +1,15 @@
+﻿file,lines,tell,deathblow,jumpOnly,parryable,dodgeable,unblockable,blockable
+MobData,14702,94,9,3,11,0,11,0
+CombatConfig,11183,0,2,0,0,1,3,0
+SkillData,2009,0,0,0,0,0,0,0
+SwordSwings,7623,0,0,0,0,0,0,0
+SkillFits,62,0,0,0,0,0,0,0
+WeaponTiers,396,0,0,0,0,0,0,0
+SwingClips,2163,0,0,0,0,0,0,0
+SwingClipsDagger,1362,0,0,0,0,0,0,0
+SwingClipsDaggerSkills,3525,0,0,0,0,0,0,0
+SwingClipsGreatsword1H,1457,0,0,0,0,0,0,0
+SwingClipsHammer,1959,0,0,0,0,0,0,0
+SwingClipsKatana,2976,0,0,0,0,0,0,0
+SwingClipsOneHand,1261,0,0,0,0,0,0,0
+SwingClipsSpear,3832,0,0,0,0,0,0,0

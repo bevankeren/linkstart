@@ -1,0 +1,34 @@
+﻿name,id,fixture,markers_ms,start_ms,eta_ms,actions,test,status,reason,runtime,same_id_count
+BladeDash,77620423082959,AnimData.luau:76,1320.0,0,1320.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+Dagger1,131163776392799,AnimData.luau:52,1330.0,0,1330.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+Dagger2,126799652806530,AnimData.luau:58,1480.0,0,1480.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+Dagger3,76923169625358,AnimData.luau:64,1420.0,0,1420.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+DaggerCrit,76797744653540,AnimData.luau:70,1370.0,0,1370.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+DashBackLeft,124214258684881,AnimData.luau:172,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+DashBackRight,78156816023283,AnimData.luau:178,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+DashForwards,110302349058735,AnimData.luau:154,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+DashLeft,92002701524842,AnimData.luau:160,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+DashRight,81656557252973,AnimData.luau:166,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+DecapitatingStrike,97981501674029,AnimData.luau:82,850.0,0,850.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,2
+DevastatingLeap,110314390408495,AnimData.luau:88,1200.0,0,1200.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+HeavyCleave,97981501674029,AnimData.luau:106,850.0,550.0,300.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,2
+MindbreakerStrike,80362919058243,AnimData.luau:100,470.0;870.0,0,470.0;870.0,Block;Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,2
+PiercingThrust,122312102435151,AnimData.luau:94,430.0,0,430.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+RisingCut,80362919058243,AnimData.luau:112,870.0,500.0,370.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,2
+Roll,18292046894,AnimData.luau:148,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+SheathedSprint,85096424814490,AnimData.luau:142,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+Sword1,18837412432,AnimData.luau:40,1570.0,1000,570.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+Sword2,18837409670,AnimData.luau:46,1630.0,1000,630.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+SwordBlock,115169800210258,AnimData.luau:118,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+SwordCrit,103408635015862,AnimData.luau:34,1480.0,0,1480.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+SwordHit1,129667775511687,AnimData.luau:16,1550.0,0,1550.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+SwordHit2,131038722653995,AnimData.luau:22,1570.0,0,1570.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+SwordHit5,113700716152188,AnimData.luau:28,1430.0,0,1430.0,Block,PASS,PARTIAL,"Exact track, no verified actor/skill binding",03_anim_catalog.lua:757,1
+SwordIdle,70441659505230,AnimData.luau:124,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+SwordSprint,76220396746114,AnimData.luau:136,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+SwordWalk,76562103873818,AnimData.luau:130,-,0,-,-,PASS,N/A,No attack marker,03_anim_catalog.lua:757,1
+DarkElfBlowpipe.idle,130788439552922,RangedData.luau:92,-,-,-,-,PASS,N/A,No contact marker; Shot carries trajectory,03_anim_catalog.lua:471,1
+DarkElfBlowpipe.shoot,102230061241701,RangedData.luau:93,-,-,-,-,PASS,N/A,No contact marker; Shot carries trajectory,03_anim_catalog.lua:471,1
+ElvenLongbow.draw,121043127547919,RangedData.luau:44,-,-,-,-,PASS,N/A,No contact marker; Shot carries trajectory,03_anim_catalog.lua:471,1
+ElvenLongbow.idle,79017946559872,RangedData.luau:43,-,-,-,-,PASS,N/A,No contact marker; Shot carries trajectory,03_anim_catalog.lua:471,1
+ElvenLongbow.shoot,132783872087389,RangedData.luau:45,-,-,-,-,PASS,N/A,No contact marker; Shot carries trajectory,03_anim_catalog.lua:471,1

@@ -1,0 +1,356 @@
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:4:4
+     │  
+   4 │   do (function()
+     │ ╭────^
+   5 │ │     local Players           = game:GetService("Players")
+   6 │ │     local RunService        = game:GetService("RunService")
+   7 │ │     local Workspace         = game:GetService("Workspace")
+     · │
+1018 │ │     end)
+1019 │ │ end)() end
+     │ ╰──────^
+
+warning[unused_variable]: ReplicatedStorage is assigned a value, but never used
+  ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:8:8
+  │
+8 │     local ReplicatedStorage = game:GetService("ReplicatedStorage")
+  │           ^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:11:28
+   │
+11 │     local S, LS             = ClientCtx.S, ClientCtx.LS
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:11:41
+   │
+11 │     local S, LS             = ClientCtx.S, ClientCtx.LS
+   │                                            ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:12:28
+   │
+12 │     local isAliveEpoch      = ClientCtx.isAliveEpoch
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:13:28
+   │
+13 │     local spawnLoop         = ClientCtx.spawnLoop
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:14:28
+   │
+14 │     local getChar           = ClientCtx.getChar
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:15:28
+   │
+15 │     local getHRP            = ClientCtx.getHRP
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:16:28
+   │
+16 │     local getHum            = ClientCtx.getHum
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:17:28
+   │
+17 │     local isLocalAlive      = ClientCtx.isLocalAlive
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:18:28
+   │
+18 │     local getMobCF          = ClientCtx.getMobCF
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:19:28
+   │
+19 │     local isMobAlive        = ClientCtx.isMobAlive
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:20:28
+   │
+20 │     local isBossModel       = ClientCtx.isBossModel
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:21:28
+   │
+21 │     local getMobId          = ClientCtx.getMobId
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:22:28
+   │
+22 │     local isMobWarded       = ClientCtx.isMobWarded
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:23:28
+   │
+23 │     local isInertMob        = ClientCtx.isInertMob
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:24:28
+   │
+24 │     local getMobDisplayName = ClientCtx.getMobDisplayName
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:25:29
+   │
+25 │     local getAllMobs         = ClientCtx.getAllMobs
+   │                                ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:26:28
+   │
+26 │     local getSpawnZoneCFrame= ClientCtx.getSpawnZoneCFrame
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:27:28
+   │
+27 │     local getSpawnZoneForMob= ClientCtx.getSpawnZoneForMob
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:28:28
+   │
+28 │     local setNoclipOwner    = ClientCtx.setNoclipOwner
+   │                               ^^^^^^^^^
+
+warning[unused_variable]: hasWallAhead is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:29:8
+   │
+29 │     local hasWallAhead      = ClientCtx.hasWallAhead
+   │           ^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:29:28
+   │
+29 │     local hasWallAhead      = ClientCtx.hasWallAhead
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:30:28
+   │
+30 │     local findGroundY       = ClientCtx.findGroundY
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:31:28
+   │
+31 │     local getStandHeight    = ClientCtx.getStandHeight
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:32:28
+   │
+32 │     local setRootCFrame     = ClientCtx.setRootCFrame
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:33:28
+   │
+33 │     local setFlatFacing     = ClientCtx.setFlatFacing
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:34:28
+   │
+34 │     local moveToCFrame      = ClientCtx.moveToCFrame
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:35:28
+   │
+35 │     local isMoveActive      = ClientCtx.isMoveActive
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:58:2
+   │
+58 │     ClientCtx.Combat = Combat
+   │     ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:58:2
+   │
+58 │     ClientCtx.Combat = Combat
+   │     ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:66:38
+   │
+66 │         local okP, ping = pcall(function() return LocalPlayer:GetNetworkPing() end)
+   │                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:86:3
+   │
+86 │         ClientCtx.regConn(ce.OnClientEvent:Connect(function(evName, a1, a2, a3)
+   │         ^^^^^^^^^
+
+warning[unused_variable]: a2 is defined, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:86:67
+   │
+86 │         ClientCtx.regConn(ce.OnClientEvent:Connect(function(evName, a1, a2, a3)
+   │                                                                         ^^
+
+warning[parenthese_conditions]: lua does not require parentheses around conditions
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:97:11
+   │
+97 │             elseif (evName == "Stagger" or evName == "Break" or evName == "Cancel" or evName == "Guard") then
+   │                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:141:16
+    │
+141 │             if mcf then mobPositions[m] = mcf.Position end
+    │                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[empty_if]: empty if block
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:146:4
+    │  
+146 │ ╭             if isInertMob(h) or (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
+147 │ │                 -- Skip inert obstacles (e.g. NeriusVineWall) and shelled crabs/mobs when requested
+148 │ │             else
+149 │ │                 local pos = mobPositions[h]
+    · │
+180 │ │                 end
+181 │ │             end
+    │ ╰───────────────^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:265:34
+    │
+265 │         local ok, v = pcall(function() return part.AssemblyLinearVelocity end)
+    │                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:292:27
+    │
+292 │         if mode == "Above" then mode = "Front" end -- Grounded-only for anti-cheat safety
+    │                                 ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:432:14
+    │
+432 │         local pe = ClientCtx.PE
+    │                    ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:495:27
+    │
+495 │                     if not seen[sl] then order[#order + 1] = sl end
+    │                                          ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:523:23
+    │
+523 │                                 if isSeq then Combat.skillSeqIdx = idx end
+    │                                               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:556:21
+    │
+556 │                         local curPe = ClientCtx.PE
+    │                                       ^^^^^^^^^
+
+warning[shadowing]: shadowing variable `pe`
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:642:10
+    │
+432 │         local pe = ClientCtx.PE
+    │               -- previously defined here
+    ·
+642 │             local pe = ClientCtx.PE
+    │                   ^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:642:15
+    │
+642 │             local pe = ClientCtx.PE
+    │                        ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:695:14
+    │
+695 │         local pe = ClientCtx.PE
+    │                    ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:719:19
+    │
+719 │             if inBoss then _bossFloorY = underGy end
+    │                            ^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:755:20
+    │
+755 │                     local curPe = ClientCtx.PE
+    │                                   ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:783:16
+    │
+783 │                 local ms = ClientCtx.MovementStatus
+    │                            ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:857:19
+    │
+857 │                         if mcf then setFlatFacing(ch, mcf.Position) end
+    │                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:868:53
+    │
+868 │                             if bp:IsA("BasePart") and bp.CanCollide then bp.CanCollide = false end
+    │                                                                          ^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:962:43
+    │
+962 │         engageTargetStep(target, dt, function() return S.farm.enabled == true end)
+    │                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:973:3
+    │
+973 │         ClientCtx.regConn(dbe.OnClientEvent:Connect(function(evName, payload)
+    │         ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:993:19
+    │
+993 │         if not hrp then task.wait(0.5); return end
+    │                         ^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:993:35
+    │
+993 │         if not hrp then task.wait(0.5); return end
+    │                                         ^^^^^^
+
+error[undefined_variable]: `fireproximityprompt` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\02_action_loop.lua:1004:14
+     │
+1004 │                             pcall(fireproximityprompt, prompt)
+     │                                   ^^^^^^^^^^^^^^^^^^^
+
+Results:
+36 errors
+20 warnings
+0 parse errors

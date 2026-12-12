@@ -1,0 +1,555 @@
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:4:4
+     │  
+   4 │   do (function()
+     │ ╭────^
+   5 │ │     local Players           = game:GetService("Players")
+   6 │ │     local RunService        = game:GetService("RunService")
+   7 │ │     local Workspace         = game:GetService("Workspace")
+     · │
+3893 │ │     end)
+3894 │ │ end)() end
+     │ ╰──────^
+
+warning[unused_variable]: ReplicatedStorage is assigned a value, but never used
+  ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:8:8
+  │
+8 │     local ReplicatedStorage = game:GetService("ReplicatedStorage")
+  │           ^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:14:28
+   │
+14 │     local S, LS, PE         = ClientCtx.S, ClientCtx.LS, ClientCtx.PE
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:14:41
+   │
+14 │     local S, LS, PE         = ClientCtx.S, ClientCtx.LS, ClientCtx.PE
+   │                                            ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:14:55
+   │
+14 │     local S, LS, PE         = ClientCtx.S, ClientCtx.LS, ClientCtx.PE
+   │                                                          ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:15:28
+   │
+15 │     local isAliveEpoch      = ClientCtx.isAliveEpoch
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:16:28
+   │
+16 │     local regConn           = ClientCtx.regConn
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:17:28
+   │
+17 │     local regCleanup        = ClientCtx.regCleanup
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:18:28
+   │
+18 │     local spawnLoop         = ClientCtx.spawnLoop
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:19:28
+   │
+19 │     local getChar           = ClientCtx.getChar
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:20:28
+   │
+20 │     local getHRP            = ClientCtx.getHRP
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:21:28
+   │
+21 │     local getHum            = ClientCtx.getHum
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:22:28
+   │
+22 │     local isLocalAlive      = ClientCtx.isLocalAlive
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:23:28
+   │
+23 │     local getPingSec        = ClientCtx.getPingSec
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:24:28
+   │
+24 │     local getLivePingSec    = ClientCtx.getLivePingSec or getPingSec
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:25:28
+   │
+25 │     local getMobCF          = ClientCtx.getMobCF
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:26:28
+   │
+26 │     local resolveMobHandle  = ClientCtx.resolveMobHandle
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:27:28
+   │
+27 │     local resolveMobModel   = ClientCtx.resolveMobModel
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:28:28
+   │
+28 │     local getMobDisplayName = ClientCtx.getMobDisplayName
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:29:28
+   │
+29 │     local notify            = ClientCtx.notify
+   │                               ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:117:45
+    │
+117 │                 if pa.playAction ~= origPlayAction then pa.playAction = origPlayAction end
+    │                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:118:37
+    │
+118 │                 if pa.windup ~= origWindup then pa.windup = origWindup end
+    │                                                 ^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:172:15
+    │
+172 │         local cbt = ClientCtx.Combat
+    │                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:225:12
+    │
+225 │             if type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(m) then
+    │                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:225:56
+    │
+225 │             if type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(m) then
+    │                                                                 ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:248:43
+    │
+248 │         if typeof(actor) == "Instance" and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(actor) then
+    │                                                 ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:248:87
+    │
+248 │         if typeof(actor) == "Instance" and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(actor) then
+    │                                                                                             ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:610:17
+    │
+610 │         if extra then msg = msg .. " [" .. tostring(extra) .. "]" end
+    │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:714:21
+    │
+714 │                 local gy = type(ClientCtx.findGroundY) == "function" and ClientCtx.findGroundY(hrp.Position.X, hrp.Position.Z, hrp.Position.Y) or nil
+    │                                 ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:714:62
+    │
+714 │                 local gy = type(ClientCtx.findGroundY) == "function" and ClientCtx.findGroundY(hrp.Position.X, hrp.Position.Z, hrp.Position.Y) or nil
+    │                                                                          ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:991:26
+    │
+991 │                             if spec[key] then q[key] = true end
+    │                                               ^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1039:37
+     │
+1039 │             table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
+     │                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1052:24
+     │
+1052 │                 if eta < best then best = eta end
+     │                                    ^^^^^^^^^^
+
+warning[unused_variable]: attLabel is assigned a value, but never used
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1354:10
+     │
+1354 │             local attLabel = getMobDisplayName(att)
+     │                   ^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1388:32
+     │
+1388 │                 if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "PARRY", 0) end
+     │                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1429:27
+     │
+1429 │                             for _, m in ipairs(ClientCtx.getAllMobs(34) or {}) do
+     │                                                ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1430:41
+     │
+1430 │                                 if not isFriendlyOrDead(m) then nearbyHostiles = nearbyHostiles + 1 end
+     │                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1436:19
+     │
+1436 │                         local cbt = ClientCtx.Combat
+     │                                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1487:15
+     │
+1487 │                         if type(ClientCtx.setFlatFacing) == "function" then
+     │                                 ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1488:8
+     │
+1488 │                             ClientCtx.setFlatFacing(ch, acf.Position)
+     │                             ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1502:32
+     │
+1502 │                 if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "DODGE", 0) end
+     │                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:1507:32
+     │
+1507 │                 if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "HIT", -0.04) end
+     │                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2070:19
+     │
+2070 │             if handle then activeWhirls[handle] = nil end
+     │                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2196:31
+     │
+2196 │                                 if isUnparryable then q.unparryable = true; q.forceDodge = true end
+     │                                                       ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2196:53
+     │
+2196 │                                 if isUnparryable then q.unparryable = true; q.forceDodge = true end
+     │                                                                             ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2197:31
+     │
+2197 │                                 if isPreferDodge then q.preferDodge = true end
+     │                                                       ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2198:27
+     │
+2198 │                                 if isUnblock then q.unblockable = true end
+     │                                                   ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2580:45
+     │
+2580 │                         if t == char or t == LocalPlayer then targeted = true; break end
+     │                                                               ^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2580:62
+     │
+2580 │                         if t == char or t == LocalPlayer then targeted = true; break end
+     │                                                                                ^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2706:26
+     │
+2706 │                     if dh <= holeR then inSafeHole = true end
+     │                                         ^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2941:18
+     │
+2941 │             if actor then cancelAttackerThreats(actor, "AfterimageGone", "PVP_AFTERIMAGE") end
+     │                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:2947:18
+     │
+2947 │             if actor then cancelAttackerThreats(actor, evName) end
+     │                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[unused_variable]: startedAt is defined, but never used
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3132:121
+     │
+3132 │             regConn(rem.RangedEvent.OnClientEvent:Connect(function(evName, shotId, shooter, weaponId, origin, dir, speed, range, startedAt, gravity)
+     │                                                                                                                                  ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3173:19
+     │
+3173 │             if p.part then pcall(function() p.part:Destroy() end) end
+     │                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3173:36
+     │
+3173 │             if p.part then pcall(function() p.part:Destroy() end) end
+     │                                             ^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3176:24
+     │
+3176 │         if hitboxHolder then pcall(function() hitboxHolder:Destroy() end); hitboxHolder = nil end
+     │                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3176:41
+     │
+3176 │         if hitboxHolder then pcall(function() hitboxHolder:Destroy() end); hitboxHolder = nil end
+     │                                               ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3176:70
+     │
+3176 │         if hitboxHolder then pcall(function() hitboxHolder:Destroy() end); hitboxHolder = nil end
+     │                                                                            ^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3247:15
+     │
+3247 │             if ch then ch.pendingThreat = nil end
+     │                        ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3272:46
+     │
+3272 │             if next(hitboxParts) or hitboxHolder then clearHitboxes() end
+     │                                                       ^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3293:26
+     │
+3293 │                         p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+     │                                            ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3293:48
+     │
+3293 │                         p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+     │                                                                  ^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3293:68
+     │
+3293 │                         p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+     │                                                                                      ^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3293:88
+     │
+3293 │                         p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+     │                                                                                                          ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3355:29
+     │
+3355 │                         elseif g.ignoreY then tag = tag .. " / XZ" end
+     │                                               ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3371:29
+     │
+3371 │                         part.Anchored = true; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false; part.CastShadow = false
+     │                                               ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3371:54
+     │
+3371 │                         part.Anchored = true; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false; part.CastShadow = false
+     │                                                                        ^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3371:77
+     │
+3371 │                         part.Anchored = true; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false; part.CastShadow = false
+     │                                                                                               ^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3371:100
+     │
+3371 │                         part.Anchored = true; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false; part.CastShadow = false
+     │                                                                                                                      ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3388:24
+     │
+3388 │                 if entry.part then pcall(function() entry.part:Destroy() end) end
+     │                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3388:41
+     │
+3388 │                 if entry.part then pcall(function() entry.part:Destroy() end) end
+     │                                                     ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3430:30
+     │
+3430 │             if next(hitboxParts) then clearHitboxes() end
+     │                                       ^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3558:36
+     │
+3558 │         table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
+     │                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3607:49
+     │
+3607 │                         if not fired and not item.skipReason then item.skipReason = "Defense declined" end
+     │                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3694:11
+     │
+3694 │         if type(gethui) == "function" then
+     │                 ^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3695:27
+     │
+3695 │             local okH, hui = pcall(gethui)
+     │                                    ^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3696:24
+     │
+3696 │             if okH and hui then parent = hui end
+     │                                 ^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3699:30
+     │
+3699 │             parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
+     │                                       ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3708:20
+     │
+3708 │         pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
+     │                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[deprecated]: this parameter is deprecated
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3718:43
+     │
+3718 │         local stroke = Instance.new("UIStroke", frame)
+     │                                                 ^^^^^
+     │
+     = set the instance's parent separately
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3757:38
+     │
+3757 │         mkBtn("Reset", -88, 42, function() PE.resetCalibrations() end)
+     │                                            ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3758:38
+     │
+3758 │         mkBtn("Clear", -42, 36, function() PE.clearLogs() end)
+     │                                            ^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3764:23
+     │
+3764 │                     dragging = true; dragStart = inp.Position; startPos = frame.Position
+     │                                      ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3764:49
+     │
+3764 │                     dragging = true; dragStart = inp.Position; startPos = frame.Position
+     │                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3774:66
+     │
+3774 │                 if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+     │                                                                              ^^^^^^^^^^^^^^^^
+
+warning[deprecated]: this parameter is deprecated
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3798:44
+     │
+3798 │         local lay = Instance.new("UIListLayout", scroll)
+     │                                                  ^^^^^^
+     │
+     = set the instance's parent separately
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3852:26
+     │
+3852 │         if isAliveEpoch() then resetCharacterState() end
+     │                                ^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3857:23
+     │
+3857 │         if parryHudGui then pcall(function() parryHudGui:Destroy() end) end
+     │                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3857:40
+     │
+3857 │         if parryHudGui then pcall(function() parryHudGui:Destroy() end) end
+     │                                              ^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\04_timing_runtime.lua:3863:16
+     │
+3863 │             if hud then hud.Enabled = true end
+     │                         ^^^^^^^^^^^^^^^^^^
+
+Results:
+31 errors
+59 warnings
+0 parse errors

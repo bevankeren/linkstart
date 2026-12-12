@@ -856,29 +856,41 @@ do (function()
 	end
 
 	local function evadeMobDanger(fromPos, threatPos, snapMobs, snapZones)
-		local bestCF = nil
+		local bestCF, bestEvadeScore = nil, -math.huge
 		local awayBase = (threatPos and Vector3.new(fromPos.X - threatPos.X, 0, fromPos.Z - threatPos.Z).Magnitude > 0.5)
 			and Vector3.new(fromPos.X - threatPos.X, 0, fromPos.Z - threatPos.Z).Unit
 			or Vector3.new(0, 0, -1)
 		local baseAng = math.atan2(awayBase.Z, awayBase.X)
 		local mobs, zones = snapMobs, snapZones
 		if not mobs then mobs, zones = buildThreatSnapshot() end
-		for _, distStep in ipairs({ 180, 130, 85 }) do
+		local fl = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
+		for _, distStep in ipairs({ 220, 170, 120 }) do
 			for _, angOff in ipairs({ 0, 0.55, -0.55, 1.1, -1.1, 1.8, -1.8, 3.14 }) do
 				local ang = baseAng + angOff
 				local cand = fromPos + Vector3.new(math.cos(ang) * distStep, 0, math.sin(ang) * distStep)
-				local gy = ClientCtx.findGroundY and ClientCtx.findGroundY(cand.X, cand.Z, fromPos.Y + 18)
+				local gy = ClientCtx.findGroundY and ClientCtx.findGroundY(cand.X, cand.Z, fromPos.Y + 24)
 				if gy then
 					local sh = ClientCtx.getStandHeight and ClientCtx.getStandHeight(getChar()) or 2.8
 					local p = Vector3.new(cand.X, gy + sh, cand.Z)
 					local dInfo = assessPosDanger(p, mobs, zones)
 					if not dInfo.unsafe then
-						bestCF = CFrame.new(p)
-						break
+						local minZoneEdge = 400
+						for _, z in ipairs(zones) do
+							local edge = flatDist(z.pos, p) - z.dangerRad
+							if edge < minZoneEdge then minZoneEdge = edge end
+						end
+						local sc = math.min(minZoneEdge, 260) + dInfo.penalty + (distStep * 0.25)
+						if fl == 2 then
+							if p.Y >= 50 then sc = sc + 150 end
+							if p.X >= 450 and p.Z >= 550 then sc = sc + 80 end
+						end
+						if sc > bestEvadeScore then
+							bestEvadeScore = sc
+							bestCF = CFrame.new(p)
+						end
 					end
 				end
 			end
-			if bestCF then break end
 		end
 		if not bestCF and type(ClientCtx.findNearestFloorNPC) == "function" then
 			local _, ncf = ClientCtx.findNearestFloorNPC(function() return true end)
@@ -961,18 +973,19 @@ do (function()
 								if avoidDanger and dInfo.unsafe then
 									skippedUnsafe = skippedUnsafe + 1
 								else
+									local localBonus = (d <= 220 and 160 or 0) + (pv.Y >= 50 and 90 or 0)
 									local sc
 									if prio == "Nearest Node" then
-										sc = -d + dInfo.penalty
+										sc = -d + dInfo.penalty + (pv.Y >= 50 and 60 or 0)
 									elseif prio == "Best Mining XP" then
 										local gain = (spec and spec.gain) or (kind and tonumber(kind.gain)) or 1
 										local hits = math.max((spec and spec.hits) or (kind and tonumber(kind.hits)) or 4, 1)
 										local valBonus = spec and (spec.tier * 40) or 0
-										sc = (gain / hits) * 520 + valBonus - d * 0.9 + dInfo.penalty
+										sc = (gain / hits) * 520 + valBonus - d * 0.9 + localBonus + dInfo.penalty
 									else -- "High-Value Ores"
 										local tier = spec and spec.tier or 2
 										local bonus = (spec and spec.tier >= 3) and 120 or 0
-										sc = (tier * 280) + bonus - d + dInfo.penalty
+										sc = (tier * 280) + bonus - d + localBonus + dInfo.penalty
 									end
 									if sc > bestScore then
 										bestScore = sc

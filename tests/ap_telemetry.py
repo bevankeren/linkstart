@@ -136,7 +136,7 @@ local typeof=type
 local Workspace={GetServerTimeNow=function() return 100 end}
 local PE={pushLog=function() end}
 local S={parry={recording=false,dodgeUnblockables=true},farm={}}
-local cc={dodgeDuration=.25,dodgeCooldown=1.8,parryCooldown=1.2,parryWindow=.2,tapBlock=.25}
+local cc={dodgeIFrames=.30,dodgeDuration=.25,dodgeCooldown=1.8,parryCooldown=1.2,parryWindow=.2,tapBlock=.25}
 local nextDefense,nextDodgeAt,nextParryAt,relentlessUntil,blockSeqToken=0,0,0,0,0
 local blockReleaseAt,lastParryHitAt=0,0
 local parryReady,dodgeReady,blockingActive=true,true,false

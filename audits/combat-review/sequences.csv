@@ -1,0 +1,269 @@
+﻿actor,attack,phase,fixture,hit,scheduled_ms,local_input,result,reason,server
+AlphaDireWolf,Bite,base,MobData.luau:562,1,600.0,Block,requested,-,UNKNOWN
+AlphaDireWolf,Bite,base,MobData.luau:562,2,900.0,Dodge,requested,Block unavailable,UNKNOWN
+AsteriusTheTaurusKing,TwinSmash,base,MobData.luau:4682,1,1600.0,Block,requested,-,UNKNOWN
+AsteriusTheTaurusKing,TwinSmash,base,MobData.luau:4682,2,2500.0,Dodge,requested,Block unavailable,UNKNOWN
+AsteriusTheTaurusKing,Kingquake,base,MobData.luau:4938,1,2063.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,Kingquake,base,MobData.luau:4938,2,2963.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,Kingquake,base,MobData.luau:4938,3,3863.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,KingsWrath,finalPhase,MobData.luau:5085,1,2163.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,KingsWrath,finalPhase,MobData.luau:5085,2,3063.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,KingsWrath,finalPhase,MobData.luau:5085,3,3963.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,KingsWrath,finalPhase,MobData.luau:5085,4,4863.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,KingsWrath,finalPhase,MobData.luau:5085,5,5763.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,KingsWrath,finalPhase,MobData.luau:5085,6,6663.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,KingsWrath,finalPhase,MobData.luau:5085,7,7563.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,KingsWrath,finalPhase,MobData.luau:5085,8,8463.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,TwinSmash,finalPhase,MobData.luau:5387,1,1350.0,Block,requested,-,UNKNOWN
+AsteriusTheTaurusKing,TwinSmash,finalPhase,MobData.luau:5387,2,2250.0,Dodge,requested,Block unavailable,UNKNOWN
+AsteriusTheTaurusKing,Kingquake,finalPhase,MobData.luau:5543,1,2063.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,Kingquake,finalPhase,MobData.luau:5543,2,2963.1579,Jump,requested,-,UNKNOWN
+AsteriusTheTaurusKing,Kingquake,finalPhase,MobData.luau:5543,3,3863.1579,Jump,requested,-,UNKNOWN
+BaranTheGeneralTaurus,Pendulum,base,MobData.luau:5762,1,1100.0,Block,requested,-,UNKNOWN
+BaranTheGeneralTaurus,Pendulum,base,MobData.luau:5762,2,1650.0,Dodge,requested,Block unavailable,UNKNOWN
+BaranTheGeneralTaurus,Pendulum,finalPhase,MobData.luau:5959,1,900.0,Block,requested,-,UNKNOWN
+BaranTheGeneralTaurus,Pendulum,finalPhase,MobData.luau:5959,2,1450.0,Dodge,requested,Block unavailable,UNKNOWN
+BladeWolf,Slash,base,MobData.luau:352,1,900.0,Block,requested,-,UNKNOWN
+BladeWolf,Slash,base,MobData.luau:352,2,1350.0,Dodge,requested,Block unavailable,UNKNOWN
+DireWolf,Bite,base,MobData.luau:444,1,550.0,Block,requested,-,UNKNOWN
+DireWolf,Bite,base,MobData.luau:444,2,850.0,Dodge,requested,Block unavailable,UNKNOWN
+ElderTreant,Rake,base,MobData.luau:8387,1,850.0,Block,requested,-,UNKNOWN
+ElderTreant,Rake,base,MobData.luau:8387,2,1130.0,Dodge,requested,Block unavailable,UNKNOWN
+GrizzlyBear,Swipe,base,MobData.luau:1179,1,800.0,Block,requested,-,UNKNOWN
+GrizzlyBear,Swipe,base,MobData.luau:1179,2,1100.0,Dodge,requested,Block unavailable,UNKNOWN
+IllfangTheKoboldLord,BladeFlurry,finalPhase,MobData.luau:3225,1,1100.0,Block,requested,-,UNKNOWN
+IllfangTheKoboldLord,BladeFlurry,finalPhase,MobData.luau:3225,2,1833.3,Dodge,requested,Block unavailable,UNKNOWN
+KoboldHound,Maul,base,MobData.luau:2293,1,900.0,Block,requested,-,UNKNOWN
+KoboldHound,Maul,base,MobData.luau:2293,2,1200.0,Dodge,requested,Block unavailable,UNKNOWN
+Magnatherium,ClawRake,base,MobData.luau:13747,1,780.0,Block,requested,-,UNKNOWN
+Magnatherium,ClawRake,base,MobData.luau:13747,2,1000.0,Dodge,requested,Block unavailable,UNKNOWN
+MistboughLeo,Hook,base,MobData.luau:8169,1,700.0,Block,requested,-,UNKNOWN
+MistboughLeo,Hook,base,MobData.luau:8169,2,1020.0,Dodge,requested,Block unavailable,UNKNOWN
+NatoTheColonelTaurus,Flurry,base,MobData.luau:6257,1,450.0,Block,requested,-,UNKNOWN
+NatoTheColonelTaurus,Flurry,base,MobData.luau:6257,2,900.0,Dodge,requested,Block unavailable,UNKNOWN
+NatoTheColonelTaurus,Flurry,base,MobData.luau:6257,3,1350.0,-,skipped,No available defense,UNKNOWN
+NatoTheColonelTaurus,Flurry,finalPhase,MobData.luau:6414,1,400.0,Block,requested,-,UNKNOWN
+NatoTheColonelTaurus,Flurry,finalPhase,MobData.luau:6414,2,850.0,Dodge,requested,Block unavailable,UNKNOWN
+NatoTheColonelTaurus,Flurry,finalPhase,MobData.luau:6414,3,1300.0,-,skipped,No available defense,UNKNOWN
+NephilaRegina,LegJab,base,MobData.luau:9864,1,850.0,Block,requested,-,UNKNOWN
+NephilaRegina,LegJab,base,MobData.luau:9864,2,1310.0,Dodge,requested,Block unavailable,UNKNOWN
+NephilaRegina,LegJabFinal,phase,MobData.luau:10274,1,850.0,Block,requested,-,UNKNOWN
+NephilaRegina,LegJabFinal,phase,MobData.luau:10274,2,1310.0,Dodge,requested,Block unavailable,UNKNOWN
+NeriusTheEvilTreant,RootRake,base,MobData.luau:10503,1,1050.0,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,RootRake,base,MobData.luau:10503,2,1350.0,Dodge,requested,Block unavailable,UNKNOWN
+NeriusTheEvilTreant,HeartbeatPulse,base,MobData.luau:10834,1,1161.2903,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,HeartbeatPulse,base,MobData.luau:10834,2,2061.2903,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,HeartbeatPulse,base,MobData.luau:10834,3,2961.2903,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordTwinSlash,finalPhase,MobData.luau:11299,1,933.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordTwinSlash,finalPhase,MobData.luau:11299,2,1633.3,Dodge,requested,Block unavailable,UNKNOWN
+NeriusTheEvilTreant,SwordFlurry,finalPhase,MobData.luau:11336,1,933.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFlurry,finalPhase,MobData.luau:11336,2,1633.3,Dodge,requested,Block unavailable,UNKNOWN
+NeriusTheEvilTreant,SwordFlurry,finalPhase,MobData.luau:11336,3,2333.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFlurry,finalPhase,MobData.luau:11336,4,3033.3,-,skipped,No available defense,UNKNOWN
+NeriusTheEvilTreant,SwordFlurry,finalPhase,MobData.luau:11336,5,3733.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,1,933.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,2,1283.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,3,1633.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,4,1983.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,5,2333.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,6,2683.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,7,3033.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,8,3383.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,9,3733.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordFrenzy,finalPhase,MobData.luau:11373,10,4083.3,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordWhirl,finalPhase,MobData.luau:11743,1,1050.9471,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordWhirl,finalPhase,MobData.luau:11743,2,1500.9471,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordWhirl,finalPhase,MobData.luau:11743,3,1950.9471,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordWhirl,finalPhase,MobData.luau:11743,4,2400.9471,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordWhirl,finalPhase,MobData.luau:11743,5,2850.9471,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordWhirl,finalPhase,MobData.luau:11743,6,3300.9471,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordWhirl,finalPhase,MobData.luau:11743,7,3750.9471,Block,requested,-,UNKNOWN
+NeriusTheEvilTreant,SwordWhirl,finalPhase,MobData.luau:11743,8,4200.9471,Block,requested,-,UNKNOWN
+NicholasTheRenegade,TwinCleave,base,MobData.luau:6571,1,700.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,TwinCleave,base,MobData.luau:6571,2,1050.0,Dodge,requested,Block unavailable,UNKNOWN
+NicholasTheRenegade,WoodcutterString,base,MobData.luau:6698,1,700.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,WoodcutterString,base,MobData.luau:6698,2,1150.0,Dodge,requested,Block unavailable,UNKNOWN
+NicholasTheRenegade,WoodcutterString,base,MobData.luau:6698,3,1600.0,-,skipped,No available defense,UNKNOWN
+NicholasTheRenegade,BootStomp,base,MobData.luau:6756,1,500.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,BootStomp,base,MobData.luau:6756,2,950.0,Dodge,requested,Block unavailable,UNKNOWN
+NicholasTheRenegade,BootStomp,base,MobData.luau:6756,3,1400.0,-,skipped,No available defense,UNKNOWN
+NicholasTheRenegade,AxeToss,base,MobData.luau:6794,1,750.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,AxeToss,base,MobData.luau:6794,2,3200.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,AxeFlurry,finalPhase,MobData.luau:6995,1,550.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,AxeFlurry,finalPhase,MobData.luau:6995,2,900.0,Dodge,requested,Block unavailable,UNKNOWN
+NicholasTheRenegade,AxeFlurry,finalPhase,MobData.luau:6995,3,1250.0,-,skipped,No available defense,UNKNOWN
+NicholasTheRenegade,TwinCleave,finalPhase,MobData.luau:7044,1,700.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,TwinCleave,finalPhase,MobData.luau:7044,2,1050.0,Dodge,requested,Block unavailable,UNKNOWN
+NicholasTheRenegade,LumberjacksFury,finalPhase,MobData.luau:7060,1,700.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,LumberjacksFury,finalPhase,MobData.luau:7060,2,1080.0,Dodge,requested,Block unavailable,UNKNOWN
+NicholasTheRenegade,LumberjacksFury,finalPhase,MobData.luau:7060,3,1460.0,-,skipped,No available defense,UNKNOWN
+NicholasTheRenegade,LumberjacksFury,finalPhase,MobData.luau:7060,4,1840.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,LumberjacksFury,finalPhase,MobData.luau:7060,5,2220.0,-,skipped,No available defense,UNKNOWN
+NicholasTheRenegade,WoodcutterString,finalPhase,MobData.luau:7171,1,700.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,WoodcutterString,finalPhase,MobData.luau:7171,2,1150.0,Dodge,requested,Block unavailable,UNKNOWN
+NicholasTheRenegade,WoodcutterString,finalPhase,MobData.luau:7171,3,1600.0,-,skipped,No available defense,UNKNOWN
+NicholasTheRenegade,BootStomp,finalPhase,MobData.luau:7229,1,500.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,BootStomp,finalPhase,MobData.luau:7229,2,950.0,Dodge,requested,Block unavailable,UNKNOWN
+NicholasTheRenegade,BootStomp,finalPhase,MobData.luau:7229,3,1400.0,-,skipped,No available defense,UNKNOWN
+NicholasTheRenegade,AxeToss,finalPhase,MobData.luau:7267,1,750.0,Block,requested,-,UNKNOWN
+NicholasTheRenegade,AxeToss,finalPhase,MobData.luau:7267,2,3200.0,Block,requested,-,UNKNOWN
+PeacockSmasher,Jab,base,MobData.luau:12720,1,400.0,Block,requested,-,UNKNOWN
+PeacockSmasher,Jab,base,MobData.luau:12720,2,560.0,Dodge,requested,Block unavailable,UNKNOWN
+PresentMimic,Chomp,base,MobData.luau:14580,1,700.0,Block,requested,-,UNKNOWN
+PresentMimic,Chomp,base,MobData.luau:14580,2,980.0,Dodge,requested,Block unavailable,UNKNOWN
+PresentMimic,Chomp,base,MobData.luau:14580,3,1260.0,-,skipped,No available defense,UNKNOWN
+RedSpottedBeetle,Pinch,base,MobData.luau:3620,1,450.0,Block,requested,-,UNKNOWN
+RedSpottedBeetle,Pinch,base,MobData.luau:3620,2,750.0,Dodge,requested,Block unavailable,UNKNOWN
+RuinKoboldTrooper,DoubleSlash,base,MobData.luau:2615,1,800.0,Block,requested,-,UNKNOWN
+RuinKoboldTrooper,DoubleSlash,base,MobData.luau:2615,2,1100.0,Dodge,requested,Block unavailable,UNKNOWN
+SaltGharial,DeathRoll,base,MobData.luau:13350,1,1000.0,Block,requested,-,UNKNOWN
+SaltGharial,DeathRoll,base,MobData.luau:13350,2,2750.0,Block,requested,-,UNKNOWN
+ShellbackCrab,Pinch,base,MobData.luau:1606,1,650.0,Block,requested,-,UNKNOWN
+ShellbackCrab,Pinch,base,MobData.luau:1606,2,950.0,Dodge,requested,Block unavailable,UNKNOWN
+TreantSapling,Claw,base,MobData.luau:7788,1,700.0,Block,requested,-,UNKNOWN
+TreantSapling,Claw,base,MobData.luau:7788,2,1000.0,Dodge,requested,Block unavailable,UNKNOWN
+WallMoray,FloorSweep,base,MobData.luau:13267,1,970.0,Block,requested,-,UNKNOWN
+WallMoray,FloorSweep,base,MobData.luau:13267,2,1010.0,-,held,-,UNKNOWN
+WallMoray,FloorSweep,base,MobData.luau:13267,3,1050.0,-,skipped,No available defense,UNKNOWN
+WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,1,1150.0,Block,requested,-,UNKNOWN
+WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,2,1500.0,Dodge,requested,Block unavailable,UNKNOWN
+WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,3,1900.0,-,skipped,No available defense,UNKNOWN
+WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,4,2300.0,Block,requested,-,UNKNOWN
+WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,5,2620.0,-,skipped,No available defense,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,1,660.0,Block,requested,-,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,2,790.0,-,skipped,No available defense,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,3,920.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,4,1050.0,-,skipped,No available defense,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,5,1180.0,-,skipped,No available defense,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,6,1310.0,-,skipped,No available defense,UNKNOWN
+Greathammer,Aftershock,SkillData,SkillData.luau:835,1,920.0,Block,requested,-,UNKNOWN
+Greathammer,Aftershock,SkillData,SkillData.luau:835,2,1470.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,CrossEdge,SkillData,SkillData.luau:1801,1,820.0,Block,requested,-,UNKNOWN
+Dagger,CrossEdge,SkillData,SkillData.luau:1801,2,1020.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,CrossEdge,SkillData,SkillData.luau:1801,3,1320.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Cyclone,SkillData,SkillData.luau:702,1,880.0,Block,requested,-,UNKNOWN
+Greatsword,Cyclone,SkillData,SkillData.luau:702,2,1120.0,Dodge,requested,Block unavailable,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,1,820.0,Block,requested,-,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,2,1040.0,Dodge,requested,Block unavailable,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,3,1260.0,-,skipped,No available defense,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,4,1480.0,-,skipped,No available defense,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,5,1700.0,-,skipped,No available defense,UNKNOWN
+DualBlades,DoubleCircular,SkillData,SkillData.luau:559,1,580.0,Block,requested,-,UNKNOWN
+DualBlades,DoubleCircular,SkillData,SkillData.luau:559,2,760.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,1,550.0,Block,requested,-,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,2,670.0,-,skipped,No available defense,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,3,790.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,4,910.0,-,skipped,No available defense,UNKNOWN
+Katana,Gengetsu,SkillData,SkillData.luau:1516,1,880.0,Block,requested,-,UNKNOWN
+Katana,Gengetsu,SkillData,SkillData.luau:1516,2,1140.0,Dodge,requested,Block unavailable,UNKNOWN
+Spear,HelicalTwice,SkillData,SkillData.luau:1599,1,560.0,Block,requested,-,UNKNOWN
+Spear,HelicalTwice,SkillData,SkillData.luau:1599,2,720.0,Dodge,requested,Block unavailable,UNKNOWN
+Katana,Hiougi,SkillData,SkillData.luau:1500,1,720.0,Block,requested,-,UNKNOWN
+Katana,Hiougi,SkillData,SkillData.luau:1500,2,900.0,Dodge,requested,Block unavailable,UNKNOWN
+Katana,Hiougi,SkillData,SkillData.luau:1500,3,1080.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,1,880.0,Block,requested,-,UNKNOWN
+OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,2,1080.0,Dodge,requested,Block unavailable,UNKNOWN
+OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,3,1280.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,4,1480.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,1,940.0,Block,requested,-,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,2,1080.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,3,1220.0,Dodge,requested,Block unavailable,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,4,1360.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,5,1500.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,6,1640.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,7,1780.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,8,1920.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,1,920.0,Block,requested,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,2,1170.0,Dodge,requested,Block unavailable,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,3,1420.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,4,1670.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,5,1920.0,Block,requested,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,6,2170.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,7,2420.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,8,2670.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,9,2920.0,Dodge,requested,Block unavailable,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,10,3170.0,Block,requested,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,11,3420.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,12,3670.0,-,skipped,No available defense,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,1,1040.0,Block,requested,-,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,2,1240.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,3,1510.0,-,skipped,No available defense,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,4,1700.0,-,skipped,No available defense,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,5,1850.0,-,skipped,No available defense,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,6,2180.0,Block,requested,-,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,1,990.0,Block,requested,-,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,2,1240.0,Dodge,requested,Block unavailable,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,3,1490.0,-,skipped,No available defense,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,4,1740.0,-,skipped,No available defense,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,5,1990.0,Block,requested,-,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,6,2240.0,-,skipped,No available defense,UNKNOWN
+Medium,NeriusLunge,SkillData,SkillData.luau:1374,1,840.0,Block,requested,-,UNKNOWN
+Medium,NeriusLunge,SkillData,SkillData.luau:1374,2,2020.0,Block,requested,-,UNKNOWN
+Rapier,ParallelSting,SkillData,SkillData.luau:260,1,560.0,Block,requested,-,UNKNOWN
+Rapier,ParallelSting,SkillData,SkillData.luau:260,2,700.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,ShadowStitch,SkillData,SkillData.luau:1842,1,960.0,Block,requested,-,UNKNOWN
+Dagger,ShadowStitch,SkillData,SkillData.luau:1842,2,1290.0,Dodge,requested,Block unavailable,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,1,800.0,Block,requested,-,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,2,900.0,-,skipped,No available defense,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,3,1000.0,Dodge,requested,Block unavailable,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,4,1100.0,-,skipped,Defense cooldown,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,5,1200.0,-,skipped,No available defense,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,6,1300.0,-,skipped,No available defense,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,7,1400.0,-,skipped,No available defense,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,8,1500.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,1,920.0,Block,requested,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,2,1040.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,3,1160.0,Dodge,requested,Block unavailable,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,4,1280.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,5,1400.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,6,1520.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,7,1640.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,8,1760.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,9,1880.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,10,2000.0,Block,requested,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,11,2120.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,12,2240.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,13,2360.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,14,2480.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,15,2600.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,16,2720.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Tempest,SkillData,SkillData.luau:731,1,1000.0,Block,requested,-,UNKNOWN
+Greatsword,Tempest,SkillData,SkillData.luau:731,2,1240.0,Dodge,requested,Block unavailable,UNKNOWN
+Greatsword,Tempest,SkillData,SkillData.luau:731,3,1480.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Tempest,SkillData,SkillData.luau:731,4,1720.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,1,1020.0,Block,requested,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,2,1120.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,3,1220.0,Dodge,requested,Block unavailable,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,4,1320.0,-,skipped,Defense cooldown,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,5,1420.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,6,1520.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,7,1620.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,8,1720.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,9,1820.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,10,1920.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,11,2020.0,Block,requested,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,12,2120.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,13,2220.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,14,2320.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,15,2420.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,16,2520.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,17,2620.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,18,2720.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,19,2820.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,20,2920.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,21,3020.0,Dodge,requested,Block unavailable,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,22,3120.0,-,skipped,Defense cooldown,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,23,3220.0,Block,requested,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,24,3320.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,25,3420.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,26,3520.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,27,3620.0,-,skipped,No available defense,UNKNOWN
+Dagger,TriPierce,SkillData,SkillData.luau:1761,1,840.0,Block,requested,-,UNKNOWN
+Dagger,TriPierce,SkillData,SkillData.luau:1761,2,1050.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,TriPierce,SkillData,SkillData.luau:1761,3,1320.0,-,skipped,No available defense,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,1,960.0,Block,requested,-,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,2,1100.0,-,skipped,No available defense,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,3,1240.0,Dodge,requested,Block unavailable,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,4,1380.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,VerticalArc,SkillData,SkillData.luau:160,1,740.0,Block,requested,-,UNKNOWN
+OneHandedSword,VerticalArc,SkillData,SkillData.luau:160,2,1000.0,Dodge,requested,Block unavailable,UNKNOWN

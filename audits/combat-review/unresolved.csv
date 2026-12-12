@@ -1,0 +1,558 @@
+﻿category,actor,phase,attack_weapon_skill,source_fixture,final_status,unresolved_reason
+mob,AcornHoarder,base,NutThrow,MobData.luau:8843,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+mob,AcornHoarder,base,TailSweep,MobData.luau:8870,PARTIAL,No server hit volume or live marker confirmation
+mob,AcornHoarder,base,Pounce,MobData.luau:8891,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+miniboss,AlphaDireWolf,base,Bite,MobData.luau:562,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved; conditional repetitions need new signals"
+miniboss,AlphaDireWolf,base,Pounce,MobData.luau:594,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+miniboss,AlphaDireWolf,base,Howl,MobData.luau:614,PARTIAL,No server hit volume or live marker confirmation
+miniboss,AlphaDireWolf,base,Rake,MobData.luau:630,PARTIAL,No server hit volume or live marker confirmation
+miniboss,AlphaDireWolf,base,Lunge,MobData.luau:651,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,AmberSlug,base,ResinSpit,MobData.luau:8956,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+mob,AmberSlug,base,BodySlam,MobData.luau:8996,PARTIAL,No server hit volume or live marker confirmation
+mob,AmberSlug,base,SapBurst,MobData.luau:9026,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,HammerSmash,MobData.luau:4569,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,HammerSweep,MobData.luau:4597,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,SkullCrusher,MobData.luau:4616,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,KingsFist,MobData.luau:4638,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,Stomp,MobData.luau:4660,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,TwinSmash,MobData.luau:4682,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/base,AsteriusTheTaurusKing,base,Whirlwind,MobData.luau:4707,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,Earthbreaker,MobData.luau:4725,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,Rush,MobData.luau:4746,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,AsteriusTheTaurusKing,base,ThunderChase,MobData.luau:4765,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,AsteriusTheTaurusKing,base,HammerThrow,MobData.luau:4793,PARTIAL,"Dynamic MOBDATA_HAMMER; actor path, body extent or secondary timing unconfirmed"
+boss/base,AsteriusTheTaurusKing,base,Thunderfall,MobData.luau:4836,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,RisingStorm,MobData.luau:4865,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,StormLance,MobData.luau:4891,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,LightningBreath,MobData.luau:4917,PARTIAL,No server hit volume or live marker confirmation
+boss/base,AsteriusTheTaurusKing,base,Kingquake,MobData.luau:4938,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/base,AsteriusTheTaurusKing,base,StormCall,MobData.luau:4972,PARTIAL,Three synthetic wave delays; per-bolt targets/count and server emission not proven; not a cast forecast
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,KingsWrath,MobData.luau:5085,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,ThunderLeap,MobData.luau:5121,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,ThunderChase,MobData.luau:5143,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,HammerThrow,MobData.luau:5171,PARTIAL,"Dynamic MOBDATA_HAMMER; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,Thunderfall,MobData.luau:5214,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,RisingStorm,MobData.luau:5243,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,StormLance,MobData.luau:5269,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,HammerSmash,MobData.luau:5295,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,SweepFollow,MobData.luau:5329,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,HammerSweep,MobData.luau:5347,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,LightningBreath,MobData.luau:5366,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,TwinSmash,MobData.luau:5387,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,Whirlwind,MobData.luau:5412,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,Earthbreaker,MobData.luau:5430,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,Rush,MobData.luau:5451,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,SkullCrusher,MobData.luau:5470,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,KingsFist,MobData.luau:5492,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,Stomp,MobData.luau:5514,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,Kingquake,MobData.luau:5543,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,AsteriusTheTaurusKing,finalPhase,StormCall,MobData.luau:5577,PARTIAL,Three synthetic wave delays; per-bolt targets/count and server emission not proven; not a cast forecast
+boss/base,BaranTheGeneralTaurus,base,HammerSmash,MobData.luau:5676,PARTIAL,No server hit volume or live marker confirmation
+boss/base,BaranTheGeneralTaurus,base,HammerSweep,MobData.luau:5703,PARTIAL,No server hit volume or live marker confirmation
+boss/base,BaranTheGeneralTaurus,base,Stomp,MobData.luau:5722,PARTIAL,No server hit volume or live marker confirmation
+boss/base,BaranTheGeneralTaurus,base,HornGore,MobData.luau:5743,PARTIAL,No server hit volume or live marker confirmation
+boss/base,BaranTheGeneralTaurus,base,Pendulum,MobData.luau:5762,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/base,BaranTheGeneralTaurus,base,RubbleFling,MobData.luau:5783,PARTIAL,No server hit volume or live marker confirmation
+boss/base,BaranTheGeneralTaurus,base,LungeSmash,MobData.luau:5804,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,BaranTheGeneralTaurus,base,Rush,MobData.luau:5826,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,BaranTheGeneralTaurus,base,NumbingDetonation,MobData.luau:5845,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,BaranTheGeneralTaurus,finalPhase,NumbingDetonation,MobData.luau:5891,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,BaranTheGeneralTaurus,finalPhase,HammerSmash,MobData.luau:5913,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/finalPhase,BaranTheGeneralTaurus,finalPhase,SweepFollow,MobData.luau:5941,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+boss/finalPhase,BaranTheGeneralTaurus,finalPhase,Pendulum,MobData.luau:5959,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,BaranTheGeneralTaurus,finalPhase,LungeSmash,MobData.luau:5980,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,BaranTheGeneralTaurus,finalPhase,Rush,MobData.luau:6002,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,BaranTheGeneralTaurus,finalPhase,HornGore,MobData.luau:6021,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,BaranTheGeneralTaurus,finalPhase,Stomp,MobData.luau:6040,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+mob,BarkBorer,base,Charge,MobData.luau:8635,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,BarkBorer,base,Gore,MobData.luau:8654,PARTIAL,No server hit volume or live marker confirmation
+mob,BearCub,base,Swipe,MobData.luau:1275,PARTIAL,No server hit volume or live marker confirmation
+mob,BearCub,base,RearSlam,MobData.luau:1293,PARTIAL,No server hit volume or live marker confirmation
+miniboss,BicepsArchelon,base,BiteL,MobData.luau:13890,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+miniboss,BicepsArchelon,base,BiteR,MobData.luau:13918,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+miniboss,BicepsArchelon,base,BiteLFollow,MobData.luau:13946,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+miniboss,BicepsArchelon,base,BiteRFollow,MobData.luau:13967,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+miniboss,BicepsArchelon,base,FlipperSlap,MobData.luau:13988,PARTIAL,No server hit volume or live marker confirmation
+miniboss,BicepsArchelon,base,TwinCharge,MobData.luau:14016,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+miniboss,BicepsArchelon,base,Undertow,MobData.luau:14039,PARTIAL,No server hit volume or live marker confirmation
+miniboss,BicepsArchelon,base,LastStand,MobData.luau:14077,PARTIAL,"Dynamic BOSS_LASTSTAND; actor path, body extent or secondary timing unconfirmed"
+mob,BladeWolf,base,Slash,MobData.luau:352,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,BladeWolf,base,Spin,MobData.luau:373,PARTIAL,No server hit volume or live marker confirmation
+mob,BladeWolf,base,LeapSlash,MobData.luau:390,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,BloatedToad,base,TongueLash,MobData.luau:1513,PARTIAL,No server hit volume or live marker confirmation
+mob,BloatedToad,base,PoisonSpit,MobData.luau:1532,PARTIAL,No server hit volume or live marker confirmation
+mob,BloatedToad,base,Hop,MobData.luau:1553,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,BrineWalrus,base,TuskHook,MobData.luau:13086,PARTIAL,No server hit volume or live marker confirmation
+mob,BrineWalrus,base,BellySlide,MobData.luau:13107,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,BrineWalrus,base,HaulSlam,MobData.luau:13127,PARTIAL,No server hit volume or live marker confirmation
+miniboss,BullbousBow,base,Rush,MobData.luau:4144,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed; conditional repetitions need new signals"
+miniboss,BullbousBow,base,RushAgain,MobData.luau:4169,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed; conditional follow-up not guaranteed"
+miniboss,BullbousBow,base,HornToss,MobData.luau:4191,PARTIAL,No server hit volume or live marker confirmation
+miniboss,BullbousBow,base,Trample,MobData.luau:4210,PARTIAL,No server hit volume or live marker confirmation
+mob,BurlLurker,base,Drop,MobData.luau:8518,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,BurlLurker,base,Grab,MobData.luau:8538,PARTIAL,No server hit volume or live marker confirmation
+mob,BurlLurker,base,Bite,MobData.luau:8561,PARTIAL,No server hit volume or live marker confirmation
+mob,BurlLurker,base,TongueLash,MobData.luau:8579,PARTIAL,No server hit volume or live marker confirmation
+mob,BurrowMole,base,Scratch,MobData.luau:1682,PARTIAL,No server hit volume or live marker confirmation
+mob,BurrowMole,base,Burrow,MobData.luau:1701,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,CaveSpider,base,Fangs,MobData.luau:2503,PARTIAL,No server hit volume or live marker confirmation
+mob,CaveSpider,base,WebSpit,MobData.luau:2526,PARTIAL,No server hit volume or live marker confirmation
+mob,CaveSpider,base,Pounce,MobData.luau:2549,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,CoppiceSpider,base,Bite,MobData.luau:8303,PARTIAL,No server hit volume or live marker confirmation
+mob,CoppiceSpider,base,Splinters,MobData.luau:8321,PARTIAL,No server hit volume or live marker confirmation
+mob,CragLizard,base,Lunge,MobData.luau:2347,PARTIAL,No server hit volume or live marker confirmation
+mob,CragLizard,base,TailSpin,MobData.luau:2365,PARTIAL,No server hit volume or live marker confirmation
+mob,DireWolf,base,Bite,MobData.luau:444,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,DireWolf,base,Pounce,MobData.luau:469,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,DireWolf,base,Howl,MobData.luau:489,PARTIAL,No server hit volume or live marker confirmation
+mob,DrownedWatchman,base,LowSweep,MobData.luau:12600,PARTIAL,No server hit volume or live marker confirmation
+mob,DrownedWatchman,base,OverheadCleave,MobData.luau:12622,PARTIAL,No server hit volume or live marker confirmation
+mob,DrownedWatchman,base,LanternHurl,MobData.luau:12649,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+mob,DrunkApe,base,Smash,MobData.luau:764,PARTIAL,No server hit volume or live marker confirmation
+mob,DrunkApe,base,Swing,MobData.luau:786,PARTIAL,No server hit volume or live marker confirmation
+mob,ElderTreant,base,Rake,MobData.luau:8387,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,ElderTreant,base,RootSpikes,MobData.luau:8407,PARTIAL,"Dynamic MOBDATA_VOLLEY; actor path, body extent or secondary timing unconfirmed"
+mob,ElderTreant,base,GroundStakes,MobData.luau:8450,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+mob,FieldScarecrow,base,ScytheSweep,MobData.luau:2021,PARTIAL,No server hit volume or live marker confirmation
+mob,FieldScarecrow,base,Reap,MobData.luau:2038,PARTIAL,No server hit volume or live marker confirmation
+mob,ForestBear,base,Swipe,MobData.luau:1103,PARTIAL,No server hit volume or live marker confirmation
+mob,ForestBear,base,RearSlam,MobData.luau:1121,PARTIAL,No server hit volume or live marker confirmation
+mob,ForestStag,base,Kick,MobData.luau:2164,PARTIAL,No server hit volume or live marker confirmation
+mob,ForestStag,base,AntlerToss,MobData.luau:2184,PARTIAL,No server hit volume or live marker confirmation
+mob,ForestStag,base,AntlerCharge,MobData.luau:2202,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,FrenzyBoar,base,Gore,MobData.luau:189,PARTIAL,No server hit volume or live marker confirmation
+mob,FrenzyBoar,base,Charge,MobData.luau:207,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,FruitNepenthes,base,Lob,MobData.luau:9404,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+mob,FruitNepenthes,base,LongLob,MobData.luau:9435,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+mob,FruitNepenthes,base,Snap,MobData.luau:9467,PARTIAL,No server hit volume or live marker confirmation
+mob,GaudyNepenthes,base,VineLash,MobData.luau:12006,PARTIAL,No server hit volume or live marker confirmation
+mob,GaudyNepenthes,base,AcidSpit,MobData.luau:12025,PARTIAL,No server hit volume or live marker confirmation
+mob,GaudyNepenthes,base,Drag,MobData.luau:12052,PARTIAL,No server hit volume or live marker confirmation
+miniboss,GiantTruffleMole,base,Scratch,MobData.luau:1819,PARTIAL,No server hit volume or live marker confirmation
+miniboss,GiantTruffleMole,base,Burrow,MobData.luau:1838,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,GrizzlyBear,base,Swipe,MobData.luau:1179,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,GrizzlyBear,base,RearSlam,MobData.luau:1199,PARTIAL,No server hit volume or live marker confirmation
+mob,GrizzlyBear,base,BluffCharge,MobData.luau:1219,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,HollowOwl,base,SilentSwoop,MobData.luau:9095,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,HollowOwl,base,TalonGrab,MobData.luau:9115,PARTIAL,No server hit volume or live marker confirmation
+mob,HollowOwl,base,Screech,MobData.luau:9140,PARTIAL,No server hit volume or live marker confirmation
+boss/base,IllfangTheKoboldLord,base,AxeCleave,MobData.luau:2808,PARTIAL,No server hit volume or live marker confirmation
+boss/base,IllfangTheKoboldLord,base,AxeChop,MobData.luau:2828,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/base,IllfangTheKoboldLord,base,AxeChopAgain,MobData.luau:2857,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals; conditional follow-up not guaranteed
+boss/base,IllfangTheKoboldLord,base,AxeCleaveFinish,MobData.luau:2883,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+boss/base,IllfangTheKoboldLord,base,BucklerSlam,MobData.luau:2907,PARTIAL,No server hit volume or live marker confirmation
+boss/base,IllfangTheKoboldLord,base,BucklerBash,MobData.luau:2934,PARTIAL,No server hit volume or live marker confirmation
+boss/base,IllfangTheKoboldLord,base,LowSweep,MobData.luau:2956,PARTIAL,No server hit volume or live marker confirmation
+boss/base,IllfangTheKoboldLord,base,Groundbreaker,MobData.luau:2975,PARTIAL,No server hit volume or live marker confirmation
+boss/base,IllfangTheKoboldLord,base,JumpSlam,MobData.luau:2994,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,IllfangTheKoboldLord,base,Rush,MobData.luau:3017,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,IllfangTheKoboldLord,base,LeapCleave,MobData.luau:3038,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,IllfangTheKoboldLord,base,Stomp,MobData.luau:3065,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/base,IllfangTheKoboldLord,base,StompRight,MobData.luau:3089,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/base,IllfangTheKoboldLord,base,Kick,MobData.luau:3113,PARTIAL,No server hit volume or live marker confirmation
+boss/base,IllfangTheKoboldLord,base,TailSweep,MobData.luau:3134,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,BladeFlurry,MobData.luau:3225,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,LungeThrust,MobData.luau:3247,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,CrescentSweep,MobData.luau:3278,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,HelmSplitter,MobData.luau:3303,PARTIAL,"Dynamic MOBDATA_RICOCHET; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,Skyfall,MobData.luau:3332,PARTIAL,"Dynamic MOBDATA_RICOCHET; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,BladeRush,MobData.luau:3374,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,Stomp,MobData.luau:3394,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,StompRight,MobData.luau:3418,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,Kick,MobData.luau:3442,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,IllfangTheKoboldLord,finalPhase,TailSweep,MobData.luau:3463,PARTIAL,No server hit volume or live marker confirmation
+mob,IronscalePangolin,base,ClawRake,MobData.luau:12853,PARTIAL,No server hit volume or live marker confirmation
+mob,IronscalePangolin,base,RollingRampage,MobData.luau:12874,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,IronscalePangolin,base,TailHammer,MobData.luau:12897,PARTIAL,No server hit volume or live marker confirmation
+mob,JaggedWorm,base,Lash,MobData.luau:3712,PARTIAL,No server hit volume or live marker confirmation
+mob,JaggedWorm,base,MawSlam,MobData.luau:3731,PARTIAL,No server hit volume or live marker confirmation
+mob,JaggedWorm,base,Erupt,MobData.luau:3752,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,KoboldHound,base,Bite,MobData.luau:2254,PARTIAL,No server hit volume or live marker confirmation
+mob,KoboldHound,base,Pounce,MobData.luau:2273,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,KoboldHound,base,Maul,MobData.luau:2293,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,LakeToad,base,TongueLash,MobData.luau:1429,PARTIAL,No server hit volume or live marker confirmation
+mob,LakeToad,base,Hop,MobData.luau:1448,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,LanternJelly,base,Sting,MobData.luau:12974,PARTIAL,No server hit volume or live marker confirmation
+mob,LanternJelly,base,Pulse,MobData.luau:12999,PARTIAL,No server hit volume or live marker confirmation
+mob,LanternJelly,base,Drop,MobData.luau:13022,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,LesserTaurusStriker,base,HammerSwing,MobData.luau:4267,PARTIAL,No server hit volume or live marker confirmation
+mob,LesserTaurusStriker,base,Stomp,MobData.luau:4284,PARTIAL,No server hit volume or live marker confirmation
+mob,LittleNepent,base,VineWhip,MobData.luau:944,PARTIAL,No server hit volume or live marker confirmation
+mob,LittleNepent,base,AcidSpit,MobData.luau:967,PARTIAL,No server hit volume or live marker confirmation
+mob,LittleNepentFlowering,base,VineWhip,MobData.luau:1016,PARTIAL,No server hit volume or live marker confirmation
+mob,LittleNepentFlowering,base,AcidSpit,MobData.luau:1039,PARTIAL,No server hit volume or live marker confirmation
+mob,LittleTurtle,base,Nip,MobData.luau:13591,PARTIAL,No server hit volume or live marker confirmation
+mob,LittleTurtle,base,ShellSpin,MobData.luau:13609,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+miniboss,Magnatherium,base,FireBreath,MobData.luau:13693,PARTIAL,No server hit volume or live marker confirmation
+miniboss,Magnatherium,base,HornCharge,MobData.luau:13719,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+miniboss,Magnatherium,base,ClawRake,MobData.luau:13747,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved; conditional repetitions need new signals"
+miniboss,Magnatherium,base,Swat,MobData.luau:13774,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+miniboss,Magnatherium,base,GroundSlam,MobData.luau:13797,PARTIAL,No server hit volume or live marker confirmation
+mob,MistboughLeo,base,Hook,MobData.luau:8169,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,MistboughLeo,base,Rend,MobData.luau:8190,PARTIAL,No server hit volume or live marker confirmation
+mob,MistboughLeo,base,Bound,MobData.luau:8211,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,MistboughLeo,base,Drop,MobData.luau:8230,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,Mossback,base,BranchSweep,MobData.luau:2086,PARTIAL,No server hit volume or live marker confirmation
+mob,Mossback,base,RootSlam,MobData.luau:2104,PARTIAL,No server hit volume or live marker confirmation
+mob,MotherBear,base,Swipe,MobData.luau:1352,PARTIAL,No server hit volume or live marker confirmation
+mob,MotherBear,base,RearSlam,MobData.luau:1370,PARTIAL,No server hit volume or live marker confirmation
+mob,MountainRam,base,Headbutt,MobData.luau:2417,PARTIAL,No server hit volume or live marker confirmation
+mob,MountainRam,base,RamCharge,MobData.luau:2437,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,NatoTheColonelTaurus,base,NumbingImpact,MobData.luau:6138,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/base,NatoTheColonelTaurus,base,HammerSweep,MobData.luau:6171,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NatoTheColonelTaurus,base,Stomp,MobData.luau:6190,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NatoTheColonelTaurus,base,MuleKick,MobData.luau:6211,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NatoTheColonelTaurus,base,Pounce,MobData.luau:6231,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,NatoTheColonelTaurus,base,Flurry,MobData.luau:6257,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/base,NatoTheColonelTaurus,base,BullRush,MobData.luau:6278,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,NatoTheColonelTaurus,base,Charge,MobData.luau:6297,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NatoTheColonelTaurus,finalPhase,NumbingImpact,MobData.luau:6340,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/finalPhase,NatoTheColonelTaurus,finalPhase,MuleKick,MobData.luau:6368,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NatoTheColonelTaurus,finalPhase,Pounce,MobData.luau:6388,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NatoTheColonelTaurus,finalPhase,Flurry,MobData.luau:6414,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,NatoTheColonelTaurus,finalPhase,BullRush,MobData.luau:6435,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NatoTheColonelTaurus,finalPhase,Charge,MobData.luau:6454,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NatoTheColonelTaurus,finalPhase,HammerSweep,MobData.luau:6473,PARTIAL,No server hit volume or live marker confirmation
+mob,NeedleGar,base,Snap,MobData.luau:12115,PARTIAL,No server hit volume or live marker confirmation
+mob,NeedleGar,base,Dart,MobData.luau:12134,PARTIAL,No server hit volume or live marker confirmation
+miniboss,NephilaRegina,base,LegJab,MobData.luau:9864,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+miniboss,NephilaRegina,base,Bite,MobData.luau:9883,PARTIAL,No server hit volume or live marker confirmation
+miniboss,NephilaRegina,base,Spray,MobData.luau:9905,PARTIAL,No server hit volume or live marker confirmation
+miniboss,NephilaRegina,base,JumpSlam,MobData.luau:9932,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+miniboss,NephilaRegina,phase,Erupt,MobData.luau:9959,PARTIAL,No server hit volume or live marker confirmation
+miniboss,NephilaRegina,phase,VenomCleave,MobData.luau:9992,PARTIAL,No server hit volume or live marker confirmation
+miniboss,NephilaRegina,phase,VenomThrust,MobData.luau:10018,PARTIAL,No server hit volume or live marker confirmation
+miniboss,NephilaRegina,phase,VenomSlash,MobData.luau:10044,PARTIAL,No server hit volume or live marker confirmation
+miniboss,NephilaRegina,phase,VenomSlashBack,MobData.luau:10070,PARTIAL,No server hit volume or live marker confirmation
+miniboss,NephilaRegina,phase,VenomTempest,MobData.luau:10096,PARTIAL,"Dynamic BOSS_TEMPEST; actor path, body extent or secondary timing unconfirmed"
+miniboss,NephilaRegina,phase,LegJabFinal,MobData.luau:10274,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+miniboss,NephilaRegina,phase,JumpSlamFinal,MobData.luau:10293,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,NeriusTheEvilTreant,base,Spin,MobData.luau:10414,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NeriusTheEvilTreant,base,Kick,MobData.luau:10433,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NeriusTheEvilTreant,base,GroundSmash,MobData.luau:10460,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NeriusTheEvilTreant,base,BrambleLash,MobData.luau:10484,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NeriusTheEvilTreant,base,RootRake,MobData.luau:10503,PARTIAL,Procedural clip impacts; damage on every marker and body extents unconfirmed
+boss/base,NeriusTheEvilTreant,base,TimberFall,MobData.luau:10523,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,NeriusTheEvilTreant,base,ThornVolley,MobData.luau:10547,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+boss/base,NeriusTheEvilTreant,base,RootEruption,MobData.luau:10585,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+boss/base,NeriusTheEvilTreant,base,Trample,MobData.luau:10622,PARTIAL,"Dynamic MOBDATA_VOLLEY; actor path, body extent or secondary timing unconfirmed"
+boss/base,NeriusTheEvilTreant,base,Rootwalk,MobData.luau:10662,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,NeriusTheEvilTreant,base,CanopyShake,MobData.luau:10684,PARTIAL,"AoE at synthetic target per payload; actual center, ordering and dispatch unverified"
+boss/base,NeriusTheEvilTreant,base,RightJab,MobData.luau:10738,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/base,NeriusTheEvilTreant,base,LeftJab,MobData.luau:10769,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/base,NeriusTheEvilTreant,base,TwoHandSlam,MobData.luau:10800,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NeriusTheEvilTreant,base,HeartbeatPulse,MobData.luau:10834,PARTIAL,Injected each server start; spacing/turns and player motion not verified live
+boss/base,NeriusTheEvilTreant,base,RoofClimb,MobData.luau:10871,PARTIAL,Drop tested; rain/vines and rings need actual events
+boss/base,NeriusTheEvilTreant,base,VineWalls,MobData.luau:66,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/base,NeriusTheEvilTreant,base,VineSpin,MobData.luau:101,PARTIAL,"Dynamic BOSS_WHIRL; actor path, body extent or secondary timing unconfirmed"
+boss/base,NeriusTheEvilTreant,base,Ensnare,MobData.luau:10939,PARTIAL,Requires targeted character and travel event
+boss/base,NeriusTheEvilTreant,base,HeartwoodGrowth,MobData.luau:10973,PARTIAL,Homing after start not modelled
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordSpin,MobData.luau:11137,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordKick,MobData.luau:11164,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,VineWalls,MobData.luau:66,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,LifeforceStalks,MobData.luau:11196,PARTIAL,Inward ring sample; dynamic zone and number of emissions unknown
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordSlash,MobData.luau:11229,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordBackslash,MobData.luau:11264,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordTwinSlash,MobData.luau:11299,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordFlurry,MobData.luau:11336,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordFrenzy,MobData.luau:11373,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordTurnCut,MobData.luau:11411,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordTempest,MobData.luau:11447,PARTIAL,"Dynamic BOSS_TEMPEST; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordLunge,MobData.luau:11662,PARTIAL,"Dynamic MOBDATA_LUNGE; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,VineSpin,MobData.luau:101,PARTIAL,"Dynamic BOSS_WHIRL; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,BlightBrand,MobData.luau:11707,PARTIAL,Segment filter at receipt; movement and spray not proven
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordWhirl,MobData.luau:11743,PARTIAL,Injected each server start; spacing/turns and player motion not verified live
+boss/finalPhase,NeriusTheEvilTreant,finalPhase,SwordSkewer,MobData.luau:11790,PARTIAL,"Dynamic MOBDATA_SKEWER; actor path, body extent or secondary timing unconfirmed"
+mob,NeriusVineStalk,base,Whip,MobData.luau:9535,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NicholasTheRenegade,base,AxeChop,MobData.luau:6528,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NicholasTheRenegade,base,Cleave,MobData.luau:6543,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NicholasTheRenegade,base,Backcleave,MobData.luau:6557,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NicholasTheRenegade,base,TwinCleave,MobData.luau:6571,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/base,NicholasTheRenegade,base,Groundbreaker,MobData.luau:6587,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NicholasTheRenegade,base,Treefeller,MobData.luau:6609,PARTIAL,"Dynamic MOBDATA_VOLLEY; actor path, body extent or secondary timing unconfirmed"
+boss/base,NicholasTheRenegade,base,WhirlingHew,MobData.luau:6650,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NicholasTheRenegade,base,SackSlam,MobData.luau:6666,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NicholasTheRenegade,base,Rush,MobData.luau:6682,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,NicholasTheRenegade,base,WoodcutterString,MobData.luau:6698,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/base,NicholasTheRenegade,base,HewingSweep,MobData.luau:6714,PARTIAL,No server hit volume or live marker confirmation
+boss/base,NicholasTheRenegade,base,SplittingMaul,MobData.luau:6732,PARTIAL,Generic volume only: frostMaul secondary geometry/time unknown
+boss/base,NicholasTheRenegade,base,BootStomp,MobData.luau:6756,PARTIAL,Procedural clip impacts; damage on every marker and body extents unconfirmed
+boss/base,NicholasTheRenegade,base,ShoulderBarge,MobData.luau:6777,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,NicholasTheRenegade,base,AxeToss,MobData.luau:6794,PARTIAL,Procedural clip impacts; damage on every marker and body extents unconfirmed
+boss/base,NicholasTheRenegade,base,BlizzardBreath,MobData.luau:6815,UNKNOWN,Zero parent damage; nested breath damage and ticks lack validated onset and response
+boss/base,NicholasTheRenegade,base,Whiteout,MobData.luau:6837,PARTIAL,Generic volume only: whiteout secondary geometry/time unknown
+boss/base,NicholasTheRenegade,base,FrostGust,MobData.luau:6859,PARTIAL,Generic volume only: frostGust secondary geometry/time unknown
+boss/base,NicholasTheRenegade,base,GlacialGrasp,MobData.luau:6877,PARTIAL,Generic volume only: grasp secondary geometry/time unknown
+boss/base,NicholasTheRenegade,base,IcicleRain,MobData.luau:6900,PARTIAL,Generic volume only: icicles secondary geometry/time unknown
+boss/finalPhase,NicholasTheRenegade,finalPhase,Avalanche,MobData.luau:6976,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NicholasTheRenegade,finalPhase,AxeFlurry,MobData.luau:6995,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,NicholasTheRenegade,finalPhase,Cleave,MobData.luau:7016,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NicholasTheRenegade,finalPhase,Backcleave,MobData.luau:7030,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NicholasTheRenegade,finalPhase,TwinCleave,MobData.luau:7044,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,NicholasTheRenegade,finalPhase,LumberjacksFury,MobData.luau:7060,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,NicholasTheRenegade,finalPhase,Groundbreaker,MobData.luau:7076,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NicholasTheRenegade,finalPhase,Treefeller,MobData.luau:7098,PARTIAL,"Dynamic MOBDATA_VOLLEY; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NicholasTheRenegade,finalPhase,WhirlingHew,MobData.luau:7139,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NicholasTheRenegade,finalPhase,SackSlam,MobData.luau:7155,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NicholasTheRenegade,finalPhase,WoodcutterString,MobData.luau:7171,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+boss/finalPhase,NicholasTheRenegade,finalPhase,HewingSweep,MobData.luau:7187,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,NicholasTheRenegade,finalPhase,SplittingMaul,MobData.luau:7205,PARTIAL,Generic volume only: frostMaul secondary geometry/time unknown
+boss/finalPhase,NicholasTheRenegade,finalPhase,BootStomp,MobData.luau:7229,PARTIAL,Procedural clip impacts; damage on every marker and body extents unconfirmed
+boss/finalPhase,NicholasTheRenegade,finalPhase,ShoulderBarge,MobData.luau:7250,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,NicholasTheRenegade,finalPhase,AxeToss,MobData.luau:7267,PARTIAL,Procedural clip impacts; damage on every marker and body extents unconfirmed
+boss/finalPhase,NicholasTheRenegade,finalPhase,BlizzardBreath,MobData.luau:7288,UNKNOWN,Zero parent damage; nested breath damage and ticks lack validated onset and response
+boss/finalPhase,NicholasTheRenegade,finalPhase,Whiteout,MobData.luau:7310,PARTIAL,Generic volume only: whiteout secondary geometry/time unknown
+boss/finalPhase,NicholasTheRenegade,finalPhase,FrostGust,MobData.luau:7332,PARTIAL,Generic volume only: frostGust secondary geometry/time unknown
+boss/finalPhase,NicholasTheRenegade,finalPhase,GlacialGrasp,MobData.luau:7350,PARTIAL,Generic volume only: grasp secondary geometry/time unknown
+boss/finalPhase,NicholasTheRenegade,finalPhase,IcicleRain,MobData.luau:7373,PARTIAL,Generic volume only: icicles secondary geometry/time unknown
+mob,PeacockSmasher,base,Jab,MobData.luau:12720,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,PeacockSmasher,base,CavitationPunch,MobData.luau:12742,PARTIAL,No server hit volume or live marker confirmation
+mob,PeacockSmasher,base,FanCounter,MobData.luau:12796,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+mob,Pouchbill,base,BillClap,MobData.luau:12458,PARTIAL,No server hit volume or live marker confirmation
+mob,Pouchbill,base,Scoop,MobData.luau:12478,PARTIAL,No server hit volume or live marker confirmation
+mob,Pouchbill,base,PlungeDive,MobData.luau:12528,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,PresentMimic,base,Bite,MobData.luau:14562,PARTIAL,No server hit volume or live marker confirmation
+mob,PresentMimic,base,Chomp,MobData.luau:14580,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,RavagerPike,base,SnapBite,MobData.luau:12357,PARTIAL,No server hit volume or live marker confirmation
+mob,RavagerPike,base,Torpedo,MobData.luau:12376,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,RavagerPike,base,Breach,MobData.luau:12396,PARTIAL,No server hit volume or live marker confirmation
+miniboss,RazorbackBoar,base,Gore,MobData.luau:1915,PARTIAL,No server hit volume or live marker confirmation
+miniboss,RazorbackBoar,base,Charge,MobData.luau:1933,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+miniboss,RazorbackBoar,base,TuskSweep,MobData.luau:1952,PARTIAL,No server hit volume or live marker confirmation
+miniboss,RazorbackBoar,base,Quake,MobData.luau:1970,PARTIAL,No server hit volume or live marker confirmation
+mob,RedSpottedBeetle,base,Pinch,MobData.luau:3620,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,RedSpottedBeetle,base,RearUp,MobData.luau:3640,PARTIAL,No server hit volume or live marker confirmation
+mob,RedSpottedBeetle,base,Ram,MobData.luau:3662,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,ResinMoth,base,DustCloud,MobData.luau:8721,PARTIAL,No server hit volume or live marker confirmation
+mob,ResinMoth,base,Dive,MobData.luau:8757,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,ResinMoth,base,WingGust,MobData.luau:8782,PARTIAL,No server hit volume or live marker confirmation
+mob,RoaringWolf,base,Bite,MobData.luau:8016,PARTIAL,No server hit volume or live marker confirmation
+mob,RoaringWolf,base,ThornSpray,MobData.luau:8034,PARTIAL,No server hit volume or live marker confirmation
+mob,RoaringWolfPup,base,Bite,MobData.luau:8098,PARTIAL,No server hit volume or live marker confirmation
+mob,RuinKoboldSentinel,base,HalberdSweep,MobData.luau:2705,PARTIAL,No server hit volume or live marker confirmation
+mob,RuinKoboldSentinel,base,HalberdBacksweep,MobData.luau:2722,PARTIAL,No server hit volume or live marker confirmation
+mob,RuinKoboldTrooper,base,DoubleSlash,MobData.luau:2615,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,RuinKoboldTrooper,base,Cleave,MobData.luau:2635,PARTIAL,No server hit volume or live marker confirmation
+mob,SaltGharial,base,SnoutSnap,MobData.luau:13330,PARTIAL,No server hit volume or live marker confirmation
+mob,SaltGharial,base,DeathRoll,MobData.luau:13350,PARTIAL,Procedural clip impacts; damage on every marker and body extents unconfirmed
+mob,SaltGharial,base,TailScythe,MobData.luau:13396,PARTIAL,No server hit volume or live marker confirmation
+mob,ScuttleCrab,base,Snap,MobData.luau:11880,PARTIAL,No server hit volume or live marker confirmation
+mob,ScuttleCrab,base,ClawSweep,MobData.luau:11901,PARTIAL,No server hit volume or live marker confirmation
+mob,ScuttleCrab,base,ClawCrush,MobData.luau:11920,PARTIAL,No server hit volume or live marker confirmation
+mob,ScuttleCrab,base,BubbleBreath,MobData.luau:11943,PARTIAL,No server hit volume or live marker confirmation
+mob,ShellbackCrab,base,Pinch,MobData.luau:1606,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,ShellbackCrab,base,ClawSlam,MobData.luau:1628,PARTIAL,No server hit volume or live marker confirmation
+boss/base,SkullReaper,base,SweepL,MobData.luau:7466,PARTIAL,No server hit volume or live marker confirmation
+boss/base,SkullReaper,base,SweepR,MobData.luau:7484,PARTIAL,No server hit volume or live marker confirmation
+boss/base,SkullReaper,base,Chop,MobData.luau:7502,PARTIAL,No server hit volume or live marker confirmation
+boss/base,SkullReaper,base,Impale,MobData.luau:7521,PARTIAL,No server hit volume or live marker confirmation
+boss/base,SkullReaper,base,TailSweep,MobData.luau:7540,PARTIAL,No server hit volume or live marker confirmation
+boss/base,SkullReaper,base,Charge,MobData.luau:7559,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,SkullReaper,base,Drop,MobData.luau:7578,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,SkullReaper,finalPhase,SweepL,MobData.luau:7611,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,SkullReaper,finalPhase,SweepR,MobData.luau:7629,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,SkullReaper,finalPhase,Chop,MobData.luau:7647,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,SkullReaper,finalPhase,Impale,MobData.luau:7666,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,SkullReaper,finalPhase,TailSweep,MobData.luau:7685,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,SkullReaper,finalPhase,Charge,MobData.luau:7704,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,SkullReaper,finalPhase,Drop,MobData.luau:7723,PARTIAL,No server hit volume or live marker confirmation
+mob,SpinebloatPuffer,base,BeakCrunch,MobData.luau:12275,PARTIAL,No server hit volume or live marker confirmation
+mob,SpinebloatPuffer,base,SpineBurst,MobData.luau:12294,PARTIAL,No server hit volume or live marker confirmation
+mob,SpittingArcher,base,WaterJet,MobData.luau:12190,PARTIAL,No server hit volume or live marker confirmation
+mob,SpittingArcher,base,TailSplash,MobData.luau:12212,PARTIAL,No server hit volume or live marker confirmation
+mob,StormHornet,base,Jab,MobData.luau:3877,PARTIAL,No server hit volume or live marker confirmation
+mob,StormHornet,base,ThunderDive,MobData.luau:3895,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,StormHornet,base,StaticField,MobData.luau:3915,PARTIAL,No server hit volume or live marker confirmation
+mob,TaurusIronguard,base,ShieldBash,MobData.luau:4342,PARTIAL,No server hit volume or live marker confirmation
+mob,TaurusIronguard,base,Shove,MobData.luau:4361,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,TaurusIronguard,base,Overhead,MobData.luau:4380,PARTIAL,No server hit volume or live marker confirmation
+mob,TaurusRinghurler,base,RingThrow,MobData.luau:4437,PARTIAL,No server hit volume or live marker confirmation
+mob,TaurusRinghurler,base,TwinThrow,MobData.luau:4457,PARTIAL,No server hit volume or live marker confirmation
+mob,TaurusRinghurler,base,RingSlash,MobData.luau:4478,PARTIAL,No server hit volume or live marker confirmation
+miniboss,TheIndolentTreent,base,Swat,MobData.luau:9605,PARTIAL,No server hit volume or live marker confirmation
+miniboss,TheIndolentTreent,base,Stomp,MobData.luau:9623,PARTIAL,No server hit volume or live marker confirmation
+miniboss,TheIndolentTreent,base,SporeYawn,MobData.luau:9642,PARTIAL,No server hit volume or live marker confirmation
+miniboss,TheIndolentTreent,base,BellyFlop,MobData.luau:9668,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+miniboss,TheIndolentTreent,base,Whirl,MobData.luau:9696,PARTIAL,"Dynamic BOSS_WHIRL; actor path, body extent or secondary timing unconfirmed"
+miniboss,TheIndolentTreent,base,LogRoll,MobData.luau:9736,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+miniboss,TheIndolentTreent,base,Snore,MobData.luau:9766,PARTIAL,No server hit volume or live marker confirmation
+mob,ThicketSpider,base,Bite,MobData.luau:7882,PARTIAL,No server hit volume or live marker confirmation
+mob,ThicketSpider,base,Thread,MobData.luau:7904,PARTIAL,No server hit volume or live marker confirmation
+mob,ThicketSpider,base,Leap,MobData.luau:7927,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,ThicketSpider,base,Slam,MobData.luau:7947,PARTIAL,No server hit volume or live marker confirmation
+mob,TreantSapling,base,Claw,MobData.luau:7788,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,TreantSapling,base,Charge,MobData.luau:7808,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+miniboss,TremblingCow,base,QuakeStomp,MobData.luau:4005,PARTIAL,No server hit volume or live marker confirmation
+miniboss,TremblingCow,base,Charge,MobData.luau:4024,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+miniboss,TremblingCow,base,HindKick,MobData.luau:4043,PARTIAL,No server hit volume or live marker confirmation
+miniboss,TremblingCow,base,Bellow,MobData.luau:4062,PARTIAL,No server hit volume or live marker confirmation
+mob,TremblingOx,base,Hook,MobData.luau:3526,PARTIAL,No server hit volume or live marker confirmation
+mob,TremblingOx,base,Charge,MobData.luau:3545,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+mob,TremblingOx,base,Stomp,MobData.luau:3564,PARTIAL,No server hit volume or live marker confirmation
+mob,TruffleMole,base,Scratch,MobData.luau:1751,PARTIAL,No server hit volume or live marker confirmation
+mob,WallMoray,base,Strike,MobData.luau:13200,PARTIAL,No server hit volume or live marker confirmation
+mob,WallMoray,base,InnerJaws,MobData.luau:13223,PARTIAL,No server hit volume or live marker confirmation
+mob,WallMoray,base,FloorSweep,MobData.luau:13267,PARTIAL,"Nominal interval checked; alternate beats, cooldown chain and server contact unresolved"
+mob,WanderingFir,base,Swipe,MobData.luau:838,PARTIAL,No server hit volume or live marker confirmation
+mob,WanderingFir,base,Slam,MobData.luau:855,PARTIAL,No server hit volume or live marker confirmation
+mob,WanderingFir,base,Shake,MobData.luau:877,PARTIAL,No server hit volume or live marker confirmation
+mob,WhipSpider,base,Lash,MobData.luau:9209,PARTIAL,No server hit volume or live marker confirmation
+mob,WhipSpider,base,Pin,MobData.luau:9228,PARTIAL,No server hit volume or live marker confirmation
+mob,WiltedTreant,base,Smash,MobData.luau:9304,PARTIAL,No server hit volume or live marker confirmation
+mob,WiltedTreant,base,Rake,MobData.luau:9327,PARTIAL,No server hit volume or live marker confirmation
+mob,WiltedTreant,base,Miasma,MobData.luau:9344,PARTIAL,No server hit volume or live marker confirmation
+mob,Windwasp,base,Bite,MobData.luau:3801,PARTIAL,No server hit volume or live marker confirmation
+mob,Windwasp,base,Sting,MobData.luau:3819,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,Wolf,base,Bite,MobData.luau:277,PARTIAL,No server hit volume or live marker confirmation
+mob,Wolf,base,Pounce,MobData.luau:296,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+mob,WreckOctopus,base,ArmLash,MobData.luau:13463,PARTIAL,No server hit volume or live marker confirmation
+mob,WreckOctopus,base,InkCloud,MobData.luau:13485,PARTIAL,No server hit volume or live marker confirmation
+mob,WreckOctopus,base,CrushingEmbrace,MobData.luau:13508,PARTIAL,Procedural clip impacts; damage on every marker and body extents unconfirmed
+boss/base,WythegeTheHippocampus,base,ForehoofStomp,MobData.luau:14146,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/base,WythegeTheHippocampus,base,RearingCrash,MobData.luau:14174,PARTIAL,No server hit volume or live marker confirmation
+boss/base,WythegeTheHippocampus,base,FinSweep,MobData.luau:14203,PARTIAL,No server hit volume or live marker confirmation
+boss/base,WythegeTheHippocampus,base,Spout,MobData.luau:14224,PARTIAL,No server hit volume or live marker confirmation
+boss/base,WythegeTheHippocampus,base,TidalRush,MobData.luau:14245,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/base,WythegeTheHippocampus,base,BreachLeap,MobData.luau:14265,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,WythegeTheHippocampus,finalPhase,ForehoofStomp,MobData.luau:14365,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/finalPhase,WythegeTheHippocampus,finalPhase,RearingCrash,MobData.luau:14393,PARTIAL,No server hit volume or live marker confirmation; conditional repetitions need new signals
+boss/finalPhase,WythegeTheHippocampus,finalPhase,CrashAgain,MobData.luau:14428,PARTIAL,No server hit volume or live marker confirmation; conditional follow-up not guaranteed
+boss/finalPhase,WythegeTheHippocampus,finalPhase,FinSweep,MobData.luau:14450,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,WythegeTheHippocampus,finalPhase,Spout,MobData.luau:14471,PARTIAL,No server hit volume or live marker confirmation
+boss/finalPhase,WythegeTheHippocampus,finalPhase,TidalRush,MobData.luau:14492,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+boss/finalPhase,WythegeTheHippocampus,finalPhase,BreachLeap,MobData.luau:14512,PARTIAL,"Dynamic MOBDATA_LEAP; actor path, body extent or secondary timing unconfirmed"
+boss/flood,WythegeTheHippocampus,flood,TidalRushSwim,MobData.luau:14319,PARTIAL,"Dynamic SWEPT_CHARGE_TTC; actor path, body extent or secondary timing unconfirmed"
+skill,Dagger,SkillData,AccelRaid,SkillData.luau:1741,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greathammer,SkillData,Aftershock,SkillData.luau:835,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greathammer,SkillData,Anvil,SkillData.luau:902,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Dagger,SkillData,ArmorPiercer,SkillData.luau:1673,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greatsword,SkillData,Avalanche,SkillData.luau:652,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greathammer,SkillData,BatteringRam,SkillData.luau:871,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greatsword,SkillData,Blast,SkillData.luau:679,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Heavy,SkillData,BucklerBreaker,SkillData.luau:1095,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified; see branches.csv"
+skill,Dagger,SkillData,CrossEdge,SkillData.luau:1801,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greatsword,SkillData,Cyclone,SkillData.luau:702,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Spear,SkillData,DancingSpear,SkillData.luau:1628,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,DualBlades,SkillData,DoubleCircular,SkillData.luau:559,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greathammer,SkillData,Earthdrum,SkillData.luau:1005,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified; see branches.csv"
+skill,Rapier,SkillData,EnGarde,SkillData.luau:396,PARTIAL,Only the counter event produces hits; target direction unconfirmed; see branches.csv
+skill,Dagger,SkillData,FadEdge,SkillData.luau:1725,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Spear,SkillData,FatalThrust,SkillData.luau:1645,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Rapier,SkillData,FlashingPenetrator,SkillData.luau:318,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Katana,SkillData,Gengetsu,SkillData.luau:1516,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Spear,SkillData,HelicalTwice,SkillData.luau:1599,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Katana,SkillData,Hiougi,SkillData.luau:1500,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,OneHandedSword,SkillData,Horizontal,SkillData.luau:48,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,OneHandedSword,SkillData,HorizontalSquare,SkillData.luau:216,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,OneHandedSword,SkillData,HowlingOctave,SkillData.luau:636,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Rapier,SkillData,Linear,SkillData.luau:232,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Heavy,SkillData,LordsCleave,SkillData.luau:1170,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified; see branches.csv"
+skill,Katana,SkillData,LordsRush,SkillData.luau:1341,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greatsword,SkillData,Maelstrom,SkillData.luau:748,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Dagger,SkillData,MirageFang,SkillData.luau:1877,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Rapier,SkillData,MothersRosario,SkillData.luau:440,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified; see branches.csv"
+skill,Medium,SkillData,NeriusLunge,SkillData.luau:1374,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Medium,SkillData,NeriusSkewer,SkillData.luau:1415,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Rapier,SkillData,Oblique,SkillData.luau:289,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Rapier,SkillData,ParallelSting,SkillData.luau:260,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,OneHandedSword,SkillData,PiercingRush,SkillData.luau:104,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,OneHandedSword,SkillData,RageSpike,SkillData.luau:133,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Dagger,SkillData,RapidBite,SkillData.luau:1698,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greathammer,SkillData,Recoil,SkillData.luau:962,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Dagger,SkillData,ShadowStitch,SkillData.luau:1842,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Rapier,SkillData,ShootingStar,SkillData.luau:346,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greatsword,SkillData,Skybreaker,SkillData.luau:782,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified; final landing/radius depends on charge"
+skill,OneHandedSword,SkillData,Slant,SkillData.luau:25,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Spear,SkillData,SonicCharge,SkillData.luau:1571,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,OneHandedSword,SkillData,SonicLeap,SkillData.luau:72,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Rapier,SkillData,StarSplash,SkillData.luau:380,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,DualBlades,SkillData,StarburstStream,SkillData.luau:592,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greathammer,SkillData,Stonespray,SkillData.luau:809,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Any,SkillData,StormCall,SkillData.luau:1307,PARTIAL,Synthetic impact center; aim and actual event delay unconfirmed; see branches.csv
+skill,Greatsword,SkillData,Tempest,SkillData.luau:731,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,DualBlades,SkillData,TheEclipse,SkillData.luau:609,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Any,SkillData,Thunderfall,SkillData.luau:1214,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified; see branches.csv"
+skill,Dagger,SkillData,TriPierce,SkillData.luau:1761,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Katana,SkillData,Tsujikaze,SkillData.luau:1449,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Katana,SkillData,Tsumujiguruma,SkillData.luau:1550,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Katana,SkillData,Ukifune,SkillData.luau:1477,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,Greathammer,SkillData,Upthrust,SkillData.luau:929,PARTIAL,Synthetic impact center; aim and actual event delay unconfirmed
+skill,OneHandedSword,SkillData,VerticalArc,SkillData.luau:160,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+skill,OneHandedSword,SkillData,VorpalStrike,SkillData.luau:189,PARTIAL,"Skill hold/release, moving origin and server hit volume unverified"
+PvP combo,Dagger,Combos,1,CombatConfig.luau:732,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Dagger,Combos,2,CombatConfig.luau:750,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Dagger,Combos,3,CombatConfig.luau:768,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Dagger,Combos,4,CombatConfig.luau:786,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Dagger,Combos,5,CombatConfig.luau:804,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Dagger,Combos,6,CombatConfig.luau:823,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,DualBlades,Combos,1,CombatConfig.luau:332,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,DualBlades,Combos,2,CombatConfig.luau:350,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,DualBlades,Combos,3,CombatConfig.luau:368,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,DualBlades,Combos,4,CombatConfig.luau:386,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,DualBlades,Combos,5,CombatConfig.luau:404,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,DualBlades,Combos,6,CombatConfig.luau:423,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Greathammer,Combos,1,CombatConfig.luau:530,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Greathammer,Combos,2,CombatConfig.luau:557,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Greatsword,Combos,1,CombatConfig.luau:449,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Greatsword,Combos,2,CombatConfig.luau:476,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Greatsword,Combos,3,CombatConfig.luau:503,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Katana,Combos,1,CombatConfig.luau:579,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Katana,Combos,2,CombatConfig.luau:598,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Katana,Combos,3,CombatConfig.luau:617,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Katana,Combos,4,CombatConfig.luau:637,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,OneHandedSword,Combos,1,CombatConfig.luau:168,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,OneHandedSword,Combos,2,CombatConfig.luau:186,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,OneHandedSword,Combos,3,CombatConfig.luau:204,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,OneHandedSword,Combos,4,CombatConfig.luau:223,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Rapier,Combos,1,CombatConfig.luau:246,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Rapier,Combos,2,CombatConfig.luau:268,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Rapier,Combos,3,CombatConfig.luau:290,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Rapier,Combos,4,CombatConfig.luau:312,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Spear,Combos,1,CombatConfig.luau:657,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Spear,Combos,2,CombatConfig.luau:675,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Spear,Combos,3,CombatConfig.luau:693,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP combo,Spear,Combos,4,CombatConfig.luau:712,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Dagger,Moves,Charged,CombatConfig.luau:1893,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Dagger,Moves,Heavy,CombatConfig.luau:1918,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Dagger,Moves,RunSlash,CombatConfig.luau:1943,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,DualBlades,Moves,Charged,CombatConfig.luau:1514,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,DualBlades,Moves,ChargedAlt,CombatConfig.luau:1514,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,DualBlades,Moves,Heavy,CombatConfig.luau:1535,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,DualBlades,Moves,RunSlash,CombatConfig.luau:1555,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Greathammer,Moves,Charged,CombatConfig.luau:1677,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Greathammer,Moves,Heavy,CombatConfig.luau:1707,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Greathammer,Moves,RunSlash,CombatConfig.luau:1641,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Greatsword,Moves,Charged,CombatConfig.luau:1589,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Greatsword,Moves,ChargedAlt,CombatConfig.luau:1589,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Greatsword,Moves,Heavy,CombatConfig.luau:1615,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Greatsword,Moves,RunSlash,CombatConfig.luau:1641,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Katana,Moves,Charged,CombatConfig.luau:1737,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Katana,Moves,ChargedAlt,CombatConfig.luau:1737,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Katana,Moves,Heavy,CombatConfig.luau:1761,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Katana,Moves,RunSlash,CombatConfig.luau:1786,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,OneHandedSword,Moves,Charged,CombatConfig.luau:1365,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,OneHandedSword,Moves,ChargedAlt,CombatConfig.luau:1365,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,OneHandedSword,Moves,Heavy,CombatConfig.luau:1385,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,OneHandedSword,Moves,RunSlash,CombatConfig.luau:1406,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Rapier,Moves,Charged,CombatConfig.luau:1440,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Rapier,Moves,Heavy,CombatConfig.luau:1464,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Rapier,Moves,RunSlash,CombatConfig.luau:1486,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Spear,Moves,Charged,CombatConfig.luau:1815,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Spear,Moves,ChargedAlt,CombatConfig.luau:1815,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Spear,Moves,Heavy,CombatConfig.luau:1837,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Spear,Moves,RunSlash,CombatConfig.luau:1858,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Dragonslayer,ItemMoves,Charged,CombatConfig.luau:2318,PARTIAL,"Default actor, no haste/shield, server hit volume unverified; final landing/radius depends on charge"
+PvP move,Dragonslayer,ItemMoves,ChargedAlt,CombatConfig.luau:2318,PARTIAL,"Default actor, no haste/shield, server hit volume unverified; final landing/radius depends on charge"
+PvP move,Heartrend,ItemMoves,Charged,CombatConfig.luau:1589,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Heartrend,ItemMoves,ChargedAlt,CombatConfig.luau:1589,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Heartskewer,ItemMoves,Charged,CombatConfig.luau:1815,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Heartskewer,ItemMoves,ChargedAlt,CombatConfig.luau:1815,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Heartsplinter,ItemMoves,Charged,CombatConfig.luau:1893,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Kingsmaul,ItemMoves,Charged,CombatConfig.luau:2114,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Kingsmaul,ItemMoves,Heavy,CombatConfig.luau:1707,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Lizardslayer,ItemMoves,Charged,CombatConfig.luau:2318,PARTIAL,"Default actor, no haste/shield, server hit volume unverified; final landing/radius depends on charge"
+PvP move,Lizardslayer,ItemMoves,ChargedAlt,CombatConfig.luau:2318,PARTIAL,"Default actor, no haste/shield, server hit volume unverified; final landing/radius depends on charge"
+PvP move,Holy,HolyMoves,Charged,CombatConfig.luau:2409,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+PvP move,Holy,HolyMoves,ShieldBash,CombatConfig.luau:2443,PARTIAL,"Default actor, no haste/shield, server hit volume unverified"
+ranged,DarkElfBlowpipe,Shot,dart,RangedData.luau:49,PARTIAL,"Tangent TTC, heuristic radii, gravity between frames and landing unconfirmed"
+ranged,ElvenLongbow,Shot,arrow,RangedData.luau:11,PARTIAL,"Tangent TTC, heuristic radii, gravity between frames and landing unconfirmed"

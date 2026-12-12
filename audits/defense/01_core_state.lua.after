@@ -1,0 +1,700 @@
+warning[multiple_statements]: only one statement per line is allowed
+  ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:5:19
+  │
+5 │     pcall(function() game.Loaded:Wait() end)
+  │                      ^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:14:17
+   │
+14 │     local e = type(getgenv) == "function" and getgenv() or _G
+   │                    ^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:14:44
+   │
+14 │     local e = type(getgenv) == "function" and getgenv() or _G
+   │                                               ^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:14:57
+   │
+14 │     local e = type(getgenv) == "function" and getgenv() or _G
+   │                                                            ^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:16:31
+   │
+16 │     for _, envTbl in ipairs({ e, _G, shared }) do
+   │                                  ^^
+
+warning[global_usage]: use of `shared` is not allowed, structure your code in a more idiomatic way
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:16:35
+   │
+16 │     for _, envTbl in ipairs({ e, _G, shared }) do
+   │                                      ^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:29:54
+   │
+29 │                     if type(prev.bumpTaskTokens) == "function" then pcall(prev.bumpTaskTokens) end
+   │                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:30:49
+   │
+30 │                     for _, th in ipairs(prev.Threads or {}) do pcall(task.cancel, th) end
+   │                                                                ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:31:54
+   │
+31 │                     for _, th in ipairs(prev.PendingTasks or {}) do pcall(task.cancel, th) end
+   │                                                                     ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:32:50
+   │
+32 │                     for _, fn in ipairs(prev.Cleanups or {}) do pcall(fn) end
+   │                                                                 ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:33:55
+   │
+33 │                     for _, conn in ipairs(prev.Connections or {}) do pcall(function() conn:Disconnect() end) end
+   │                                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:33:72
+   │
+33 │                     for _, conn in ipairs(prev.Connections or {}) do pcall(function() conn:Disconnect() end) end
+   │                                                                                       ^^^^^^^^^^^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:40:24
+   │
+40 │ local EPOCH = ((rawget(_G, "__ClientSessionEpoch") or 0) + 1)
+   │                        ^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:41:1
+   │
+41 │ _G.__ClientSessionEpoch = EPOCH
+   │ ^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:42:1
+   │
+42 │ _G.__ClientBootId = type(getthreadidentity) == "function" and getthreadidentity() or -1
+   │ ^^
+
+error[undefined_variable]: `getthreadidentity` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:42:26
+   │
+42 │ _G.__ClientBootId = type(getthreadidentity) == "function" and getthreadidentity() or -1
+   │                          ^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `getthreadidentity` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:42:63
+   │
+42 │ _G.__ClientBootId = type(getthreadidentity) == "function" and getthreadidentity() or -1
+   │                                                               ^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `setthreadidentity` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:43:9
+   │
+43 │ if type(setthreadidentity) == "function" then
+   │         ^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `setthreadidentity` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:44:8
+   │
+44 │     pcall(setthreadidentity, 8)
+   │           ^^^^^^^^^^^^^^^^^
+
+warning[unused_variable]: UserInputService is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:51:7
+   │
+51 │ local UserInputService      = game:GetService("UserInputService")
+   │       ^^^^^^^^^^^^^^^^
+
+warning[unused_variable]: TweenService is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:52:7
+   │
+52 │ local TweenService          = game:GetService("TweenService")
+   │       ^^^^^^^^^^^^
+
+warning[unused_variable]: Lighting is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:53:7
+   │
+53 │ local Lighting              = game:GetService("Lighting")
+   │       ^^^^^^^^
+
+warning[unused_variable]: HttpService is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:54:7
+   │
+54 │ local HttpService           = game:GetService("HttpService")
+   │       ^^^^^^^^^^^
+
+warning[unused_variable]: TeleportService is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:56:7
+   │
+56 │ local TeleportService       = game:GetService("TeleportService")
+   │       ^^^^^^^^^^^^^^^
+
+warning[unused_variable]: ProximityPromptService is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:58:7
+   │
+58 │ local ProximityPromptService= game:GetService("ProximityPromptService")
+   │       ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[unused_variable]: VirtualInputManager is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:59:7
+   │
+59 │ local VirtualInputManager   = game:GetService("VirtualInputManager")
+   │       ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:72:20
+   │
+72 │         pcall(function() ReplicatedStorage:WaitForChild("Shared", 10) end)
+   │                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:76:19
+   │
+76 │     pcall(function() LocalPlayer:WaitForChild("PlayerGui", 5) end)
+   │                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:91:10
+   │
+91 │     if type(gethui) == "function" then
+   │             ^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:92:26
+   │
+92 │         local okH, hui = pcall(gethui)
+   │                                ^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:93:23
+   │
+93 │         if okH and hui then roots[#roots + 1] = hui end
+   │                             ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:97:13
+   │
+97 │     if pg then roots[#roots + 1] = pg end
+   │                ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:103:23
+    │
+103 │                     pcall(function() ch:Destroy() end)
+    │                                      ^^^^^^^^^^^^
+
+error[if_same_then_else]: this has the same block as a previous if
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:112:6
+    │
+103 │                     pcall(function() ch:Destroy() end)
+    │                     ---------------------------------- note: same as this
+    ·
+112 │                     pcall(function() ch:Destroy() end)
+    │                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:112:23
+    │
+112 │                     pcall(function() ch:Destroy() end)
+    │                                      ^^^^^^^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:159:11
+    │
+159 │         if type(gethui) == "function" then
+    │                 ^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:160:27
+    │
+160 │             local okH, hui = pcall(gethui)
+    │                                    ^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:161:24
+    │
+161 │             if okH and hui then guiParent = hui end
+    │                                 ^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:263:20
+    │
+263 │         pcall(function() doneEv:Destroy() end)
+    │                          ^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:264:20
+    │
+264 │         pcall(function() sg:Destroy() end)
+    │                          ^^^^^^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:283:10
+    │
+283 │     if type(_G.__ClientUISrcCacheByUrl) ~= "table" then
+    │             ^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:284:3
+    │
+284 │         _G.__ClientUISrcCacheByUrl = {}
+    │         ^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:286:19
+    │
+286 │     local urlCache = _G.__ClientUISrcCacheByUrl
+    │                      ^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:289:36
+    │
+289 │         local ok, src = pcall(function() return game:HttpGet(url) end)
+    │                                          ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[incorrect_standard_library_use]: standard library field `game.HttpGet` is not a function
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:289:43
+    │
+289 │         local ok, src = pcall(function() return game:HttpGet(url) end)
+    │                                                 ^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `isfile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:297:11
+    │
+297 │         if type(isfile) == "function" and type(readfile) == "function" and fallbackPath and isfile(fallbackPath) then
+    │                 ^^^^^^
+
+error[undefined_variable]: `readfile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:297:42
+    │
+297 │         if type(isfile) == "function" and type(readfile) == "function" and fallbackPath and isfile(fallbackPath) then
+    │                                                ^^^^^^^^
+
+error[undefined_variable]: `isfile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:297:87
+    │
+297 │         if type(isfile) == "function" and type(readfile) == "function" and fallbackPath and isfile(fallbackPath) then
+    │                                                                                             ^^^^^^
+
+error[undefined_variable]: `readfile` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:298:28
+    │
+298 │             local okF, fsrc = pcall(readfile, fallbackPath)
+    │                                     ^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:320:38
+    │
+320 │         local okTm, mod = pcall(function() return loadstring(tmSrc)() end)
+    │                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:328:38
+    │
+328 │         local okSm, mod = pcall(function() return loadstring(smSrc)() end)
+    │                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:356:17
+    │
+356 │     local e = type(getgenv) == "function" and getgenv() or _G
+    │                    ^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:356:44
+    │
+356 │     local e = type(getgenv) == "function" and getgenv() or _G
+    │                                               ^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:356:57
+    │
+356 │     local e = type(getgenv) == "function" and getgenv() or _G
+    │                                                            ^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:357:29
+    │
+357 │     if type(e) == "table" then e.ClientCtx = ClientCtx end
+    │                                ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:359:1
+    │
+359 │ _G.ClientCtx = ClientCtx
+    │ ^^
+
+warning[global_usage]: use of `shared` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:360:1
+    │
+360 │ shared.ClientCtx = ClientCtx
+    │ ^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:363:69
+    │
+363 │     return (not ClientCtx.Unloaded) and (not ClientCtx.Unloading) and (_G.__ClientSessionEpoch == EPOCH)
+    │                                                                        ^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:369:20
+    │
+369 │         pcall(function() conn:Disconnect() end)
+    │                          ^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:379:43
+    │
+379 │                 local ok, connFlag = pcall(function() return c.Connected end)
+    │                                                       ^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:387:27
+    │
+387 │         for i = w + 1, #list do list[i] = nil end
+    │                                 ^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:412:27
+    │
+412 │         for i = w + 1, #list do list[i] = nil end
+    │                                 ^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:905:29
+    │
+905 │             if opts.Icon ~= nil then payload.Icon = opts.Icon end
+    │                                      ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:906:34
+    │
+906 │             if opts.IconColor ~= nil then payload.IconColor = opts.IconColor end
+    │                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:907:33
+    │
+907 │             if opts.Closable ~= nil then payload.Closable = opts.Closable end
+    │                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1018:40
+     │
+1018 │         if type(fb.ghost) == "function" then pcall(fb.ghost, char) end
+     │                                              ^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1019:40
+     │
+1019 │         if type(fb.sound) == "function" then pcall(fb.sound, "Feint") end
+     │                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[unbalanced_assignments]: values on right side don't match up to the left side of the assignment
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1091:21
+     │
+1091 │                 local okS, ws = okW and pcall(cc.weaponSoundsFor, wt)
+     │                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1118:43
+     │
+1118 │         if type(sfx.setGlow) == "function" then pcall(sfx.setGlow, char, col, wu) end
+     │                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1119:42
+     │
+1119 │         if type(sfx.charge) == "function" then pcall(sfx.charge, char, col, wu) end
+     │                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1151:16
+     │
+1151 │             if okD then draws = d == true end
+     │                         ^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1200:34
+     │
+1200 │     local ok, np = pcall(function() return LocalPlayer:GetNetworkPing() end)
+     │                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1230:34
+     │
+1230 │     local ok, np = pcall(function() return LocalPlayer:GetNetworkPing() end)
+     │                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1449:19
+     │
+1449 │         if hi < lo then lo, hi = hi, lo end
+     │                         ^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1455:20
+     │
+1455 │             if hi < lo then lo, hi = hi, lo end
+     │                             ^^^^^^^^^^^^^^^
+
+warning[empty_if]: empty if block
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1497:4
+     │  
+1497 │ ╭             if skipZoneNamesOpt and (tonumber(skipZoneNamesOpt[p.Name]) or 0) > now then
+1498 │ │                 -- Blacklisted zone (e.g. unreachable cliff)
+1499 │ │             else
+1500 │ │                 local zMob = p:GetAttribute("Mob")
+     · │
+1539 │ │                 end
+1540 │ │             end
+     │ ╰───────────────^
+
+error[if_same_then_else]: this has the same block as a previous if
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1530:8
+     │
+1528 │                             better = true
+     │                             ------------- note: same as this
+1529 │                         elseif key == bestKey and effD < bestD then
+1530 │                             better = true
+     │                             ^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1630:13
+     │
+1630 │         if v then anyHold = true; break end
+     │                   ^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1630:29
+     │
+1630 │         if v then anyHold = true; break end
+     │                                   ^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1655:14
+     │
+1655 │         if ch then _worldIgnoreBase[#_worldIgnoreBase + 1] = ch end
+     │                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1658:14
+     │
+1658 │             if f then _worldIgnoreBase[#_worldIgnoreBase + 1] = f end
+     │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[unused_variable]: prevArg is defined, but never used
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1766:60
+     │
+1766 │     regConn(sm.OnClientEvent:Connect(function(charArg, cfArg, prevArg, deadlineArg)
+     │                                                               ^^^^^^^
+
+warning[unused_variable]: deadlineArg is defined, but never used
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1766:69
+     │
+1766 │     regConn(sm.OnClientEvent:Connect(function(charArg, cfArg, prevArg, deadlineArg)
+     │                                                                        ^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1839:21
+     │
+1839 │         if rec.track then pcall(function() rec.track:Destroy() end) end
+     │                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1839:38
+     │
+1839 │         if rec.track then pcall(function() rec.track:Destroy() end) end
+     │                                            ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1840:23
+     │
+1840 │         if rec.animObj then pcall(function() rec.animObj:Destroy() end) end
+     │                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1840:40
+     │
+1840 │         if rec.animObj then pcall(function() rec.animObj:Destroy() end) end
+     │                                              ^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1880:31
+     │
+1880 │         if _glideAnimActiveKey then stopGlideRunAnim(0.08) end
+     │                                     ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1926:22
+     │
+1926 │             if rec.track then pcall(function() rec.track:Stop(0.08); rec.track:Destroy() end) end
+     │                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1926:39
+     │
+1926 │             if rec.track then pcall(function() rec.track:Stop(0.08); rec.track:Destroy() end) end
+     │                                                ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1926:61
+     │
+1926 │             if rec.track then pcall(function() rec.track:Stop(0.08); rec.track:Destroy() end) end
+     │                                                                      ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1927:24
+     │
+1927 │             if rec.animObj then pcall(function() rec.animObj:Destroy() end) end
+     │                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1927:41
+     │
+1927 │             if rec.animObj then pcall(function() rec.animObj:Destroy() end) end
+     │                                                  ^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1933:21
+     │
+1933 │             pcall(function() animObj:Destroy() end)
+     │                              ^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1945:21
+     │
+1945 │             pcall(function() prevRec.track:Stop(0.10) end)
+     │                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1954:20
+     │
+1954 │         pcall(function() rec.track:Play(0.10, 1, spdScale) end)
+     │                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:1956:20
+     │
+1956 │         pcall(function() rec.track:AdjustSpeed(spdScale) end)
+     │                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2019:13
+     │
+2019 │         if f then ex[#ex + 1] = f end
+     │                   ^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2084:31
+     │
+2084 │         local ok = pcall(function() path:ComputeAsync(src, dst) end)
+     │                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2119:27
+     │
+2119 │             if sc < bestScore then bestScore = sc; bestGate = g end
+     │                                    ^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2119:43
+     │
+2119 │             if sc < bestScore then bestScore = sc; bestGate = g end
+     │                                                    ^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2203:20
+     │
+2203 │         pcall(function() req:FireServer("Input") end)
+     │                          ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2214:21
+     │
+2214 │             pcall(function() req:FireServer("Input") end)
+     │                              ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2819:38
+     │
+2819 │                 local okP, cf = pcall(function() return bd:GetPivot() end)
+     │                                                  ^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `fireproximityprompt` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2852:10
+     │
+2852 │     if type(fireproximityprompt) ~= "function" then return false end
+     │             ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2863:38
+     │
+2863 │                 local okP, cf = pcall(function() return p:GetPivot() end)
+     │                                                  ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2864:44
+     │
+2864 │                 if okP and typeof(cf) == "CFrame" then pPos = cf.Position end
+     │                                                        ^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `fireproximityprompt` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:2888:21
+     │
+2888 │         local okF = pcall(fireproximityprompt, bestPrompt)
+     │                           ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:3011:45
+     │
+3011 │             ClientCtx.talkToNPC("Aldric", function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end)
+     │                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:3041:46
+     │
+3041 │                 ClientCtx.talkToNPC("Aldric", function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end)
+     │                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:3163:37
+     │
+3163 │             local okP, cf = pcall(function() return doorModel:GetPivot() end)
+     │                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:3164:43
+     │
+3164 │             if okP and typeof(cf) == "CFrame" then facePos = cf.Position end
+     │                                                    ^^^^^^^^^^^^^^^^^^^^^
+
+warning[unused_variable]: liveObj is defined, but never used
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:3251:19
+     │
+3251 │         local liveDoor, liveObj = findLiveBossDoorTarget(3)
+     │                         ^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\01_core_state.lua:3313:40
+     │
+3313 │                         local okP, cf = pcall(function() return g:GetPivot() end)
+     │                                                          ^^^^^^^^^^^^^^^^^^^
+
+Results:
+21 errors
+93 warnings
+0 parse errors

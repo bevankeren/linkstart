@@ -1,0 +1,10 @@
+﻿group,entries,action_tested,action_pct,timing_pass,partial,unknown,na,supported,supported_pct
+mob,179,173,96.65,133,173,0,6,0,0
+miniboss,53,51,96.23,35,51,0,2,0,0
+boss/base,109,101,92.66,71,101,1,7,0,0
+boss/finalPhase,100,95,95.0,67,95,1,4,0,0
+boss/flood,1,1,100.0,0,1,0,0,0,0
+skill,57,57,100.0,55,57,0,0,0,0
+PvP combo,33,33,100.0,33,33,0,0,0,0
+PvP move,42,42,100.0,42,42,0,0,0,0
+ranged,2,2,100.0,0,2,0,0,0,0

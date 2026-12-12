@@ -1,0 +1,1035 @@
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:4:4
+     │  
+   4 │   do (function()
+     │ ╭────^
+   5 │ │     local Players           = game:GetService("Players")
+   6 │ │     local RunService        = game:GetService("RunService")
+   7 │ │     local Workspace         = game:GetService("Workspace")
+     · │
+1452 │ │     end)
+1453 │ │ end)() end
+     │ ╰──────^
+
+warning[unused_variable]: CoreGui is assigned a value, but never used
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:13:8
+   │
+13 │     local CoreGui           = game:GetService("CoreGui")
+   │           ^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:16:28
+   │
+16 │     local S, LS             = ClientCtx.S, ClientCtx.LS
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:16:41
+   │
+16 │     local S, LS             = ClientCtx.S, ClientCtx.LS
+   │                                            ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:17:28
+   │
+17 │     local isAliveEpoch      = ClientCtx.isAliveEpoch
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:18:28
+   │
+18 │     local regConn           = ClientCtx.regConn
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:19:28
+   │
+19 │     local regCleanup        = ClientCtx.regCleanup
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:20:28
+   │
+20 │     local spawnLoop         = ClientCtx.spawnLoop
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:21:28
+   │
+21 │     local getChar           = ClientCtx.getChar
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:22:28
+   │
+22 │     local getHRP            = ClientCtx.getHRP
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:23:28
+   │
+23 │     local getHum            = ClientCtx.getHum
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:24:28
+   │
+24 │     local isLocalAlive      = ClientCtx.isLocalAlive
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:25:28
+   │
+25 │     local getMobCF          = ClientCtx.getMobCF
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:26:28
+   │
+26 │     local getMobHP          = ClientCtx.getMobHP
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:27:28
+   │
+27 │     local isMobAlive        = ClientCtx.isMobAlive
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:28:28
+   │
+28 │     local isBossModel       = ClientCtx.isBossModel
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:29:28
+   │
+29 │     local getMobDisplayName = ClientCtx.getMobDisplayName
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:30:29
+   │
+30 │     local getAllMobs         = ClientCtx.getAllMobs
+   │                                ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:31:28
+   │
+31 │     local isNoclipActive    = ClientCtx.isNoclipActive
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:32:28
+   │
+32 │     local cancelMove        = ClientCtx.cancelMove
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:33:28
+   │
+33 │     local notify            = ClientCtx.notify
+   │                               ^^^^^^^^^
+
+error[undefined_variable]: `hookfunction` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:54:11
+   │
+54 │         if type(hookfunction) ~= "function" then return end
+   │                 ^^^^^^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:57:22
+   │
+57 │         local genv = (type(getgenv) == "function" and getgenv()) or _G
+   │                            ^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:57:49
+   │
+57 │         local genv = (type(getgenv) == "function" and getgenv()) or _G
+   │                                                       ^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:57:63
+   │
+57 │         local genv = (type(getgenv) == "function" and getgenv()) or _G
+   │                                                                     ^^
+
+error[undefined_variable]: `hookfunction` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:63:17
+   │
+63 │             origPrompt = hookfunction(gs.PromptJoinAsync, function(selfArg, groupId, ...)
+   │                          ^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+   ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:87:27
+   │
+87 │     local getCharBaseParts = ClientCtx.getCharBaseParts
+   │                              ^^^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:102:23
+    │
+102 │             local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                                ^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:102:50
+    │
+102 │             local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                                                           ^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:102:64
+    │
+102 │             local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                                                                         ^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:107:2
+    │
+107 │     ClientCtx.TamperBypass = tamperBypassState
+    │     ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:107:2
+    │
+107 │     ClientCtx.TamperBypass = tamperBypassState
+    │     ^^^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:110:22
+    │
+110 │         local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                            ^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:110:49
+    │
+110 │         local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                                                       ^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:110:63
+    │
+110 │         local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                                                                     ^^
+
+error[undefined_variable]: `hookfunction` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:178:12
+    │
+178 │             if type(hookfunction) ~= "function" then return end
+    │                     ^^^^^^^^^^^^
+
+error[undefined_variable]: `checkcaller` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:182:27
+    │
+182 │                 local checkCallerFn = checkcaller
+    │                                       ^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:184:33
+    │
+184 │                     checkCallerFn = function() return false end
+    │                                                ^^^^^^^^^^^^
+
+error[undefined_variable]: `newcclosure` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:186:25
+    │
+186 │                 local wrapClosure = newcclosure
+    │                                     ^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:188:32
+    │
+188 │                     wrapClosure = function(f) return f end
+    │                                               ^^^^^^^^
+
+error[undefined_variable]: `hookfunction` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:207:22
+    │
+207 │                 origFireServer = hookfunction(ce.FireServer, wrapClosure(fireServerFilter))
+    │                                  ^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:226:12
+    │
+226 │             if type(ClientCtx.clearNoclipOwners) == "function" then
+    │                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:227:11
+    │
+227 │                 pcall(ClientCtx.clearNoclipOwners)
+    │                       ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:228:16
+    │
+228 │             elseif type(ClientCtx.setNoclipOwner) == "function" then
+    │                         ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:230:12
+    │
+230 │                     pcall(ClientCtx.setNoclipOwner, owner, false)
+    │                           ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:233:4
+    │
+233 │             ClientCtx._noclipDirty = false
+    │             ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:233:4
+    │
+233 │             ClientCtx._noclipDirty = false
+    │             ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:235:39
+    │
+235 │             local overlapping = chNow and type(ClientCtx.isCharOverlappingSolid) == "function"
+    │                                                ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:236:9
+    │
+236 │                 and ClientCtx.isCharOverlappingSolid(chNow)
+    │                     ^^^^^^^^^
+
+error[undefined_variable]: `getconnections` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:265:11
+    │
+265 │         if type(getconnections) ~= "function" or not sig then return 0 end
+    │                 ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `getconnections` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:267:30
+    │
+267 │         local okList, list = pcall(getconnections, sig)
+    │                                    ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `getconnections` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:283:33
+    │
+283 │         if not isAliveEpoch() or type(getconnections) ~= "function" then return end
+    │                                       ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:315:23
+    │
+315 │             local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                                ^^^^^^^
+
+error[undefined_variable]: `getgenv` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:315:50
+    │
+315 │             local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                                                           ^^^^^^^
+
+warning[global_usage]: use of `_G` is not allowed, structure your code in a more idiomatic way
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:315:64
+    │
+315 │             local genv = (type(getgenv) == "function" and getgenv()) or _G
+    │                                                                         ^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:355:2
+    │
+355 │     ClientCtx.getStaffReason = getStaffReason
+    │     ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:355:2
+    │
+355 │     ClientCtx.getStaffReason = getStaffReason
+    │     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:361:18
+    │
+361 │         local combat = ClientCtx.Combat
+    │                        ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:371:13
+    │
+371 │                 if type(ClientCtx.releaseUndergroundFish) == "function" then
+    │                         ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:372:12
+    │
+372 │                     pcall(ClientCtx.releaseUndergroundFish, true)
+    │                           ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:377:12
+    │
+377 │             if type(ClientCtx.sendWebhook) == "function" then
+    │                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:381:6
+    │
+381 │                     ClientCtx.sendWebhook("🚨 STAFF DETECTED IN SERVER!", ("> **%s** terdeteksi di server yang sama dengan **%s**!\n> Aksi otomatis: **%s**"):format(
+    │                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:403:60
+    │
+403 │         if act == "Hop" and (now - lastStaffHopAt) > 10 and type(ClientCtx.hopServer) == "function" then
+    │                                                                  ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:405:4
+    │
+405 │             ClientCtx.hopServer()
+    │             ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:413:13
+    │
+413 │         if r then triggerStaffResponse(pl, r) end
+    │                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:418:16
+    │
+418 │                 if rr then triggerStaffResponse(pl, rr) end
+    │                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:422:2
+    │
+422 │     ClientCtx.regTask(task.spawn(function()
+    │     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:435:18
+    │
+435 │         local combat = ClientCtx.Combat
+    │                        ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:443:16
+    │
+443 │                     if r then staffPl, staffReason = pl, r end
+    │                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:484:23
+    │
+484 │             if appliedFog then Lighting.FogEnd = origLight.FogEnd end
+    │                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:485:24
+    │
+485 │             if appliedZoom then LocalPlayer.CameraMaxZoomDistance = origMaxZoom end
+    │                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:498:2
+    │
+498 │     ClientCtx.isPlayerInCombat = isPlayerInCombat
+    │     ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:498:2
+    │
+498 │     ClientCtx.isPlayerInCombat = isPlayerInCombat
+    │     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:502:11
+    │
+502 │     function ClientCtx.useBestHealConsumable(hpPct)
+    │              ^^^^^^^^^
+
+warning[unused_variable]: bestCrystalDef is assigned a value, but never used
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:516:22
+    │
+516 │         local bestCrystal, bestCrystalDef, bestCrystalHeal = nil, nil, -1
+    │                            ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:561:14
+    │
+561 │         local pe = ClientCtx.PE
+    │                    ^^^^^^^^^
+
+error[undefined_variable]: `firesignal` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:601:12
+    │
+601 │             if type(firesignal) == "function" then
+    │                     ^^^^^^^^^^
+
+error[undefined_variable]: `firesignal` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:602:22
+    │
+602 │                 local ok = pcall(firesignal, btn.Activated)
+    │                                  ^^^^^^^^^^
+
+error[undefined_variable]: `getconnections` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:605:12
+    │
+605 │             if type(getconnections) == "function" then
+    │                     ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `getconnections` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:606:28
+    │
+606 │                 local ok, list = pcall(getconnections, btn.Activated)
+    │                                        ^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:609:24
+    │
+609 │                         pcall(function() conn:Fire() end)
+    │                                          ^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:619:30
+    │
+619 │         if not isLocalAlive() then task.wait(0.4); return end
+    │                                    ^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:619:46
+    │
+619 │         if not isLocalAlive() then task.wait(0.4); return end
+    │                                                    ^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:641:18
+    │
+641 │                 local used = ClientCtx.useBestHealConsumable(pct)
+    │                              ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:691:4
+    │
+691 │             ClientCtx._noclipDirty = false
+    │             ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:691:4
+    │
+691 │             ClientCtx._noclipDirty = false
+    │             ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:697:14
+    │
+697 │         local pe = ClientCtx.PE
+    │                    ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:701:4
+    │
+701 │             ClientCtx._noclipDirty = false
+    │             ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:701:4
+    │
+701 │             ClientCtx._noclipDirty = false
+    │             ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:714:25
+    │
+714 │         elseif wasNoclipOn or ClientCtx._noclipDirty then
+    │                               ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:715:29
+    │
+715 │             local overlapping = type(ClientCtx.isCharOverlappingSolid) == "function"
+    │                                      ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:716:9
+    │
+716 │                 and ClientCtx.isCharOverlappingSolid(ch)
+    │                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:727:4
+    │
+727 │             ClientCtx._noclipDirty = false
+    │             ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:727:4
+    │
+727 │             ClientCtx._noclipDirty = false
+    │             ^^^^^^^^^
+
+warning[shadowing]: shadowing variable `CoreGui`
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:742:8
+    │
+ 13 │     local CoreGui           = game:GetService("CoreGui")
+    │           ------- previously defined here
+    ·
+742 │     local CoreGui = game:GetService("CoreGui")
+    │           ^^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:750:11
+    │
+750 │         if type(gethui) == "function" then
+    │                 ^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:751:27
+    │
+751 │             local okH, hui = pcall(gethui)
+    │                                    ^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:752:24
+    │
+752 │             if okH and hui then parent = hui end
+    │                                 ^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:755:30
+    │
+755 │             parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
+    │                                       ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:764:20
+    │
+764 │         pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
+    │                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[deprecated]: standard library expression `Enum.Font.GothamSemibold` is deprecated
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:788:15
+    │
+788 │         name.Font = Enum.Font.GothamSemibold
+    │                     ^^^^^^^^^^^^^^^^^^^^^^^^
+    │
+    = Enum.Font.GothamSemibold was replaced with Enum.Font.GothamMedium
+    = try: Enum.Font.GothamMedium
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:833:16
+    │
+833 │             if obj then pcall(function() obj:Destroy() end) end
+    │                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:833:33
+    │
+833 │             if obj then pcall(function() obj:Destroy() end) end
+    │                                          ^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:839:21
+    │
+839 │             if slot.box then slot.box.Visible = false end
+    │                              ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:840:22
+    │
+840 │             if slot.name then slot.name.Visible = false end
+    │                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:841:22
+    │
+841 │             if slot.hpBg then slot.hpBg.Visible = false end
+    │                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:842:24
+    │
+842 │             if slot.tracer then slot.tracer.Visible = false end
+    │                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:845:21
+    │
+845 │             pcall(function() hl:Destroy() end)
+    │                              ^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:850:46
+    │
+850 │     local BIND_ESP = "FluffyLSEsp_" .. tostring(ClientCtx.Epoch)
+    │                                                 ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:852:20
+    │
+852 │         pcall(function() RunService:UnbindFromRenderStep(BIND_ESP) end)
+    │                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:853:36
+    │
+853 │         for _, slot in pairs(espPool) do destroySlot(slot) end
+    │                                          ^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:856:18
+    │
+856 │         if espGui then pcall(function() espGui:Destroy() end); espGui = nil end
+    │                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:856:35
+    │
+856 │         if espGui then pcall(function() espGui:Destroy() end); espGui = nil end
+    │                                         ^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:856:58
+    │
+856 │         if espGui then pcall(function() espGui:Destroy() end); espGui = nil end
+    │                                                                ^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:871:33
+    │
+871 │                 for _ in pairs(chamPool) do chamCount = chamCount + 1 end
+    │                                             ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+    ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:902:28
+    │
+902 │                 if slot.boxStroke then slot.boxStroke.Color = col end
+    │                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1017:37
+     │
+1017 │             { enabled = S.esp.ores,  specs = ClientCtx.ORE_SPECS,  targets = S.esp.oreTargets,  showPrice = S.esp.oreShowPrice,  showChams = S.esp.oreShowChams,  limit = 35 },
+     │                                              ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1018:37
+     │
+1018 │             { enabled = S.esp.trees, specs = ClientCtx.WOOD_SPECS, targets = S.esp.treeTargets, showPrice = S.esp.treeShowPrice, showChams = S.esp.treeShowChams, limit = 30 },
+     │                                              ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1026:73
+     │
+1026 │                 local mySkillLv = tonumber(LocalPlayer:GetAttribute((layer.specs == ClientCtx.WOOD_SPECS) and "LumberingSkill" or "MiningSkill")) or 0
+     │                                                                                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1027:16
+     │
+1027 │                 local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items
+     │                            ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1027:43
+     │
+1027 │                 local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items
+     │                                                       ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1064:29
+     │
+1064 │                     local dangerTag = type(ClientCtx.getNodeDangerTag) == "function" and ClientCtx.getNodeDangerTag(c.node) or nil
+     │                                            ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1064:75
+     │
+1064 │                     local dangerTag = type(ClientCtx.getNodeDangerTag) == "function" and ClientCtx.getNodeDangerTag(c.node) or nil
+     │                                                                                          ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1087:38
+     │
+1087 │             table.sort(gcands, function(a, b) return a.dist < b.dist end)
+     │                                               ^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1116:22
+     │
+1116 │                 pcall(function() hl:Destroy() end)
+     │                                  ^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1123:19
+     │
+1123 │         if doPrune then lastEspPrune = frameNow end
+     │                         ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1130:23
+     │
+1130 │                     if slot.box then slot.box.Visible = false end
+     │                                      ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1131:24
+     │
+1131 │                     if slot.name then slot.name.Visible = false end
+     │                                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1132:24
+     │
+1132 │                     if slot.hpBg then slot.hpBg.Visible = false end
+     │                                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1133:26
+     │
+1133 │                     if slot.tracer then slot.tracer.Visible = false end
+     │                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1148:2
+     │
+1148 │     ClientCtx.PerfState = perfState
+     │     ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1148:2
+     │
+1148 │     ClientCtx.PerfState = perfState
+     │     ^^^^^^^^^
+
+error[undefined_variable]: `iswindowactive` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1150:10
+     │
+1150 │     if type(iswindowactive) == "function" then
+     │             ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `iswindowactive` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1151:26
+     │
+1151 │         local okA, act = pcall(iswindowactive)
+     │                                ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1169:11
+     │
+1169 │         if type(gethui) == "function" then
+     │                 ^^^^^^
+
+error[undefined_variable]: `gethui` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1170:27
+     │
+1170 │             local okH, hui = pcall(gethui)
+     │                                    ^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1171:24
+     │
+1171 │             if okH and hui then parent = hui end
+     │                                 ^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1174:30
+     │
+1174 │             parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
+     │                                       ^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1183:20
+     │
+1183 │         pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
+     │                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1186:23
+     │
+1186 │         local scheme = type(ClientCtx.getSchemeColor) == "function" and ClientCtx.getSchemeColor
+     │                             ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1186:67
+     │
+1186 │         local scheme = type(ClientCtx.getSchemeColor) == "function" and ClientCtx.getSchemeColor
+     │                                                                         ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1187:23
+     │
+1187 │             or function(_, fb) return fb end
+     │                                ^^^^^^^^^
+
+warning[deprecated]: this parameter is deprecated
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1203:43
+     │
+1203 │         local stroke = Instance.new("UIStroke", card)
+     │                                                 ^^^^
+     │
+     = set the instance's parent separately
+
+warning[deprecated]: this parameter is deprecated
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1251:46
+     │
+1251 │         local btnStroke = Instance.new("UIStroke", btn)
+     │                                                    ^^^
+     │
+     = set the instance's parent separately
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1255:16
+     │
+1255 │             local lib = ClientCtx.Library
+     │                         ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1259:12
+     │
+1259 │             if type(ClientCtx.syncLowPower) == "function" then
+     │                     ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1260:5
+     │
+1260 │                 ClientCtx.syncLowPower()
+     │                 ^^^^^^^^^
+
+error[undefined_variable]: `espHolder` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1303:12
+     │
+1303 │                             or (espHolder and inst:IsDescendantOf(espHolder))
+     │                                 ^^^^^^^^^
+
+error[undefined_variable]: `espHolder` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1303:46
+     │
+1303 │                             or (espHolder and inst:IsDescendantOf(espHolder))
+     │                                                                   ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1320:31
+     │
+1320 │                     if fx and fx.Parent then pcall(function() fx.Enabled = wasOn end) end
+     │                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1320:48
+     │
+1320 │                     if fx and fx.Parent then pcall(function() fx.Enabled = wasOn end) end
+     │                                                               ^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1334:33
+     │
+1334 │                     if vfx and vfx.Parent then pcall(function() vfx.Enabled = wasOn end) end
+     │                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1334:50
+     │
+1334 │                     if vfx and vfx.Parent then pcall(function() vfx.Enabled = wasOn end) end
+     │                                                                 ^^^^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1348:14
+     │
+1348 │         local fs = ClientCtx.FishState
+     │                    ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1354:30
+     │
+1354 │         elseif S.level.enabled and ClientCtx.Leveler then
+     │                                    ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1355:57
+     │
+1355 │             line1 = ("Leveler: %s | Target: %s"):format(tostring(ClientCtx.Leveler.status or "Idle"), tostring(ClientCtx.Leveler.targetText or "-"))
+     │                                                                  ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1355:103
+     │
+1355 │             line1 = ("Leveler: %s | Target: %s"):format(tostring(ClientCtx.Leveler.status or "Idle"), tostring(ClientCtx.Leveler.targetText or "-"))
+     │                                                                                                                ^^^^^^^^^
+
+error[undefined_variable]: `setfpscap` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1388:11
+     │
+1388 │         if type(setfpscap) == "function" then
+     │                 ^^^^^^^^^
+
+error[undefined_variable]: `setfpscap` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1392:11
+     │
+1392 │                 pcall(setfpscap, wantFps)
+     │                       ^^^^^^^^^
+
+error[undefined_variable]: `setfpscap` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1397:11
+     │
+1397 │                 pcall(setfpscap, restoreFps)
+     │                       ^^^^^^^^^
+
+error[undefined_variable]: `ClientCtx` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1416:2
+     │
+1416 │     ClientCtx.syncLowPower = syncLowPower
+     │     ^^^^^^^^^
+
+warning[unscoped_variables]: `ClientCtx` is not declared locally, and will be available in every scope
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1416:2
+     │
+1416 │     ClientCtx.syncLowPower = syncLowPower
+     │     ^^^^^^^^^
+
+error[undefined_variable]: `setfpscap` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1434:36
+     │
+1434 │         if appliedFpsCap ~= nil and type(setfpscap) == "function" then
+     │                                          ^^^^^^^^^
+
+error[undefined_variable]: `setfpscap` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1437:10
+     │
+1437 │             pcall(setfpscap, restoreFps)
+     │                   ^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1440:22
+     │
+1440 │         if overlayGui then pcall(function() overlayGui:Destroy() end); overlayGui = nil end
+     │                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1440:39
+     │
+1440 │         if overlayGui then pcall(function() overlayGui:Destroy() end); overlayGui = nil end
+     │                                             ^^^^^^^^^^^^^^^^^^^^
+
+warning[multiple_statements]: only one statement per line is allowed
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1440:66
+     │
+1440 │         if overlayGui then pcall(function() overlayGui:Destroy() end); overlayGui = nil end
+     │                                                                        ^^^^^^^^^^^^^^^^
+
+error[undefined_variable]: `iswindowactive` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1444:11
+     │
+1444 │         if type(iswindowactive) == "function" then
+     │                 ^^^^^^^^^^^^^^
+
+error[undefined_variable]: `iswindowactive` is not defined
+     ┌─ C:\Users\bevan\Documents\BeverlyHub\linkstart\src\08_overlay_guards.lua:1445:27
+     │
+1445 │             local okA, act = pcall(iswindowactive)
+     │                                    ^^^^^^^^^^^^^^
+
+Results:
+104 errors
+65 warnings
+0 parse errors

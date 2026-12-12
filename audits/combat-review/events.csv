@@ -1,0 +1,199 @@
+﻿event_or_candidate,fixture_comparisons,runtime,status,reason
+Action,CombatClient/init.luau:5883,04_timing_runtime.lua:3096,PARTIAL,Client comparison only; not proof of publication
+Afterimage,StatSkillClient.luau:4271,04_timing_runtime.lua:2963,PARTIAL,Client comparison only; not proof of publication
+AfterimageGone,StatSkillClient.luau:4301,04_timing_runtime.lua:2981,PARTIAL,Client comparison only; not proof of publication
+AfterimageSwing,StatSkillClient.luau:4295,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+AoE,MobClient.luau:8814;NeriusFXClient.luau:7952,04_timing_runtime.lua:2236,PARTIAL,Client comparison only; not proof of publication
+AoEBurst,MobClient.luau:9143,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+ArtCaught,CombatClient/init.luau:7061;CombatClient/init.luau:7068,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+ArtMissed,CombatClient/init.luau:7061,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Attack,CombatClient/init.luau:4726;CombatClient/init.luau:4731;CombatClient/init.luau:4736,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+AugmentImage,AugmentFX.luau:850,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+AugmentThrow,AugmentFX.luau:838,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+BattleHeal,StatSkillClient.luau:3959,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Beads,CombatClient/init.luau:5994,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Bleed,CombatClient/init.luau:6986,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Block,CombatClient/init.luau:5951,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Bonus,BonusCardClient.luau:13,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Bound,NeriusFXClient.luau:7846,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+BrandVeins,NeriusFXClient.luau:8106,04_timing_runtime.lua:2510,PARTIAL,Client comparison only; not proof of publication
+Break,CombatClient/init.luau:6875;MobClient.luau:8617;MobClient.luau:8680,04_timing_runtime.lua:1600,PARTIAL,Client comparison only; not proof of publication
+BubblePop,MobCarryClient.luau:340,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Burrow,NeriusFXClient.luau:7971,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Campfire,TraitClient.luau:1254;TraitClient.luau:1261,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+CampfireHeal,TraitClient.luau:1275,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Cancel,CombatClient/init.luau:6142,04_timing_runtime.lua:1592,PARTIAL,Client comparison only; not proof of publication
+Carried,MobCarryClient.luau:321,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Cast,StatSkillClient.luau:1800,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+CastOff,MobClient.luau:8686,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Cauldron,TraitClient.luau:1254,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Charge,CombatClient/init.luau:4746;CombatClient/init.luau:6560,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+CheatDeath,CombatClient/init.luau:5932,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Choose,BossClient/init.luau:868,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+ClashBar,CombatClient/init.luau:6335;MobClient.luau:8540,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+ClashEnd,CombatClient/init.luau:6388;MobClient.luau:8552,04_timing_runtime.lua:1371,PARTIAL,Client comparison only; not proof of publication
+ClashMark,CombatClient/init.luau:6369,04_timing_runtime.lua:1368,PARTIAL,Client comparison only; not proof of publication
+ClashStart,CombatClient/init.luau:6150;MobClient.luau:8461,04_timing_runtime.lua:1255,PARTIAL,Client comparison only; not proof of publication
+Combo,CombatClient/init.luau:5888,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Countered,CombatClient/init.luau:6060,04_timing_runtime.lua:3014,PARTIAL,Client comparison only; not proof of publication
+Cutscene,BossIntroClient.luau:8422,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+CutsceneAdds,BossIntroClient.luau:8433,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+CutsceneSkip,BossIntroClient.luau:8438,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Danger,StatSkillClient.luau:3928,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Dodge,CombatClient/init.luau:6601,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+DodgeCancel,CombatClient/init.luau:6613,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+DragonLeap,CombatClient/init.luau:6943,04_timing_runtime.lua:2921,PARTIAL,Client comparison only; not proof of publication
+Drip,BossRoomClient.luau:854,04_timing_runtime.lua:3200,PARTIAL,Client comparison only; not proof of publication
+Enchant,StatSkillClient.luau:4309,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+EnsnareChase,NeriusFXClient.luau:7835,04_timing_runtime.lua:2595,PARTIAL,Client comparison only; not proof of publication
+EnsnareRise,NeriusFXClient.luau:7816,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Expose,StatSkillClient.luau:1833,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+ExposeCast,StatSkillClient.luau:1824,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+FaultLine,CombatClient/init.luau:6958,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Feint,CombatClient/init.luau:6108,04_timing_runtime.lua:1592,PARTIAL,Client comparison only; not proof of publication
+FinalStand,CombatClient/init.luau:5941,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+FollowUp,CombatClient/init.luau:5967,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Gather,BossClient/init.luau:874,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Got,DropClient.luau:732,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+GrowthEnd,NeriusFXClient.luau:7880,04_timing_runtime.lua:2639,PARTIAL,Client comparison only; not proof of publication
+GrowthStart,NeriusFXClient.luau:7869,04_timing_runtime.lua:2615,PARTIAL,Client comparison only; not proof of publication
+Guard,CombatClient/init.luau:6891;MobClient.luau:7882,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Hammer,TraitClient.luau:1059,04_timing_runtime.lua:2946,PARTIAL,Client comparison only; not proof of publication
+HammerRing,CombatClient/init.luau:6945,04_timing_runtime.lua:2371,PARTIAL,Client comparison only; not proof of publication
+HammerSplash,CombatClient/init.luau:6984,04_timing_runtime.lua:2900,PARTIAL,Client comparison only; not proof of publication
+HammerThrow,CombatClient/init.luau:6994,04_timing_runtime.lua:2860,PARTIAL,Client comparison only; not proof of publication
+Heartbeat,StamperClient.luau:313,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Heavy,CombatClient/init.luau:5913,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Hidden,StatSkillClient.luau:3929,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Hit,ClipMarks.luau:90;CombatClient/init.luau:6629,04_timing_runtime.lua:1422,PARTIAL,Client comparison only; not proof of publication
+Hitbox,HitboxClient.luau:123,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+HoldCast,StatSkillClient.luau:1825,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+HoldTheLine,StatSkillClient.luau:1844,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+HolyReflect,HolySwordClient.luau:208,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Immortal,CombatClient/init.luau:6918,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Impaled,NeriusFXClient.luau:7983,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+IndolentBurst,IndolentFXClient.luau:810,04_timing_runtime.lua:2812,PARTIAL,Client comparison only; not proof of publication
+IndolentDeflect,IndolentFXClient.luau:812,04_timing_runtime.lua:2802,PARTIAL,Client comparison only; not proof of publication
+IndolentRoll,IndolentFXClient.luau:849,04_timing_runtime.lua:2821,PARTIAL,Client comparison only; not proof of publication
+IndolentSnore,IndolentFXClient.luau:1002,04_timing_runtime.lua:2837,PARTIAL,Client comparison only; not proof of publication
+IndolentSnoreIn,IndolentFXClient.luau:916,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+IndolentStreak,IndolentFXClient.luau:802,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+IndolentThrow,IndolentFXClient.luau:842,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+IndolentWhirl,IndolentFXClient.luau:786,04_timing_runtime.lua:2784,PARTIAL,Client comparison only; not proof of publication
+IndolentWhirlEnd,IndolentFXClient.luau:788,04_timing_runtime.lua:2812,PARTIAL,Client comparison only; not proof of publication
+Intro,BossClient/init.luau:893,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Land,RangedClient.luau:296;StatSkillClient.luau:1809,04_timing_runtime.lua:3230,PARTIAL,Client comparison only; not proof of publication
+Launch,NeriusFXClient.luau:7934,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+LeapTell,CombatClient/init.luau:6988,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Left,BossClient/init.luau:881;BossIntroClient.luau:8438;PhaseCutsceneClient.luau:1155,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Lifeforce,NeriusFXClient.luau:7800,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+LifelineHaul,NeriusAoEFX.luau:3213,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+LifelineSnap,NeriusAoEFX.luau:3207,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Lifelines,NeriusAoEFX.luau:3059;NeriusAoEFX.luau:3185,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+LifelinesEnd,NeriusAoEFX.luau:3221,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Lunge,CombatClient/init.luau:4744,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+LungeDash,MobClient.luau:8037;NeriusFXClient.luau:8076,04_timing_runtime.lua:2178,PARTIAL,Client comparison only; not proof of publication
+Message,BossClient/init.luau:900,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Move,CombatClient/init.luau:5901,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NPCCharge,MobClient.luau:8067,04_timing_runtime.lua:2144,PARTIAL,Client comparison only; not proof of publication
+NPCClip,MobClient.luau:8240,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NPCClipEnd,MobClient.luau:8427,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NPCFeint,CombatClient/init.luau:6916;MobClient.luau:7831,04_timing_runtime.lua:1592,PARTIAL,Client comparison only; not proof of publication
+NPCHammerThrow,MobClient.luau:8193,04_timing_runtime.lua:2860,PARTIAL,Client comparison only; not proof of publication
+NPCLand,MobClient.luau:8799,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NPCQuakeBeats,MobClient.luau:8146,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NPCSkid,MobClient.luau:8059,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NPCSwing,CombatClient/init.luau:6910;MobClient.luau:7893,04_timing_runtime.lua:2215,PARTIAL,Client comparison only; not proof of publication
+NPCThrow,MobClient.luau:8130,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NeriusFXEnd,BossRoomClient.luau:842;NeriusAoEFX.luau:3048;NeriusFXClient.luau:7621,04_timing_runtime.lua:2765,PARTIAL,Client comparison only; not proof of publication
+NeriusLifeRing,NeriusAoEFX.luau:3060;NeriusAoEFX.luau:3089,04_timing_runtime.lua:2409,PARTIAL,Client comparison only; not proof of publication
+NeriusLifeRingEnd,-,04_timing_runtime.lua:2442,UNKNOWN,Client comparison only; not proof of publication
+NeriusLifeRingsEnd,NeriusAoEFX.luau:3104,04_timing_runtime.lua:2442,PARTIAL,Client comparison only; not proof of publication
+NeriusRing,NeriusAoEFX.luau:3066,04_timing_runtime.lua:2371,PARTIAL,Client comparison only; not proof of publication
+NicholasAxeFrozen,NicholasFXClient.luau:1490,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasAxeToss,NicholasFXClient.luau:1489,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasBreath,NicholasFXClient.luau:1491,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasBreathEnd,NicholasFXClient.luau:1492,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasCrack,NicholasFXClient.luau:1487,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasGust,NicholasFXClient.luau:1494,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasIcicles,NicholasFXClient.luau:1496,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasPresents,NicholasFXClient.luau:1497,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasSmash,NicholasFXClient.luau:1495,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasStomps,NicholasFXClient.luau:1488,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+NicholasWhiteout,NicholasFXClient.luau:1493,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+ParryStop,CombatClient/init.luau:7018,04_timing_runtime.lua:2987,PARTIAL,Client comparison only; not proof of publication
+Perfect,CombatClient/init.luau:6556,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+PhantomStep,PhantomStepClient.luau:219,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+PhaseCutscene,PhaseCutsceneClient.luau:1145,04_timing_runtime.lua:3216,PARTIAL,Client comparison only; not proof of publication
+PhaseCutsceneSkip,PhaseCutsceneClient.luau:1155,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Pierced,NeriusFXClient.luau:8087,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+PinBar,CombatClient/init.luau:6313,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+PinEnd,CombatClient/init.luau:6319,04_timing_runtime.lua:1412,PARTIAL,Client comparison only; not proof of publication
+PinStart,CombatClient/init.luau:6264,04_timing_runtime.lua:1400,PARTIAL,Client comparison only; not proof of publication
+PoisonSlash,NeriusFXClient.luau:8001,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+PoisonWave,NeriusFXClient.luau:8119,04_timing_runtime.lua:2542,PARTIAL,Client comparison only; not proof of publication
+QuakeRing,MobClient.luau:9071,04_timing_runtime.lua:2331,PARTIAL,Client comparison only; not proof of publication
+RallyCast,TraitClient.luau:1234,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+RallyCry,TraitClient.luau:1238,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Refused,CombatClient/init.luau:6148;StatSkillClient.luau:1815;StatSkillClient.luau:1857,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Reward,DropClient.luau:726;DropClient.luau:738;HUDController.luau:928,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Ricochet,MobClient.luau:8705,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+RicochetMark,MobClient.luau:8696,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+RingRot,BossRoomClient.luau:1112,04_timing_runtime.lua:2686,PARTIAL,Client comparison only; not proof of publication
+RoofClimb,NeriusAoEFX.luau:3230,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+RoofDrop,NeriusAoEFX.luau:3272,04_timing_runtime.lua:2490,PARTIAL,Client comparison only; not proof of publication
+RoofHang,NeriusAoEFX.luau:3253,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+RoofPull,NeriusAoEFX.luau:3247,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+RoofVine,NeriusAoEFX.luau:3259,04_timing_runtime.lua:2470,PARTIAL,Client comparison only; not proof of publication
+RootSweep,NeriusAoEFX.luau:3058;NeriusAoEFX.luau:3120,04_timing_runtime.lua:2704,PARTIAL,Client comparison only; not proof of publication
+RootSweepEnd,NeriusAoEFX.luau:3136,04_timing_runtime.lua:2725,PARTIAL,Client comparison only; not proof of publication
+RotPool,StamperClient.luau:325,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+RotTide,NeriusAoEFX.luau:3057;NeriusAoEFX.luau:3142,04_timing_runtime.lua:2731,PARTIAL,Client comparison only; not proof of publication
+RotTideEnd,NeriusAoEFX.luau:3179,04_timing_runtime.lua:2759,PARTIAL,Client comparison only; not proof of publication
+RunSlash,CombatClient/init.luau:2056;CombatClient/init.luau:2057;CombatClient/init.luau:2099;CombatClient/init.luau:5920;CombatClient/init.luau:5922,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+SearchCancel,StatSkillClient.luau:3976,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+SearchCast,StatSkillClient.luau:3967,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+SearchEnd,StatSkillClient.luau:3990,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Searching,StatSkillClient.luau:3990,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+SecondWind,TraitClient.luau:1263,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Shatter,CombatClient/init.luau:7024;MobClient.luau:8617;MobClient.luau:8620;MobClient.luau:8649;MobClient.luau:8655;MobClient.luau:8665,04_timing_runtime.lua:1600,PARTIAL,Client comparison only; not proof of publication
+Shield,HolySwordClient.luau:190,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Shot,RangedClient.luau:257,04_timing_runtime.lua:3241,PARTIAL,Client comparison only; not proof of publication
+Skewered,NeriusFXClient.luau:7886,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Skill,CombatClient/init.luau:4748;CombatClient/init.luau:5925,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+SkillChain,CombatClient/init.luau:6067,04_timing_runtime.lua:3014,PARTIAL,Client comparison only; not proof of publication
+SkillFinish,CombatClient/init.luau:6082,04_timing_runtime.lua:3014,PARTIAL,Client comparison only; not proof of publication
+SkillLunge,CombatClient/init.luau:6042,04_timing_runtime.lua:3014,PARTIAL,Client comparison only; not proof of publication
+SkillMotion,ClipMarks.luau:119;CombatClient/init.luau:6094,04_timing_runtime.lua:3057,PARTIAL,Client comparison only; not proof of publication
+SpinCharge,NeriusFXClient.luau:8044,04_timing_runtime.lua:2448,PARTIAL,Client comparison only; not proof of publication
+SpinDetonate,NeriusFXClient.luau:8056,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Sprout,NeriusFXClient.luau:7910,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+SproutSink,NeriusFXClient.luau:7928,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+SproutSoon,NeriusFXClient.luau:7904,04_timing_runtime.lua:2577,PARTIAL,Client comparison only; not proof of publication
+Stagger,CombatClient/init.luau:6846;MobClient.luau:8617,04_timing_runtime.lua:1600,PARTIAL,Client comparison only; not proof of publication
+Stance,CombatClient/init.luau:6013,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Stomp,StamperClient.luau:320,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+StormBolt,AsteriusSkillFX.luau:132;CombatClient/init.luau:6964,04_timing_runtime.lua:2230,PARTIAL,Client comparison only; not proof of publication
+StormCharge,AsteriusSkillFX.luau:87,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Switch,CombatClient/init.luau:6942,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Telegraph,CombatClient/init.luau:6898;MobClient.luau:7501;NeriusAoEFX.luau:3227,04_timing_runtime.lua:1607,PARTIAL,Client comparison only; not proof of publication
+ThornVolley,NeriusFXClient.luau:7956,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+ThunderJump,AsteriusSkillFX.luau:148,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Timer,BossClient/init.luau:887,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+TooLowLevel,CombatClient/init.luau:6924,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Unbound,NeriusFXClient.luau:7852,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Uncarried,MobCarryClient.luau:334,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Unhidden,StatSkillClient.luau:3950,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Unimpaled,NeriusFXClient.luau:7995,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Unpierced,NeriusFXClient.luau:8100,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Unskewered,NeriusFXClient.luau:7898,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+VineSpin,NeriusFXClient.luau:8031,04_timing_runtime.lua:2645,PARTIAL,Client comparison only; not proof of publication
+VineSpinEnd,NeriusFXClient.luau:8067,04_timing_runtime.lua:2666,PARTIAL,Client comparison only; not proof of publication
+VineStruck,NeriusFXClient.luau:7858,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+VineWallBreak,NeriusFXClient.luau:7787,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+VineWalls,NeriusFXClient.luau:7688,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+VineWallsDown,NeriusFXClient.luau:7794,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+VineWallsSoon,NeriusFXClient.luau:7672,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Warded,NeriusFXClient.luau:7810,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+Whirlpool,MobClient.luau:8789,-,UNKNOWN,"No direct named branch; candidate may be FX, state or unrelated string"
+WhirlpoolEnd,MobClient.luau:8809,04_timing_runtime.lua:2171,PARTIAL,Client comparison only; not proof of publication

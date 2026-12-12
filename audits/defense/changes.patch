@@ -1,0 +1,148 @@
+--- a/src/03_anim_catalog.lua
++++ b/src/03_anim_catalog.lua
+@@ -509,7 +509,7 @@
+ 						spin        = sk.spin ~= nil,
+ 						dashReach   = dashReach,
+ 						raw         = sk,
+-						unblockable = sk.unblockable == true or sk.tell == "unblockable",
++						unblockable = sk.unblockable == true,
+ 						tell        = sk.tell,
+ 					}
+ 					-- Also register any Animation objects / anim keys inside SkillData
+@@ -577,17 +577,16 @@
+ 							if type(a) == "table" and type(a.id) == "string" then
+ 								local tell = a.tell
+ 								local kind = tostring(a.kind or "melee")
+-								-- BestiaryWindow:1549-1600 4-way defense classification:
++								-- BestiaryWindow:1607-1610: tell is display metadata only.
+ 								--   jumpOnly    : MUST jump (cannot parry or dodge)
+ 								--   isDeathblow : MUST parry (cannot dodge)
+ 								--   unparryable : parryable == false -> MUST dodge (cannot parry/block)
+ 								--   unblockable : breaks plain block, STILL parryable unless unparryable or jumpOnly
+ 								local isJumpOnly    = a.jumpOnly == true
+-								local isDeathblow   = (a.deathblow ~= nil) or (tell == "deathblow")
++								local isDeathblow   = a.deathblow ~= nil
+ 								local isUnparryable = (a.parryable == false)
+ 								local isDodgeable   = (not isJumpOnly) and (a.dodgeable ~= false) and (not isDeathblow)
+-								local isExplicitUnblock = (not isDeathblow) and (tell == "unblockable" or a.unblockable == true or isUnparryable)
+-								local isUnblockable = isExplicitUnblock or ((not isDeathblow) and tell == nil and (kind == "aoe" or kind == "leap"))
++								local isUnblockable = not isDeathblow and (a.unblockable == true or isUnparryable or kind == "aoe" or kind == "leap")
+ 								local rng = tonumber(a.range) or tonumber(a.maxRange) or tonumber(a.radius) or 10
+ 								local wid = tonumber(a.width) or (tonumber(a.radius) and tonumber(a.radius) * 2) or 8
+ 								local rad = tonumber(a.radius)
+@@ -617,7 +616,7 @@
+ 									unparryable    = isUnparryable,
+ 									dodgeable      = isDodgeable,
+ 									unblockable    = isUnblockable,
+-									preferDodge    = isExplicitUnblock,
++									preferDodge    = isUnparryable,
+ 									jumpOnly       = isJumpOnly,
+ 									isDeathblow    = isDeathblow,
+ 									storm          = type(a.storm) == "table" and a.storm or nil,
+@@ -679,6 +678,9 @@
+ 					end
+ 					ingestList(m.attacks, baseAtks)
+ 					if type(m.phase) == "table" then ingestList(m.phase.attacks, phaseAtks) end
++					if m.boss and m.boss.flood then
++						ingestList(m.boss.flood.attacks, phaseAtks)
++					end
+ 					if type(m.boss) == "table" and type(m.boss.finalPhase) == "table" then
+ 						ingestList(m.boss.finalPhase.attacks, finalAtks)
+ 					end
+--- a/src/04_timing_runtime.lua
++++ b/src/04_timing_runtime.lua
+@@ -1529,12 +1529,11 @@
+ 
+ 		-- C. Mob, Boss & Dummy Telegraph: ("Telegraph", mobHandle, windupSec, tellStr, extraHoldSec, attackIdOrAimVec)
+ 		if evName == "Telegraph" then
+-			local rawMob, windup, tellArg, extraHold, attackIdOrAim = args[1], args[2], args[3], args[4], args[5]
++			local rawMob, windup, extraHold, attackIdOrAim = args[1], args[2], args[4], args[5]
+ 			local handle = resolveMobHandle(rawMob) or rawMob
+ 			if not actorAllowed(handle) or type(windup) ~= "number" then return end
+ 
+ 			local attackId  = (type(attackIdOrAim) == "string" and attackIdOrAim ~= "") and attackIdOrAim or nil
+-			local tellStr   = (type(tellArg) == "string" and tellArg ~= "") and tellArg or nil
+ 			local mobId     = handle:GetAttribute("MobId")
+ 			local isFP      = handle:GetAttribute("FinalPhase") == true
+ 			local atk       = (type(mobId) == "string" and attackId and type(PE.getMobAttack) == "function")
+@@ -1558,9 +1557,9 @@
+ 			local totalWindup = windup + (type(extraHold) == "number" and extraHold or 0)
+ 
+ 			-- 4-way defense flags (BestiaryWindow:1549-1600):
+-			local isDeathblow   = (atk and (atk.isDeathblow or atk.deathblow ~= nil)) or (tellStr == "deathblow")
+-			local isUnparryable = (not isDeathblow) and (atk and (atk.unparryable == true or atk.parryable == false) or false)
+-			local isPreferDodge = (not isDeathblow) and (isUnparryable or (atk and atk.preferDodge == true))
++			local isDeathblow   = atk ~= nil and atk.deathblow ~= nil
++			local isUnparryable = atk ~= nil and not atk.jumpOnly and atk.parryable == false
++			local isPreferDodge = isUnparryable
+ 			local isUnblockable = (not isDeathblow) and (isPreferDodge or (atk and atk.unblockable == true) or false)
+ 
+ 			local scale = tonumber(handle:GetAttribute("Scale")) or 1
+@@ -1741,7 +1740,7 @@
+ 				return
+ 			end
+ 
+-			-- 4C. Nerius P2 SwordLunge (kind == "lunge", deathblow = 340 — MUST PARRY!)
++			-- Nerius SwordLunge: numeric deathblow (MobData:11664).
+ 			if atk and atk.kind == "lunge" then
+ 				local lng = atk.lunge or {}
+ 				local hitT = math.max(totalWindup, tonumber(lng.thrustAt) or totalWindup)
+@@ -2125,13 +2124,13 @@
+ 		end
+ 
+ 		if evName == "AoE" and S.parry.parryAoE then
+-			local pos, radius, duration, tell, srcMob, _, _, aoeAtkId = args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]
++			local pos, radius, duration, srcMob, aoeAtkId = args[1], args[2], args[3], args[5], args[8]
+ 			if typeof(pos) == "Vector3" and type(radius) == "number" and type(duration) == "number" then
+ 				local resolvedSrc = resolveMobHandle(srcMob) or srcMob or "AoE"
+ 				if typeof(resolvedSrc) == "Instance" and not actorAllowed(resolvedSrc) then
+ 					return
+ 				end
+-				local isDeathblow   = (tell == "deathblow")
++				local isDeathblow, isJumpOnly = false, false
+ 				local isUnparryable = false
+ 				local isPreferDodge = false
+ 				local isUnblock     = isPreferDodge
+@@ -2142,9 +2141,10 @@
+ 					local directAtk = (type(mId) == "string" and type(aoeAtkId) == "string" and type(PE.getMobAttack) == "function")
+ 						and PE.getMobAttack(mId, aoeAtkId, isFP) or nil
+ 					if directAtk then
+-						isDeathblow   = isDeathblow or directAtk.isDeathblow == true
+-						isUnparryable = (not isDeathblow) and (directAtk.unparryable == true or directAtk.parryable == false)
+-						isPreferDodge = (not isDeathblow) and (isPreferDodge or isUnparryable or directAtk.preferDodge == true)
++						isDeathblow = directAtk.deathblow ~= nil
++						isJumpOnly = directAtk.jumpOnly == true
++						isUnparryable = not isJumpOnly and directAtk.parryable == false
++						isPreferDodge = isUnparryable
+ 						isUnblock     = (not isDeathblow) and (isPreferDodge or directAtk.unblockable == true)
+ 					elseif type(mId) == "string" and type(PE.getMobAttackMap) == "function" then
+ 						local atkMap = PE.getMobAttackMap(mId, isFP)
+@@ -2182,6 +2182,9 @@
+ 							q.fixedOriginCF = CFrame.new(pos)
+ 							q.geo = { shape = "circle", range = radius, offset = 0, ignoreY = true }
+ 							q.hitAt = aoeHitAt
++							if isJumpOnly then
++								q.jumpOnly = true
++							end
+ 							if isDeathblow then
+ 								q.deathblow = true
+ 								q.relentless = true
+@@ -2209,6 +2212,7 @@
+ 					preferDodge   = (not isDeathblow) and isPreferDodge,
+ 					unblockable   = (not isDeathblow) and isUnblock,
+ 					unparryable   = (not isDeathblow) and isUnparryable,
++					jumpOnly      = isJumpOnly,
+ 					deathblow     = isDeathblow,
+ 					relentless    = isDeathblow,
+ 				})
+@@ -3073,8 +3077,8 @@
+ 							geoSource   = isCharged and "PVP_CHARGED" or "PVP_MOVE",
+ 							geo         = geo,
+ 							hitAt       = now + wu + (tonumber(h.at) or 0.10),
+-							forceDodge  = false, -- Heavy & Charged are parryable in Link Start!
+-							unblockable = false,
++							deathblow   = mv.deathblow ~= nil,
++							unblockable = mv.unblockable == true,
+ 							isMulti     = idx > 1,
+ 						})
+ 					end

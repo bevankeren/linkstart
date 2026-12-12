@@ -509,7 +509,7 @@ local S = {
 		notifyResponse    = true,
 		logHud            = false,
 		recording         = true,
-		logSkips          = false,
+		logSkips          = true,
 		verboseLog        = false,
 		recordRange       = 110,
 	},
