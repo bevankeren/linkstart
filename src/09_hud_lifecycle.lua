@@ -132,8 +132,14 @@ do
 		hopInFlightUntil = now + 8
 		if not hopFailHooked then
 			hopFailHooked = true
-			ClientCtx.regConn(TeleportService.TeleportInitFailed:Connect(function(pl)
+			ClientCtx.regConn(TeleportService.TeleportInitFailed:Connect(function(pl, teleportResult, errMsg)
 				if not isAliveEpoch() or pl ~= LocalPlayer then return end
+				if teleportResult == Enum.TeleportResult.Unauthorized or (type(errMsg) == "string" and errMsg:lower():find("restricted", 1, true)) then
+					hopCandidates = {}
+					hopInFlightUntil = os.clock() + 2
+					notify("Server Hop", "Sub-place restricted by Roblox: direct hop only works on Floor 1 (start place).", 5)
+					return
+				end
 				hopInFlightUntil = os.clock() + 4
 				task.delay(1.0, function()
 					if isAliveEpoch() then tryNextHopTarget() end
@@ -298,14 +304,19 @@ do
 				end
 			end
 		end
-		if S.esp.ores and type(ClientCtx.ORE_SPECS) == "table" then
+		if (S.esp.ores and type(ClientCtx.ORE_SPECS) == "table") or (S.esp.trees and type(ClientCtx.WOOD_SPECS) == "table") then
 			local ores = ClientCtx.ORE_SPECS
+			local woods = ClientCtx.WOOD_SPECS
 			local CollectionService = game:GetService("CollectionService")
 			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
 				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true then
-					local spec = ores[node:GetAttribute("Node")]
-					if spec and S.esp.oreTargets[spec.key] == true then
-						plot(node:GetPivot().Position, spec.color, 5)
+					local nid = node:GetAttribute("Node")
+					local oSpec = S.esp.ores and ores and ores[nid]
+					local wSpec = S.esp.trees and woods and woods[nid]
+					if oSpec and S.esp.oreTargets[oSpec.key] == true then
+						plot(node:GetPivot().Position, oSpec.color, 5)
+					elseif wSpec and S.esp.treeTargets[wSpec.key] == true then
+						plot(node:GetPivot().Position, wSpec.color, 5)
 					end
 				end
 			end

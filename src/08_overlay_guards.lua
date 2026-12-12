@@ -74,13 +74,15 @@ do (function()
 	end)
 
 	-- ========================================================================
-	-- 1B. TAMPERWATCH & CLIENTERROR TELEMETRY BYPASS
+	-- 1B. TAMPERWATCH, NAMECALLWATCH, RENDERWATCH & CLIENTERROR TELEMETRY BYPASS
 	-- ========================================================================
-	-- Game builds >= PlaceVersion 3854 (F1) / 2504 (F2) monitor:
+	-- Game builds >= PlaceVersion 4221 (F1) / 2613 (F2) monitor:
 	--   1) Torso/Head CanCollide=false held >=3s while onFeet OR toggled 20+ times in 5s (TamperWatch)
 	--   2) LocalPlayer.Idled connection cut (TamperWatch - NEVER touch LocalPlayer.Idled!)
-	--   3) Humanoid.WalkSpeed deviation (CombatClient)
-	-- Layer 1: Single-install zero-reentrancy __namecall guard blocking "[tamper]" on Remotes.ClientError.
+	--   3) Humanoid.WalkSpeed / MoveSpeed deviation (CombatClient)
+	--   4) C stack overflow on workspace:GetAttribute("NamecallProbe") (NamecallWatch)
+	--   5) Stalled BindToRenderStep while RenderStepped runs (RenderWatch)
+	-- Layer 1: Single-install zero-reentrancy RemoteEvent.FireServer hook blocking anti-cheat/watch telemetry on Remotes.ClientError.
 	-- Layer 2: Disable ONLY TamperWatch's watchNoclip listeners via getconnections (keep Idled intact).
 	local getCharBaseParts = ClientCtx.getCharBaseParts
 	local function restoreSolidTorsoAndHead(ch, partsOpt)
@@ -149,19 +151,34 @@ do (function()
 			end
 		end))
 
-		tg.shouldSuppress = function(msg)
-			if type(msg) ~= "string" then return false end
-			local low = string.lower(msg)
-			return string.find(low, "[tamper]", 1, true) ~= nil
-				or string.find(low, "over the anticheat's top", 1, true) ~= nil
+		tg.shouldSuppress = function(msg, _stack, src)
+			-- TamperWatch fires an empty ClientError:FireServer() follow-up right after a noclip report
+			if msg == nil or msg == "" then return true end
+			if type(msg) == "string" then
+				local low = string.lower(msg)
+				if string.find(low, "[tamper]", 1, true) ~= nil
+					or string.find(low, "over the anticheat's top", 1, true) ~= nil
+					or string.find(low, "bound render steps", 1, true) ~= nil then
+					return true
+				end
+			end
+			if type(src) == "string" then
+				local lowSrc = string.lower(src)
+				if lowSrc == "tamperwatch"
+					or lowSrc == "namecallwatch"
+					or string.find(lowSrc, "renderwatch", 1, true) ~= nil then
+					return true
+				end
+			end
+			return false
 		end
 
-		-- Safe single-install hookfunction on RemoteEvent.FireServer (zero global __namecall hook -> zero C stack overflow in HUDController/FlingGuard)
+		-- Safe single-install hookfunction on RemoteEvent.FireServer (zero global __namecall hook -> zero C stack overflow in NamecallWatch/HUDController)
 		local function installFireServerGuard()
 			if type(hookfunction) ~= "function" then return end
 			local ce = tg.ceRef
 			if not (ce and type(ce.FireServer) == "function") then return end
-			if (not tg.fireServerHooked) or (tg.hookVer ~= 3) then
+			if not tg.fireServerHooked then
 				local checkCallerFn = checkcaller
 				if type(checkCallerFn) ~= "function" then
 					checkCallerFn = function() return false end
@@ -176,11 +193,10 @@ do (function()
 					if tg.active and not checkCallerFn() then
 						local targetCe = tg.ceRef
 						if targetCe ~= nil and rawEqFn(self, targetCe) then
-							local msg = select(1, ...)
 							local pred = tg.shouldSuppress
-							if type(pred) == "function" and pred(msg) then
+							if select("#", ...) == 0 or (type(pred) == "function" and pred(...)) then
 								tg.suppressed = (tg.suppressed or 0) + 1
-								tg.lastMsg = msg
+								tg.lastMsg = select(1, ...) or "<empty>"
 								tg.lastAt = os.clock()
 								return
 							end
@@ -191,7 +207,7 @@ do (function()
 				origFireServer = hookfunction(ce.FireServer, wrapClosure(fireServerFilter))
 				tg.origFireServer = origFireServer
 				tg.fireServerHooked = true
-				tg.hookVer = 3
+				tg.hookVer = 4
 			end
 			tamperBypassState.namecallInstalled = true
 		end
@@ -935,7 +951,7 @@ do (function()
 	local lastEspPrune = 0
 	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
 		if not isAliveEpoch() then return end
-		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.ores or S.esp.gathering or S.esp.drops
+		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.ores or S.esp.trees or S.esp.gathering or S.esp.drops
 		if not anyOn then
 			if not espHidden then
 				hideAllESP()
@@ -996,57 +1012,63 @@ do (function()
 			end
 		end
 
-		-- 3A. Dedicated Ore ESP (nearest-first sorted, color-coded per vein, AlwaysOnTop Chams, live Bazaar/NPC unit price)
-		local ORE_SPECS = ClientCtx.ORE_SPECS
+		-- 3A. Dedicated Ore & Tree ESP (nearest-first sorted, color-coded per node, AlwaysOnTop Chams, live Bazaar/NPC price)
+		local gatherEspLayers = {
+			{ enabled = S.esp.ores,  specs = ClientCtx.ORE_SPECS,  targets = S.esp.oreTargets,  showPrice = S.esp.oreShowPrice,  showChams = S.esp.oreShowChams,  limit = 35 },
+			{ enabled = S.esp.trees, specs = ClientCtx.WOOD_SPECS, targets = S.esp.treeTargets, showPrice = S.esp.treeShowPrice, showChams = S.esp.treeShowChams, limit = 30 },
+		}
 		local oreDrawn = nil
-		if S.esp.ores and type(ORE_SPECS) == "table" then
-			oreDrawn = {}
-			local myMiningLv = tonumber(LocalPlayer:GetAttribute("MiningSkill")) or 0
-			local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items
-			local idata = S.esp.oreShowPrice and LS.shared("ItemData") or nil
-			local itemsTbl = idata and type(idata.Items) == "table" and idata.Items or nil
-			local cands = {}
-			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
-				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true then
-					local nodeId = node:GetAttribute("Node")
-					local spec = nodeId and ORE_SPECS[nodeId]
-					if spec and S.esp.oreTargets[spec.key] == true then
-						local pv = node:GetPivot()
-						local dist = (pv.Position - refPos).Magnitude
-						if dist <= maxD then
-							cands[#cands + 1] = { node = node, pos = pv.Position, dist = dist, spec = spec }
+		local taggedGather = nil
+		for _, layer in ipairs(gatherEspLayers) do
+			if layer.enabled and type(layer.specs) == "table" then
+				oreDrawn = oreDrawn or {}
+				taggedGather = taggedGather or CollectionService:GetTagged("GatherNode")
+				local mySkillLv = tonumber(LocalPlayer:GetAttribute((layer.specs == ClientCtx.WOOD_SPECS) and "LumberingSkill" or "MiningSkill")) or 0
+				local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items
+				local idata = layer.showPrice and LS.shared("ItemData") or nil
+				local itemsTbl = idata and type(idata.Items) == "table" and idata.Items or nil
+				local cands = {}
+				for _, node in ipairs(taggedGather) do
+					if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true then
+						local nodeId = node:GetAttribute("Node")
+						local spec = nodeId and layer.specs[nodeId]
+						if spec and layer.targets and layer.targets[spec.key] == true then
+							local pv = node:GetPivot()
+							local dist = (pv.Position - refPos).Magnitude
+							if dist <= maxD then
+								cands[#cands + 1] = { node = node, pos = pv.Position, dist = dist, spec = spec }
+							end
 						end
 					end
 				end
-			end
-			table.sort(cands, function(a, b)
-				if math.abs(a.dist - b.dist) > 2 then return a.dist < b.dist end
-				return a.spec.tier > b.spec.tier
-			end)
-			local limit = math.min(#cands, 35)
-			for i = 1, limit do
-				local c = cands[i]
-				oreDrawn[c.node] = true
-				local spec = c.spec
-				local suffix = ""
-				if S.esp.oreShowPrice ~= false then
-					local mInfo = mp and mp[spec.itemId]
-					if mInfo and tonumber(mInfo.lowest) and mInfo.lowest > 0 then
-						suffix = (" ~%dc"):format(math.floor(mInfo.lowest))
-					elseif itemsTbl and itemsTbl[spec.itemId] and tonumber(itemsTbl[spec.itemId].sell) then
-						suffix = (" (%dc NPC)"):format(itemsTbl[spec.itemId].sell)
+				table.sort(cands, function(a, b)
+					if math.abs(a.dist - b.dist) > 2 then return a.dist < b.dist end
+					return a.spec.tier > b.spec.tier
+				end)
+				for i = 1, math.min(#cands, layer.limit) do
+					local c = cands[i]
+					oreDrawn[c.node] = true
+					local spec = c.spec
+					local suffix = ""
+					if layer.showPrice ~= false then
+						local mInfo = mp and mp[spec.itemId]
+						if mInfo and tonumber(mInfo.lowest) and mInfo.lowest > 0 then
+							suffix = (" ~%dc"):format(math.floor(mInfo.lowest))
+						elseif itemsTbl and itemsTbl[spec.itemId] and tonumber(itemsTbl[spec.itemId].sell) then
+							suffix = (" (%dc NPC)"):format(itemsTbl[spec.itemId].sell)
+						end
 					end
+					if (spec.reqProf or 0) > mySkillLv then
+						suffix = suffix .. (" [Lv.%d Req]"):format(spec.reqProf)
+					end
+					local dangerTag = type(ClientCtx.getNodeDangerTag) == "function" and ClientCtx.getNodeDangerTag(c.node) or nil
+					if dangerTag then
+						suffix = suffix .. (" [DANGER: %s]"):format(dangerTag)
+					end
+					local wantCham = (layer.showChams ~= false)
+					local drawCol = dangerTag and Color3.fromRGB(250, 204, 21) or spec.color
+					drawEntitySlot(c.node, c.pos, spec.label .. suffix, drawCol, nil, wantCham and c.node or nil, c.dist, frameNow, wantCham, wantCham)
 				end
-				if (spec.reqProf or 0) > myMiningLv then
-					suffix = suffix .. (" [Lv.%d Req]"):format(spec.reqProf)
-				end
-				local dangerTag = type(ClientCtx.getNodeDangerTag) == "function" and ClientCtx.getNodeDangerTag(c.node) or nil
-				if dangerTag then
-					suffix = suffix .. (" [DANGER: %s]"):format(dangerTag)
-				end
-				local wantCham = (S.esp.oreShowChams ~= false)
-				local drawCol = dangerTag and Color3.fromRGB(250, 204, 21) or spec.color
-				drawEntitySlot(c.node, c.pos, spec.label .. suffix, drawCol, nil, wantCham and c.node or nil, c.dist, frameNow, wantCham, wantCham)
 			end
 		end
 
@@ -1088,7 +1110,7 @@ do (function()
 		end
 
 		-- Prune stale/disabled 3D chams
-		local anyChams = S.esp.chams or (S.esp.ores and S.esp.oreShowChams ~= false)
+		local anyChams = S.esp.chams or (S.esp.ores and S.esp.oreShowChams ~= false) or (S.esp.trees and S.esp.treeShowChams ~= false)
 		for m, hl in pairs(chamPool) do
 			if (not anyChams) or (not activeChams[m]) or (not m.Parent) or (not hl.Parent) then
 				pcall(function() hl:Destroy() end)

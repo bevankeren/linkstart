@@ -123,8 +123,8 @@ end
 -- ============================================================================
 do
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1", version = 3854 }, -- Verified live on Link Start [BETA]
-		[79696697291467]  = { floor = "Floor 2", version = 2504 }, -- Recorded in 08_overlay_guards.lua
+		[126607615038559] = { floor = "Floor 1", version = 4221 }, -- Verified live on Link Start [RELEASE!]
+		[79696697291467]  = { floor = "Floor 2", version = 2613 }, -- Verified live on Floor 2 [RELEASE!]
 		[95274786237968]  = { floor = "Floor 3", version = nil },  -- Unverified PlaceVersion
 		[79592993776638]  = { floor = "Floor 4", version = nil },  -- Unverified PlaceVersion
 	}
@@ -591,6 +591,41 @@ local S = {
 		},
 	},
 
+	chop = {
+		enabled           = false,
+		autoStrike        = true,              -- Built-in perfect server-time strike timing
+		perfectBiasMs     = 0,
+		autoMoveToNode    = true,
+		chopMode          = "Smart Trees (Auto Train)", -- "Smart Trees (Auto Train)" | "Target Trees Only"
+		priorityMode      = "High-Value Trees", -- "High-Value Trees" | "Best Lumbering XP" | "Nearest Tree"
+		maxRange          = 800,
+		autoBuyTool       = false,             -- Built-in: auto-buy WoodcutterAxe (200 Col) when missing
+		autoDismount      = true,              -- Built-in: keep Lumbering mounts (MistLeo), dismount others
+		patrolSpots       = true,              -- Built-in: patrol QuestPlaces & floor wood spots for StreamingEnabled
+		avoidDanger       = true,              -- Skip mob aggro zones & evade ambushes
+		selectedTrees     = {
+			["Ancient Branch"] = true,
+			["Elder Sapling"]  = true,
+			["Elder Stump"]    = true,
+			["Acacia"]         = true,
+			["Birch"]          = true,
+			["Oak"]            = true,
+			["Pine"]           = true,
+		},
+		autoBazaarSell    = false,
+		bazaarTriggerCnt  = 15,
+		bazaarUndercut    = 1,
+		bazaarMinFloor    = 0,
+		bazaarItems       = {
+			AncientBark = true,
+			ElderBark   = true,
+			AcaciaLog   = true,
+			BirchLog    = true,
+			OakLog      = true,
+			PineLog     = true,
+		},
+	},
+
 	fish = {
 		enabled           = false,
 		autoCast          = true,
@@ -681,6 +716,7 @@ local S = {
 		bosses            = false,
 		players           = false,
 		ores              = false,             -- Dedicated Ore ESP (Red Iron Ore, Iron Ore, Silver, Coal, Crystal)
+		trees             = false,             -- Dedicated Tree ESP (Pine, Oak, Birch, Acacia, Elder, Ancient)
 		gathering         = false,
 		drops             = false,
 		boxes             = true,
@@ -691,6 +727,8 @@ local S = {
 		chams             = true,
 		oreShowPrice      = true,              -- Show live Bazaar / NPC unit price on Ore ESP label
 		oreShowChams      = true,              -- AlwaysOnTop 3D Chams on Ore veins
+		treeShowPrice     = true,              -- Show live Bazaar / NPC unit price on Tree ESP label
+		treeShowChams     = true,              -- AlwaysOnTop 3D Chams on Trees
 		oreTargets        = {
 			["Red Iron Ore"]    = true,
 			["Iron Ore"]        = true,
@@ -699,6 +737,15 @@ local S = {
 			["Thunderstone"]    = false,
 			["Coal Seam"]       = false,
 			["Stone (6% Iron)"] = false,
+		},
+		treeTargets       = {
+			["Ancient Branch"] = true,
+			["Elder Sapling"]  = true,
+			["Elder Stump"]    = true,
+			["Acacia"]         = true,
+			["Birch"]          = true,
+			["Oak"]            = true,
+			["Pine"]           = false,
 		},
 		radar             = false,
 		radarRange        = 220,
@@ -767,6 +814,40 @@ ClientCtx.BAZAAR_ORE_KEYS = {
 ClientCtx.BAZAAR_ORE_WHITELIST = {}
 for _, k in ipairs(ClientCtx.BAZAAR_ORE_KEYS) do
 	ClientCtx.BAZAAR_ORE_WHITELIST[k] = true
+end
+
+ClientCtx.WOOD_KEYS_ORDER = {
+	"Ancient Branch",
+	"Elder Sapling",
+	"Elder Stump",
+	"Acacia",
+	"Birch",
+	"Oak",
+	"Pine",
+}
+
+ClientCtx.WOOD_SPECS = {
+	AncientBranch = { key = "Ancient Branch", label = "Ancient Branch", itemId = "AncientBark", reqProf = 100, tier = 7, gain = 6.5, hits = 6, color = Color3.fromRGB(214, 192, 128) },
+	ElderSapling  = { key = "Elder Sapling",  label = "Elder Sapling",  itemId = "ElderBark",   reqProf = 85,  tier = 6, gain = 7.0, hits = 6, color = Color3.fromRGB(168, 152, 124) },
+	ElderStump    = { key = "Elder Stump",    label = "Elder Stump",    itemId = "ElderBark",   reqProf = 85,  tier = 5, gain = 5.5, hits = 5, color = Color3.fromRGB(140, 126, 102) },
+	Acacia        = { key = "Acacia",         label = "Acacia",         itemId = "AcaciaLog",   reqProf = 45,  tier = 4, gain = 4.0, hits = 5, color = Color3.fromRGB(217, 130, 88) },
+	Birch         = { key = "Birch",          label = "Birch",          itemId = "BirchLog",    reqProf = 35,  tier = 3, gain = 4.0, hits = 5, color = Color3.fromRGB(232, 226, 210) },
+	Oak           = { key = "Oak",            label = "Oak",            itemId = "OakLog",      reqProf = 20,  tier = 2, gain = 3.0, hits = 5, color = Color3.fromRGB(176, 128, 82) },
+	Pine          = { key = "Pine",           label = "Pine",           itemId = "PineLog",     reqProf = 0,   tier = 1, gain = 2.0, hits = 4, color = Color3.fromRGB(196, 150, 96) },
+}
+
+ClientCtx.BAZAAR_WOOD_KEYS = {
+	"AncientBark",
+	"ElderBark",
+	"AcaciaLog",
+	"BirchLog",
+	"OakLog",
+	"PineLog",
+}
+
+ClientCtx.BAZAAR_WOOD_WHITELIST = {}
+for _, k in ipairs(ClientCtx.BAZAAR_WOOD_KEYS) do
+	ClientCtx.BAZAAR_WOOD_WHITELIST[k] = true
 end
 
 ClientCtx.MarketPrices = {
@@ -2182,11 +2263,12 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	end
 
 	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24
+	local maxAllowed = (type(speedOpt) == "number" and speedOpt > 24) and 26 or 24
 	local cap = ms.speedCap
 	if type(cap) == "number" and cap > 0 then
-		baseSpeed = math.min(baseSpeed, cap)
+		baseSpeed = math.min(baseSpeed, (maxAllowed > 24 and cap >= 24) and maxAllowed or cap)
 	end
-	baseSpeed = math.clamp(baseSpeed, 14, 24)
+	baseSpeed = math.clamp(baseSpeed, 14, maxAllowed)
 	ms.effectiveSpeed = baseSpeed
 
 	setPhysicsHold("Glide", true)

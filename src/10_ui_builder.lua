@@ -46,8 +46,16 @@ do (function()
 		S.gather.autoDismount     = true
 		S.gather.patrolSpots      = true
 		S.gather.bazaarMinFloor   = 0
+		S.chop.autoStrike         = true
+		S.chop.autoMoveToNode     = true
+		S.chop.maxRange           = 800
+		S.chop.autoDismount       = true
+		S.chop.patrolSpots        = true
+		S.chop.bazaarMinFloor     = 0
 		S.esp.oreShowPrice        = true
 		S.esp.oreShowChams        = true
+		S.esp.treeShowPrice       = true
+		S.esp.treeShowChams       = true
 		S.fish.autoCast           = true
 		S.fish.autoHook           = true
 		S.fish.autoReel           = true
@@ -690,6 +698,23 @@ do (function()
 			syncingOreEsp = false
 		end
 
+		local syncingTreeEsp = false
+		local function setTreeEspEnabled(val)
+			if syncingTreeEsp then return end
+			syncingTreeEsp = true
+			S.esp.trees = val and true or false
+			local T = Library and Library.Toggles
+			if T then
+				if T.EspTrees and T.EspTrees.Value ~= S.esp.trees then
+					pcall(T.EspTrees.SetValue, T.EspTrees, S.esp.trees)
+				end
+				if T.QuickTreeEsp and T.QuickTreeEsp.Value ~= S.esp.trees then
+					pcall(T.QuickTreeEsp.SetValue, T.QuickTreeEsp, S.esp.trees)
+				end
+			end
+			syncingTreeEsp = false
+		end
+
 		-- ====================================================================
 		-- 5. WORLD -> MINING & MARKET (CLEAN AUTO MINE, ORE ESP & BAZAAR)
 		-- ====================================================================
@@ -706,6 +731,7 @@ do (function()
 					if v then
 						local T = ClientCtx.Toggles
 						if S.fish.enabled and T.FishEnabled then pcall(T.FishEnabled.SetValue, T.FishEnabled, false) end
+						if S.chop.enabled and T.ChopEnabled then pcall(T.ChopEnabled.SetValue, T.ChopEnabled, false) end
 						if S.farm.enabled and T.FarmEnabled then pcall(T.FarmEnabled.SetValue, T.FarmEnabled, false) end
 						if S.level.enabled and T.LevelEnabled then pcall(T.LevelEnabled.SetValue, T.LevelEnabled, false) end
 						if S.quest.enabled and T.QuestEnabled then pcall(T.QuestEnabled.SetValue, T.QuestEnabled, false) end
@@ -811,6 +837,103 @@ do (function()
 		end
 
 		-- ====================================================================
+		-- 5L. WORLD -> LUMBERING (ADAPTIVE AUTO CHOP, TREE ESP & BAZAAR WOOD)
+		-- ====================================================================
+		do
+			local tab = modWorld:AddSubTab("Lumbering", "axe", "Adaptive Auto Chop, Tree ESP & Bazaar wood selling")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Chop",        IconName = "axe",   Description = "Smart tree adaptation, SpiritTree skip, anti-stuck patrol & aggro evade" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Tree ESP & Market", IconName = "coins", Description = "Logs/Bark ESP & automated Bazaar wood selling" })
+
+			local tgChop = gbL:AddToggle("ChopEnabled", {
+				Text = "Auto Chop", Default = S.chop.enabled,
+				Tooltip = "Adapts automatically to choppable trees on your floor and skips stuck/unreachable trees.",
+				Callback = function(v)
+					S.chop.enabled = v
+					if v then
+						local T = ClientCtx.Toggles
+						if S.gather.enabled and T.GatherEnabled then pcall(T.GatherEnabled.SetValue, T.GatherEnabled, false) end
+						if S.fish.enabled and T.FishEnabled then pcall(T.FishEnabled.SetValue, T.FishEnabled, false) end
+						if S.farm.enabled and T.FarmEnabled then pcall(T.FarmEnabled.SetValue, T.FarmEnabled, false) end
+						if S.level.enabled and T.LevelEnabled then pcall(T.LevelEnabled.SetValue, T.LevelEnabled, false) end
+						if S.quest.enabled and T.QuestEnabled then pcall(T.QuestEnabled.SetValue, T.QuestEnabled, false) end
+					else
+						if ClientCtx.ChopState then
+							ClientCtx.ChopState.status = "Idle"
+							ClientCtx.ChopState.targetLabel = "-"
+						end
+						ClientCtx.cancelMove()
+					end
+				end,
+			})
+			ClientCtx.Toggles.ChopEnabled = tgChop
+			tgChop:AddKeyPicker("ChopKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Chop" })
+
+			gbL:AddToggle("ChopBuyTool", {
+				Text = "Allow axe purchases this session", Default = false,
+				Callback = function(v) S.chop.autoBuyTool = v end,
+			})
+			gbL:AddDropdown("ChopMode", {
+				Text = "Chop Mode", Default = S.chop.chopMode or "Smart Trees (Auto Train)",
+				Values = { "Smart Trees (Auto Train)", "Target Trees Only" },
+				Tooltip = "Smart Trees adapts down to trainable Pine/Oak/Birch when target trees are locked or missing",
+				Callback = function(v) S.chop.chopMode = v end,
+			})
+			bindMulti(gbL, "ChopTreesFilter", "Target Trees", S.chop, "selectedTrees", ClientCtx.WOOD_KEYS_ORDER, "Select which trees Auto Chop targets")
+			gbL:AddDropdown("ChopPriority", {
+				Text = "Priority", Default = S.chop.priorityMode or "High-Value Trees",
+				Values = { "High-Value Trees", "Best Lumbering XP", "Nearest Tree" },
+				Callback = function(v) S.chop.priorityMode = v end,
+			})
+			gbL:AddToggle("ChopAvoidDanger", {
+				Text = "Avoid Danger Areas (Mobs)", Default = S.chop.avoidDanger ~= false,
+				Tooltip = "Skips trees inside mob aggro zones and retreats rapidly if ambushed",
+				Callback = function(v) S.chop.avoidDanger = v end,
+			})
+
+			gbL:AddDivider("Session")
+			ui.lblChopStatus = gbL:AddLabel("Idle · Lumbering Lv.0", true)
+			ui.lblChopBag    = gbL:AddLabel("Sell Queue: Empty", true)
+
+			gbR:AddToggle("QuickTreeEsp", {
+				Text = "Tree ESP (Logs & Barks)", Default = S.esp.trees,
+				Tooltip = "Color-coded 3D Chams, live Bazaar prices & danger tags (synced with Player -> Visuals)",
+				Callback = function(v) setTreeEspEnabled(v) end,
+			})
+
+			gbR:AddDivider("Bazaar Auto Seller")
+			local tgChopBaz = gbR:AddToggle("ChopBazaarAutoSell", {
+				Text = "Auto Sell Wood at Bazaar", Default = S.chop.autoBazaarSell,
+				Tooltip = "Automatically glides to nearest Bazaar Broker & lists checked logs/bark when stack reaches threshold",
+				Callback = function(v) S.chop.autoBazaarSell = v end,
+			})
+			gbR:AddSlider("ChopBazaarTriggerCount", {
+				Text = "Sell at Stack", Default = math.clamp(tonumber(S.chop.bazaarTriggerCnt) or 15, 10, 100), Min = 10, Max = 100, Rounding = 0, Suffix = " wood",
+				Tooltip = "Minimum per-log/bark bag count (10-100) before Auto Sell goes to Bazaar",
+				Callback = function(v) S.chop.bazaarTriggerCnt = v end,
+			})
+			local depChopBaz = gbR:AddDependencyBox()
+			depChopBaz:SetupDependencies({ { tgChopBaz, true } })
+			depChopBaz:AddSlider("ChopBazaarUndercut", {
+				Text = "Undercut Market", Default = S.chop.bazaarUndercut or 1, Min = 0, Max = 25, Rounding = 0, Suffix = " Col",
+				Tooltip = "Lists each log/bark at (lowest Bazaar unit price - undercut), guarded by safe anti-dump floor",
+				Callback = function(v) S.chop.bazaarUndercut = v end,
+			})
+			bindMulti(gbR, "ChopBazaarSellItems", "Market Wood", S.chop, "bazaarItems", ClientCtx.BAZAAR_WOOD_KEYS, "Whitelisted logs/bark to list on Bazaar")
+			gbR:AddButton({ Text = "Sell Wood Now", Func = function()
+				if type(ClientCtx.runBazaarWoodSell) == "function" then
+					task.spawn(function()
+						local ok, msg = ClientCtx.runBazaarWoodSell(true)
+						notify("Bazaar", tostring(msg or (ok and "Listed wood!" or "Nothing listed")), 3.5)
+					end)
+				end
+			end })
+
+			gbR:AddDivider("Market")
+			ui.lblWoodBazaarPrices = gbR:AddLabel("Lowest: Syncing...", true)
+			ui.lblWoodBazaarStatus = gbR:AddLabel("Bazaar: Syncing · Slots unknown", true)
+		end
+
+		-- ====================================================================
 		-- 5A. WORLD -> FISHING (100% PERFECT CATCH, COOKING & DISCORD WEBHOOK)
 		-- ====================================================================
 		do
@@ -826,6 +949,7 @@ do (function()
 					if v then
 						local T = ClientCtx.Toggles
 						if S.gather.enabled and T.GatherEnabled then pcall(T.GatherEnabled.SetValue, T.GatherEnabled, false) end
+						if S.chop.enabled and T.ChopEnabled then pcall(T.ChopEnabled.SetValue, T.ChopEnabled, false) end
 					end
 				end,
 			})
@@ -1142,6 +1266,15 @@ do (function()
 			local depOreEsp = gbL:AddDependencyBox()
 			depOreEsp:SetupDependencies({ { tgOreEsp, true } })
 			bindMulti(depOreEsp, "EspOreTargets", "Ore Types", S.esp, "oreTargets", ClientCtx.ORE_KEYS_ORDER, "Defaults to Red Iron Ore, Iron Ore & Silver Ore")
+
+			local tgTreeEsp = gbL:AddToggle("EspTrees", {
+				Text = "Tree ESP (Logs & Barks)", Default = S.esp.trees,
+				Tooltip = "Highlights choppable trees with 3D Chams, live Bazaar prices & danger zone warnings",
+				Callback = function(v) setTreeEspEnabled(v) end,
+			})
+			local depTreeEsp = gbL:AddDependencyBox()
+			depTreeEsp:SetupDependencies({ { tgTreeEsp, true } })
+			bindMulti(depTreeEsp, "EspTreeTargets", "Tree Types", S.esp, "treeTargets", ClientCtx.WOOD_KEYS_ORDER, "Select which trees Tree ESP displays")
 
 			bindFlags(gbL, "EspStyle", "ESP Elements", S.esp, {
 				{ "2D Boxes", "boxes" },
@@ -1561,6 +1694,61 @@ do (function()
 							local slots = b.slotsFresh and ("%d/%d"):format(b.activeListings, b.maxListings) or "unknown"
 							setLbl(ui.lblBazaarStatus, ("Bazaar: %s · Slots %s%s"):format(st, slots, listedTxt))
 						end
+					elseif activeName == "Lumbering" then
+						local function fmtCol(n)
+							local s = tostring(math.floor(tonumber(n) or 0))
+							local k
+							repeat s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2") until k == 0
+							return s
+						end
+						if ClientCtx.ChopState then
+							local c = ClientCtx.ChopState
+							local lLv = tonumber(LocalPlayer:GetAttribute("LumberingSkill")) or 0
+							local totS = (c.perfects or 0) + (c.misses or 0)
+							local st = tostring(c.status or "Idle")
+							local base = ("%s · Lumbering Lv.%d · %d chopped"):format(st, lLv, c.gathered or 0)
+							if totS > 0 then
+								base = base .. (" (%d%% perf)"):format(math.floor(((c.perfects or 0) / totS) * 100))
+							end
+							setLbl(ui.lblChopStatus, base)
+						end
+						if type(ClientCtx.getBagWoodSummary) == "function" then
+							local _, sellEstCol, sellCounts = ClientCtx.getBagWoodSummary()
+							local shortNames = {
+								AncientBark = "Ancient", ElderBark = "Elder", AcaciaLog = "Acacia",
+								BirchLog = "Birch", OakLog = "Oak", PineLog = "Pine",
+							}
+							local parts = {}
+							for _, k in ipairs(ClientCtx.BAZAAR_WOOD_KEYS or {}) do
+								local q = sellCounts and sellCounts[k] or 0
+								if q > 0 then
+									parts[#parts + 1] = ("%d %s"):format(q, shortNames[k] or k)
+								end
+							end
+							if #parts > 0 then
+								local estTxt = sellEstCol > 0 and (" (~" .. fmtCol(sellEstCol) .. " Col)") or ""
+								setLbl(ui.lblChopBag, "Sell Queue: " .. table.concat(parts, ", ") .. estTxt)
+							else
+								setLbl(ui.lblChopBag, "Sell Queue: Empty (0 Col)")
+							end
+						end
+						local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items or {}
+						local function pStr(id)
+							local e = mp[id]
+							return (e and tonumber(e.lowest) and e.lowest > 0) and (fmtCol(e.lowest) .. "c") or "-"
+						end
+						if ClientCtx.MarketPrices and (ClientCtx.MarketPrices.updatedAt or 0) > 0 then
+							setLbl(ui.lblWoodBazaarPrices, ("Lowest: Acacia %s · Birch %s · Oak %s · Pine %s"):format(pStr("AcaciaLog"), pStr("BirchLog"), pStr("OakLog"), pStr("PineLog")))
+						else
+							setLbl(ui.lblWoodBazaarPrices, "Lowest: Syncing live Bazaar...")
+						end
+						if ClientCtx.BazaarState then
+							local b = ClientCtx.BazaarState
+							local st = tostring(b.status or "Syncing")
+							local listedTxt = (b.totalListedCol or 0) > 0 and (" · Listed " .. fmtCol(b.totalListedCol) .. " Col") or ""
+							local slots = b.slotsFresh and ("%d/%d"):format(b.activeListings, b.maxListings) or "unknown"
+							setLbl(ui.lblWoodBazaarStatus, ("Bazaar: %s · Slots %s%s"):format(st, slots, listedTxt))
+						end
 					elseif activeName == "Fishing" then
 						if ClientCtx.FishState then
 							local f = ClientCtx.FishState
@@ -1620,6 +1808,7 @@ do (function()
 				if S.quest.enabled then activeTags[#activeTags + 1] = "Quest" end
 				if S.parry.enabled then activeTags[#activeTags + 1] = "Parry" end
 				if S.gather.enabled then activeTags[#activeTags + 1] = (tostring(S.gather.mineMode or "") == "All Gathering") and "Gather" or "Mine" end
+				if S.chop.enabled then activeTags[#activeTags + 1] = "Chop" end
 				if S.fish.enabled then activeTags[#activeTags + 1] = "Fish" end
 				if S.tame.enabled then activeTags[#activeTags + 1] = "Tame" end
 
