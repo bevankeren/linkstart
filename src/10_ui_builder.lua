@@ -1175,20 +1175,26 @@ do (function()
 			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
 			gbR:AddDivider("Server")
-			ui.lblServerPing = gbR:AddLabel("Current Ping: ... ms", true)
+			ui.lblServerPing = gbR:AddLabel("Server: Syncing...", true)
+			gbR:AddDropdown("HopRegion", {
+				Text = "Preferred Region", Default = S.travel.hopRegion or "Singapore",
+				Values = { "Singapore", "Asia (SG Priority)", "Southeast Asia", "Japan", "Oceania", "Europe", "North America", "Any Region" },
+				Tooltip = "Uses the game's built-in ServerListRequest (real country/region, works on Floor 1/2/3)",
+				Callback = function(v) S.travel.hopRegion = tostring(v or "Singapore") end,
+			})
 			gbR:AddButton({
-				Text = "Hop Best Ping (Nearest Region)",
+				Text = "Hop Preferred Region (Low Pop)",
 				DoubleClick = true,
-				Tooltip = "Uses Roblox GeoIP matchmaking (e.g. Singapore ~50-80ms) instead of foreign low-pop servers",
-				Func = function() ClientCtx.hopServer("nearest_region") end,
+				Tooltip = "Uses Link Start's in-game Server List to join the lowest-player server in your selected region (default: Singapore, SG -> SEA/Asia fallback)",
+				Func = function() ClientCtx.hopServer("ingame_region") end,
 			})
 			gbR:AddButton({ Text = "Server Hop", DoubleClick = true, Func = function() ClientCtx.hopServer() end })
 				:AddButton({ Text = "Rejoin Server", DoubleClick = true, Func = function() ClientCtx.rejoinServer() end })
 			gbR:AddButton({
-				Text = "Hop Low Pop (Public API)",
+				Text = "Hop Roblox Matchmaker",
 				DoubleClick = true,
-				Tooltip = "Lowest player count on same floor (Roblox API does not expose server country; use Best Ping button for SG)",
-				Func = function() ClientCtx.hopServer("lowest_ping") end,
+				Tooltip = "Fallback: native Roblox GeoIP Teleport without picking a specific server",
+				Func = function() ClientCtx.hopServer("nearest_region") end,
 			})
 		end
 
@@ -1876,8 +1882,9 @@ do (function()
 						setLbl(ui.lblLevelRate, ("Net: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
 						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
 					elseif activeName == "Travel" and ui.lblServerPing then
-						local tag = (pingMs <= 110) and "Good (Regional)" or ((pingMs <= 200) and "Medium" or "High (Foreign - use Best Ping)")
-						setLbl(ui.lblServerPing, ("Current Ping: %dms · %s"):format(pingMs, tag))
+						local sName = tostring(Workspace:GetAttribute("ServerName") or "Aincrad")
+						local sReg = tostring(Workspace:GetAttribute("ServerRegion") or "Unknown")
+						setLbl(ui.lblServerPing, ("%s · %s · %dms"):format(sName, sReg, pingMs))
 					end
 
 					if ui.lblBossStatus then

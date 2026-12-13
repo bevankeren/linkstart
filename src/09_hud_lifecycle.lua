@@ -113,8 +113,160 @@ do
 
 	local hopInFlightUntil = 0
 	local hopCandidates = {}
+	local hopInGameCandidates = {}
 	local hopTried = {}
 	local hopFailHooked = false
+	local hopInGameFailHooked = false
+
+	-- Country & continent normalization matching official ServersClient.luau (PlaceVersion 4304)
+	local ISO_TO_COUNTRY = {
+		SG = "Singapore", ID = "Indonesia", MY = "Malaysia", TH = "Thailand", VN = "Vietnam", PH = "Philippines",
+		JP = "Japan", KR = "South Korea", CN = "China", HK = "Hong Kong", TW = "Taiwan", IN = "India",
+		AU = "Australia", NZ = "New Zealand",
+		US = "USA", CA = "Canada", MX = "Mexico", BR = "Brazil", AR = "Argentina", CL = "Chile",
+		GB = "UK", UK = "UK", DE = "Germany", FR = "France", NL = "Netherlands", IE = "Ireland",
+		ES = "Spain", PT = "Portugal", IT = "Italy", PL = "Poland", SE = "Sweden", NO = "Norway",
+		FI = "Finland", DK = "Denmark", CH = "Switzerland", AT = "Austria", BE = "Belgium", CZ = "Czech Republic",
+		RU = "Russia", TR = "Turkey", AE = "UAE", SA = "Saudi Arabia", ZA = "South Africa",
+	}
+	local COUNTRY_ALIASES = {
+		["United States"] = "USA", ["United States of America"] = "USA",
+		["United Kingdom"] = "UK", ["Great Britain"] = "UK",
+		["The Netherlands"] = "Netherlands", ["Republic of Korea"] = "South Korea",
+		Korea = "South Korea", ["Russian Federation"] = "Russia",
+		Czechia = "Czech Republic", ["Viet Nam"] = "Vietnam", ["United Arab Emirates"] = "UAE",
+	}
+	local SEA_COUNTRIES = {
+		Singapore = true, Malaysia = true, Indonesia = true, Thailand = true, Vietnam = true, Philippines = true, Cambodia = true,
+	}
+	local ASIA_COUNTRIES = {
+		Singapore = true, Malaysia = true, Indonesia = true, Thailand = true, Vietnam = true, Philippines = true, Cambodia = true,
+		Japan = true, ["South Korea"] = true, China = true, ["Hong Kong"] = true, Taiwan = true, India = true,
+		Pakistan = true, Bangladesh = true, ["Sri Lanka"] = true, Kazakhstan = true, Mongolia = true,
+	}
+	local OCEANIA_COUNTRIES = { Australia = true, ["New Zealand"] = true, Fiji = true, Guam = true }
+	local EUROPE_COUNTRIES = {
+		UK = true, Germany = true, France = true, Netherlands = true, Ireland = true, Spain = true, Portugal = true,
+		Italy = true, Poland = true, Sweden = true, Norway = true, Finland = true, Denmark = true, Switzerland = true,
+		Austria = true, Belgium = true, ["Czech Republic"] = true, Romania = true, Hungary = true, Greece = true,
+		Ukraine = true, Russia = true, Bulgaria = true, Croatia = true, Serbia = true, Slovakia = true, Slovenia = true,
+		Estonia = true, Latvia = true, Lithuania = true, Luxembourg = true, Iceland = true,
+	}
+	local NA_COUNTRIES = {
+		USA = true, Canada = true, Mexico = true, ["Costa Rica"] = true, Panama = true, Guatemala = true, ["Puerto Rico"] = true,
+	}
+
+	local function parseServerCountry(regionText)
+		if type(regionText) ~= "string" then return nil end
+		local tail = regionText:match(",%s*([^,]+)$") or regionText
+		tail = tail:gsub("^%s+", ""):gsub("%s+$", "")
+		if tail == "" or tail == "—" or tail == "-" then return nil end
+		if tail:match("^%u%u$") then
+			return ISO_TO_COUNTRY[tail] or tail
+		end
+		return COUNTRY_ALIASES[tail] or tail
+	end
+
+	local function getRegionTier(country, regionText, prefRegion)
+		local pref = tostring(prefRegion or "Singapore")
+		local rLow = type(regionText) == "string" and regionText:lower() or ""
+		local isSG = (country == "Singapore") or (rLow:find("singapore", 1, true) ~= nil)
+		if pref == "Any Region" then
+			return 0
+		elseif pref == "Singapore" then
+			if isSG then return 0 end
+			if country and SEA_COUNTRIES[country] then return 1 end
+			if country and ASIA_COUNTRIES[country] then return 2 end
+			if country and OCEANIA_COUNTRIES[country] then return 3 end
+			return 4
+		elseif pref == "Asia (SG Priority)" then
+			if isSG then return 0 end
+			if country and SEA_COUNTRIES[country] then return 1 end
+			if country and ASIA_COUNTRIES[country] then return 2 end
+			if country and OCEANIA_COUNTRIES[country] then return 3 end
+			return 4
+		elseif pref == "Southeast Asia" then
+			if isSG then return 0 end
+			if country and SEA_COUNTRIES[country] then return 0 end
+			if country and ASIA_COUNTRIES[country] then return 1 end
+			if country and OCEANIA_COUNTRIES[country] then return 2 end
+			return 3
+		elseif pref == "Japan" then
+			if country == "Japan" or rLow:find("tokyo", 1, true) or rLow:find("japan", 1, true) then return 0 end
+			if country and ASIA_COUNTRIES[country] then return 1 end
+			return 2
+		elseif pref == "Oceania" then
+			if country and OCEANIA_COUNTRIES[country] then return 0 end
+			if isSG or (country and SEA_COUNTRIES[country]) then return 1 end
+			return 2
+		elseif pref == "Europe" then
+			if country and EUROPE_COUNTRIES[country] then return 0 end
+			return 1
+		elseif pref == "North America" then
+			if country and NA_COUNTRIES[country] then return 0 end
+			return 1
+		end
+		return 0
+	end
+
+	-- Pure helper (unit-testable): filter and rank in-game ServerListRequest rows by preferred region + lowest population
+	local function rankInGameServers(servers, prefRegion, triedMap)
+		local ranked = {}
+		if type(servers) ~= "table" then return ranked end
+		for _, srv in ipairs(servers) do
+			if type(srv) == "table" and srv.id ~= nil and srv.here ~= true then
+				local idStr = tostring(srv.id)
+				local players = tonumber(srv.players) or 0
+				local maxP = tonumber(srv.max) or 0
+				local isFull = (maxP > 0 and players >= maxP)
+				if not isFull and not (triedMap and triedMap[idStr]) then
+					local regionStr = type(srv.region) == "string" and srv.region or ""
+					local country = parseServerCountry(regionStr)
+					local tier = getRegionTier(country, regionStr, prefRegion)
+					ranked[#ranked + 1] = {
+						id = srv.id,
+						idStr = idStr,
+						name = type(srv.name) == "string" and srv.name or ("Server " .. idStr),
+						region = regionStr ~= "" and regionStr or "Unknown",
+						country = country or "Unknown",
+						players = players,
+						max = maxP,
+						started = tonumber(srv.started) or 0,
+						tier = tier,
+					}
+				end
+			end
+		end
+		table.sort(ranked, function(a, b)
+			if a.tier ~= b.tier then return a.tier < b.tier end
+			if a.players ~= b.players then return a.players < b.players end
+			return a.started > b.started
+		end)
+		return ranked
+	end
+	ClientCtx.rankInGameServers = rankInGameServers
+	ClientCtx.parseServerCountry = parseServerCountry
+
+	local function tryNextInGameHopTarget()
+		local rem = LS.getRemotes()
+		local slReq = rem and rem.ServerListRequest
+		if not slReq then return false end
+		while #hopInGameCandidates > 0 do
+			local pick = table.remove(hopInGameCandidates, 1)
+			if pick and not hopTried[pick.idStr] then
+				hopTried[pick.idStr] = true
+				notify("Server Hop", ("Joining %s (%s · %d/%d)..."):format(pick.name, pick.region, pick.players, pick.max), 4)
+				local ok, res, msg = pcall(slReq.InvokeServer, slReq, "Join", pick.id)
+				if ok and res == true then
+					hopInFlightUntil = os.clock() + 18
+					return true
+				elseif ok and type(msg) == "string" and msg ~= "" then
+					notify("Server Hop", ("Join %s refused (%s), trying next..."):format(pick.name, msg), 2.5)
+				end
+			end
+		end
+		return false
+	end
 
 	local function tryNextHopTarget()
 		while #hopCandidates > 0 do
@@ -140,36 +292,113 @@ do
 				if teleportResult == Enum.TeleportResult.Unauthorized or (type(errMsg) == "string" and errMsg:lower():find("restricted", 1, true)) then
 					hopCandidates = {}
 					hopInFlightUntil = os.clock() + 2
-					notify("Server Hop", "Sub-place restricted by Roblox: direct hop only works on Floor 1 (start place).", 5)
+					notify("Server Hop", "Sub-place restricted by Roblox: use Hop Preferred Region (in-game ServerList) for Floor 2/3.", 5)
 					return
 				end
 				hopInFlightUntil = os.clock() + 4
 				task.delay(1.0, function()
-					if isAliveEpoch() then tryNextHopTarget() end
+					if isAliveEpoch() then
+						if #hopInGameCandidates > 0 then
+							tryNextInGameHopTarget()
+						else
+							tryNextHopTarget()
+						end
+					end
 				end)
 			end))
 		end
 
-		-- Nearest Region (Best Ping): use Roblox's native GeoIP matchmaker (Teleport without JobId) so Roblox routes to Singapore / closest datacenter instead of a foreign low-pop JobId!
+		if not hopInGameFailHooked then
+			local rem = LS.getRemotes()
+			local slEv = rem and rem.ServerListEvent
+			if slEv and slEv:IsA("RemoteEvent") then
+				hopInGameFailHooked = true
+				ClientCtx.regConn(slEv.OnClientEvent:Connect(function(evName, reasonMsg, deadId, fullId)
+					if not isAliveEpoch() or evName ~= "JoinFailed" then return end
+					if deadId ~= nil then hopTried[tostring(deadId)] = true end
+					if fullId ~= nil then hopTried[tostring(fullId)] = true end
+					if #hopInGameCandidates > 0 then
+						hopInFlightUntil = os.clock() + 4
+						task.delay(0.8, function()
+							if isAliveEpoch() then tryNextInGameHopTarget() end
+						end)
+					else
+						hopInFlightUntil = os.clock() + 1.5
+						if type(reasonMsg) == "string" and reasonMsg ~= "" then
+							notify("Server Hop", "In-game join failed: " .. reasonMsg, 3.5)
+						end
+					end
+				end))
+			end
+		end
+
+		-- Nearest Region (Roblox GeoIP Matchmaker fallback)
 		if mode == "nearest_region" then
-			notify("Server Hop", "Matchmaking to nearest Roblox region (best ping, e.g. Singapore)...", 4)
+			notify("Server Hop", "Matchmaking via Roblox GeoIP (nearest datacenter)...", 4)
 			local thReg = task.spawn(function()
 				if not isAliveEpoch() then return end
 				local okT, errT = pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
 				if not okT then
 					hopInFlightUntil = os.clock() + 2
-					notify("Server Hop", "Nearest-region teleport failed: " .. tostring(errT), 4)
+					notify("Server Hop", "GeoIP teleport failed: " .. tostring(errT), 4)
 				end
 			end)
 			regTask(thReg)
 			return
 		end
 
-		local lowestPingMode = (mode == "lowest_ping")
-		notify("Server Hop", lowestPingMode and "Scanning up to 3 pages for lowest-pop public server (note: Roblox API ping is server-avg, use Nearest Region for SG ping)..." or "Searching for a clean low-pop public server...", 4)
+		local useInGameFirst = (mode ~= "public_api")
+		local prefRegion = (mode == "ingame_region" or mode == "lowest_ping" or mode == nil)
+			and tostring((S.travel and S.travel.hopRegion) or "Singapore")
+			or "Any Region"
+
+		notify("Server Hop", useInGameFirst
+			and ("Querying in-game Server List for %s (lowest pop)..."):format(prefRegion)
+			or "Scanning public Roblox server list...", 3.5)
+
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
 			hopCandidates = {}
+			hopInGameCandidates = {}
+
+			-- 1) PRIMARY: Official in-game ServerListRequest (real Region/Country e.g. Singapore, SG + works on Floor 1, 2 & 3!)
+			if useInGameFirst then
+				local rem = LS.getRemotes()
+				local slReq = rem and rem.ServerListRequest
+				if slReq then
+					local okL, resL = pcall(slReq.InvokeServer, slReq)
+					if not isAliveEpoch() then return end
+					if okL and type(resL) == "table" and type(resL.servers) == "table" and #resL.servers > 0 then
+						local ranked = rankInGameServers(resL.servers, prefRegion, hopTried)
+						-- If every server was tried previously, clear tried cache once and re-rank
+						if #ranked == 0 and next(hopTried) ~= nil then
+							hopTried = {}
+							ranked = rankInGameServers(resL.servers, prefRegion, hopTried)
+						end
+						if #ranked > 0 then
+							-- In generic Server Hop with Any Region, shuffle top low-pop tier slightly so multiple alts spread out
+							if mode == nil and prefRegion == "Any Region" and #ranked > 2 then
+								local poolMax = math.min(#ranked, math.max(4, math.floor(#ranked * 0.35)))
+								for i = poolMax, 2, -1 do
+									local j = math.random(1, i)
+									ranked[i], ranked[j] = ranked[j], ranked[i]
+								end
+							end
+							hopInGameCandidates = ranked
+							local top = ranked[1]
+							if top.tier > 0 and prefRegion ~= "Any Region" then
+								notify("Server Hop", ("No open %s server right now — picking nearest fallback: %s (%d/%d)"):format(prefRegion, top.region, top.players, top.max), 4)
+							end
+							if tryNextInGameHopTarget() then
+								return
+							end
+						end
+					end
+				end
+			end
+
+			-- 2) FALLBACK: Roblox Public Servers HTTP API (only if in-game ServerListRequest unavailable or returned no open servers)
+			local lowestPingMode = (mode == "lowest_ping")
 			local list = {}
 			local seen = {}
 			local cursor = ""
@@ -210,7 +439,6 @@ do
 				end)
 			else
 				table.sort(list, function(a, b) return a.playing < b.playing end)
-				-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
 				local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
 				for i = poolMax, 2, -1 do
 					local j = math.random(1, i)

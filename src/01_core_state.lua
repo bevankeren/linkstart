@@ -333,7 +333,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "1.2",
+	Version        = "2.0",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	AllowInstaKill = true,
 	Epoch          = EPOCH,
@@ -691,6 +691,7 @@ local S = {
 		wallAvoid         = true,              -- Horizontal raycast obstacle avoidance with sticky lateral detour
 		selectedZone      = "F1 North Gate",
 		selectedFloor     = 1,
+		hopRegion         = "Singapore",       -- In-game ServerListRequest preferred region ("Singapore", "Asia (SG Priority)", "Southeast Asia", "Japan", "Oceania", "Europe", "North America", "Any Region")
 	},
 
 	player = {
