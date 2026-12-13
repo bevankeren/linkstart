@@ -123,7 +123,7 @@ end
 -- ============================================================================
 do
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1", version = 4221 }, -- Verified live on Link Start [RELEASE!]
+		[126607615038559] = { floor = "Floor 1", version = 4304 }, -- Verified live on Link Start [RELEASE!]
 		[79696697291467]  = { floor = "Floor 2", version = 2613 }, -- Verified live on Floor 2 [RELEASE!]
 		[95274786237968]  = { floor = "Floor 3", version = 2502 }, -- Verified live on Floor 3 [RELEASE!]
 		[79592993776638]  = { floor = "Floor 4", version = nil },  -- Unverified PlaceVersion
@@ -557,6 +557,7 @@ local S = {
 		perfectBiasMs     = 0,
 		autoMoveToNode    = true,
 		mineMode          = "Smart Ores (Auto Train)", -- "Smart Ores (Auto Train)" | "Target Ores Only" | "All Gathering"
+		routeMode         = "Ore Circuit (Recommended)", -- "Ore Circuit (Recommended)" | "Dynamic Scan"
 		priorityMode      = "High-Value Ores", -- "High-Value Ores" | "Best Mining XP" | "Nearest Node"
 		autoSmeltMode     = "Off",             -- "Off" | "Craft Steel Pickaxe" | "Smelt Ores -> Ingots" | "Smelt Profitable Only"
 		forgeTriggerCnt   = 15,                -- Minimum primary ore/ingot stack (10..100) before Auto Forge triggers
@@ -713,13 +714,22 @@ local S = {
 	},
 
 	esp = {
+		enabled           = true,              -- Master ESP switch (one-click ON/OFF without losing selected categories)
 		mobs              = false,
 		bosses            = false,
 		players           = false,
+		tameables         = false,             -- Tameable familiars & mounts (highlights Friendly rolls)
 		ores              = false,             -- Dedicated Ore ESP (Red Iron Ore, Iron Ore, Silver, Coal, Crystal)
 		trees             = false,             -- Dedicated Tree ESP (Pine, Oak, Birch, Acacia, Elder, Ancient)
-		gathering         = false,
-		drops             = false,
+		herbs             = false,             -- Alchemy herbs (Marigold, Aloe, Mistbell, Moonleaf, Heartroot, etc.)
+		chests            = false,             -- Loot chests (Wooden, Iron, Gilded)
+		gathering         = false,             -- Other uncategorized GatherNodes
+		drops             = false,             -- GroundItems & RareDrops
+		deathBags         = false,             -- Player DeathBags
+		npcs              = false,             -- Friendly/neutral Smiths & Bazaar Brokers on current floor
+		bossDoors         = false,             -- BossDoors & Labyrinth entrances
+		pillStyle         = true,              -- Clean translucent dark pill cards with colored accent strip
+		compactMode       = false,             -- Shorter labels without secondary price/req suffixes
 		boxes             = true,
 		names             = true,
 		distance          = true,
@@ -9961,247 +9971,13 @@ do (function()
 end)() end
 
 -- ============================================================================
--- FLUFFY (LINK START) — 05 TARGET LOCK, AIM ASSIST & OVERLAY
+-- FLUFFY (LINK START) — 05 TARGET PROGRESSION (AIM TAB REMOVED IN QOL UPDATE)
 -- ============================================================================
 do
-	local Players          = game:GetService("Players")
-	local RunService       = game:GetService("RunService")
-	local Workspace        = game:GetService("Workspace")
-	local UserInputService = game:GetService("UserInputService")
-	local CoreGui          = game:GetService("CoreGui")
-	local LocalPlayer      = Players.LocalPlayer
-
-	local S             = ClientCtx.S
-	local isAliveEpoch  = ClientCtx.isAliveEpoch
-	local regConn       = ClientCtx.regConn
-	local regCleanup    = ClientCtx.regCleanup
-	local getChar       = ClientCtx.getChar
-	local getHRP        = ClientCtx.getHRP
-	local isLocalAlive  = ClientCtx.isLocalAlive
-	local getMobCF      = ClientCtx.getMobCF
-	local getMobHP      = ClientCtx.getMobHP
-	local isMobAlive    = ClientCtx.isMobAlive
-	local getMobDisplayName = ClientCtx.getMobDisplayName
-	local getAllMobs     = ClientCtx.getAllMobs
-
-	local LockState = {
-		target     = nil,
-		targetName = "None",
-		aimPos     = nil,
-		dist       = 0,
-		hpPct      = 0,
-	}
-	ClientCtx.LockState = LockState
-
-	local lockGui, fovFrame, reticleFrame, tracerFrame = nil, nil, nil, nil
-	local function ensureLockOverlay()
-		if lockGui and lockGui.Parent then return lockGui end
-		local parent = nil
-		if type(gethui) == "function" then
-			local okH, hui = pcall(gethui)
-			if okH and hui then parent = hui end
-		end
-		if not parent then
-			parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
-		end
-		if not parent then return nil end
-
-		local sg = Instance.new("ScreenGui")
-		sg.Name = "ClientLockOverlay"
-		sg.ResetOnSpawn = false
-		sg.IgnoreGuiInset = true
-		sg.DisplayOrder = 105
-		pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
-		sg.Parent = parent
-		lockGui = sg
-
-		fovFrame = Instance.new("Frame")
-		fovFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-		fovFrame.BackgroundTransparency = 1
-		fovFrame.Visible = false
-		fovFrame.Parent = sg
-		Instance.new("UICorner", fovFrame).CornerRadius = UDim.new(1, 0)
-		local fs = Instance.new("UIStroke", fovFrame)
-		fs.Thickness = 1.4
-		fs.Color = Color3.fromRGB(163, 230, 53)
-		fs.Transparency = 0.35
-
-		reticleFrame = Instance.new("Frame")
-		reticleFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-		reticleFrame.Size = UDim2.fromOffset(10, 10)
-		reticleFrame.BackgroundColor3 = Color3.fromRGB(244, 63, 94)
-		reticleFrame.BorderSizePixel = 0
-		reticleFrame.Visible = false
-		reticleFrame.Parent = sg
-		Instance.new("UICorner", reticleFrame).CornerRadius = UDim.new(1, 0)
-
-		tracerFrame = Instance.new("Frame")
-		tracerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-		tracerFrame.BorderSizePixel = 0
-		tracerFrame.BackgroundColor3 = Color3.fromRGB(163, 230, 53)
-		tracerFrame.BackgroundTransparency = 0.35
-		tracerFrame.Visible = false
-		tracerFrame.Parent = sg
-
-		return sg
+	ClientCtx.LockState = nil
+	if ClientCtx.S and ClientCtx.S.aim then
+		ClientCtx.S.aim.enabled = false
 	end
-
-	regCleanup(function()
-		if lockGui then pcall(function() lockGui:Destroy() end) end
-	end)
-
-	local function findBestAimTarget()
-		local cam = Workspace.CurrentCamera
-		local hrp = getHRP()
-		if not cam or not hrp then return nil end
-
-		local vpCenter = cam.ViewportSize * 0.5
-		local maxFov = tonumber(S.aim.fov) or 240
-		local maxDist = tonumber(S.aim.maxDist) or 150
-		local mode = S.aim.targetMode or "Mobs"
-
-		local bestTarget, bestAimPos, bestDist, bestHpPct, bestScore = nil, nil, 0, 0, math.huge
-
-		if mode == "Mobs" or mode == "Both" then
-			for _, h in ipairs(getAllMobs(maxDist)) do
-				if isMobAlive(h) then
-					local cf = getMobCF(h)
-					if cf then
-						local p = cf.Position + Vector3.new(0, 1.5, 0)
-						local sp, onScr = cam:WorldToViewportPoint(p)
-						if onScr and sp.Z > 0 then
-							local fovD = (Vector2.new(sp.X, sp.Y) - vpCenter).Magnitude
-							local wD = (p - hrp.Position).Magnitude
-							if fovD <= maxFov and wD <= maxDist then
-								local sc = fovD + wD * 0.35
-								if sc < bestScore then
-									local hp, maxHp = getMobHP(h)
-									bestTarget = h
-									bestAimPos = p
-									bestDist = wD
-									bestHpPct = (maxHp > 0) and math.clamp(hp / maxHp * 100, 0, 100) or 100
-									bestScore = sc
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-
-		if mode == "Players" or mode == "Both" then
-			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl ~= LocalPlayer and pl.Character then
-					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
-					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
-					if ph and phum and phum.Health > 0 then
-						local p = ph.Position + Vector3.new(0, 1.2, 0)
-						local sp, onScr = cam:WorldToViewportPoint(p)
-						if onScr and sp.Z > 0 then
-							local fovD = (Vector2.new(sp.X, sp.Y) - vpCenter).Magnitude
-							local wD = (p - hrp.Position).Magnitude
-							if fovD <= maxFov and wD <= maxDist then
-								local sc = fovD + wD * 0.35
-								if sc < bestScore then
-									bestTarget = pl.Character
-									bestAimPos = p
-									bestDist = wD
-									bestHpPct = math.clamp(phum.Health / math.max(phum.MaxHealth, 1) * 100, 0, 100)
-									bestScore = sc
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-
-		return bestTarget, bestAimPos, bestDist, bestHpPct
-	end
-
-	regConn(RunService.RenderStepped:Connect(function()
-		if not isAliveEpoch() then return end
-		local cam = Workspace.CurrentCamera
-		if not cam then return end
-
-		if S.aim.showFov or S.aim.showReticle or S.aim.showTracer then
-			ensureLockOverlay()
-		end
-
-		if fovFrame then
-			if S.aim.enabled and S.aim.showFov then
-				local d = (tonumber(S.aim.fov) or 240) * 2
-				fovFrame.Size = UDim2.fromOffset(d, d)
-				fovFrame.Position = UDim2.fromOffset(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
-				fovFrame.Visible = true
-			else
-				fovFrame.Visible = false
-			end
-		end
-
-		if not S.aim.enabled or not isLocalAlive() then
-			LockState.target = nil
-			LockState.targetName = "None"
-			LockState.aimPos = nil
-			if reticleFrame then reticleFrame.Visible = false end
-			if tracerFrame then tracerFrame.Visible = false end
-			return
-		end
-
-		local t, aimPos, dist, hpPct = findBestAimTarget()
-		LockState.target = t
-		LockState.aimPos = aimPos
-		LockState.dist = dist or 0
-		LockState.hpPct = hpPct or 0
-		LockState.targetName = t and getMobDisplayName(t) or "None"
-
-		if t and aimPos then
-			local aimMode = S.aim.aimMode or "Camera + Face"
-			local smooth = math.clamp(tonumber(S.aim.smoothness) or 0.35, 0.05, 1)
-
-			if aimMode == "Camera + Face" or aimMode == "Camera Lock" then
-				local goalCF = CFrame.lookAt(cam.CFrame.Position, aimPos)
-				cam.CFrame = cam.CFrame:Lerp(goalCF, smooth)
-			end
-			if aimMode == "Camera + Face" or aimMode == "Face Target" then
-				local ch = getChar()
-				local hrp = getHRP(ch)
-				if ch and hrp then
-					local flat = Vector3.new(aimPos.X - hrp.Position.X, 0, aimPos.Z - hrp.Position.Z)
-					if flat.Magnitude > 0.2 then
-						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat.Unit)
-					end
-				end
-			end
-
-			local sp, onScr = cam:WorldToViewportPoint(aimPos)
-			if reticleFrame then
-				if S.aim.showReticle and onScr and sp.Z > 0 then
-					reticleFrame.Position = UDim2.fromOffset(sp.X, sp.Y)
-					reticleFrame.Visible = true
-				else
-					reticleFrame.Visible = false
-				end
-			end
-			if tracerFrame then
-				if S.aim.showTracer and onScr and sp.Z > 0 then
-					local p1 = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y)
-					local p2 = Vector2.new(sp.X, sp.Y)
-					local mid = (p1 + p2) * 0.5
-					local diff = p2 - p1
-					tracerFrame.Size = UDim2.fromOffset(diff.Magnitude, 2)
-					tracerFrame.Position = UDim2.fromOffset(mid.X, mid.Y)
-					tracerFrame.Rotation = math.deg(math.atan2(diff.Y, diff.X))
-					tracerFrame.Visible = true
-				else
-					tracerFrame.Visible = false
-				end
-			end
-		else
-			if reticleFrame then reticleFrame.Visible = false end
-			if tracerFrame then tracerFrame.Visible = false end
-		end
-	end))
 end
 
 -- ============================================================================
@@ -14853,7 +14629,53 @@ do (function()
 	local toolBuyCooldownUntil = 0
 	local lastPatrolIdx = 0
 	local patrolVisitedAt = {}
+	local circuitIdx = nil
+	local circuitFloor = nil
 	local bazaarBusy = false
+
+	-- Curated hardcoded ore cluster circuits (floor-verified flat ground, zero cliff/aggro overlap).
+	-- Floor 1 verified live on place=126607615038559 (PlaceVersion 4304): full lap ~5m matches 300s Iron/Coal respawn.
+	local FLOOR_ORE_CIRCUITS = {
+		[1] = {
+			{ name = "Town Quarry",       pos = Vector3.new(-90, 3, -50),   radius = 105 },
+			{ name = "South-West Meadow", pos = Vector3.new(-347, 4, 196),  radius = 120 },
+			{ name = "Herbalist West",    pos = Vector3.new(-355, 4, 35),   radius = 135 },
+			{ name = "Horunka Trail",     pos = Vector3.new(-325, 5, -215), radius = 145 },
+			{ name = "Boar Fields South", pos = Vector3.new(343, 5, -116),  radius = 140 },
+			{ name = "East Plains",       pos = Vector3.new(430, 7, 30),    radius = 135 },
+			{ name = "Far East Flats",    pos = Vector3.new(595, 5, 25),    radius = 135 },
+			{ name = "South-East Basin",  pos = Vector3.new(295, 5, 175),   radius = 125 },
+		},
+	}
+
+	local function getActiveOreCircuit()
+		if tostring(S.gather.routeMode or "Ore Circuit (Recommended)") ~= "Ore Circuit (Recommended)" then
+			return nil, nil
+		end
+		if tostring(S.gather.mineMode or "Smart Ores (Auto Train)") == "All Gathering" then
+			return nil, nil
+		end
+		local fl = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
+		local c = FLOOR_ORE_CIRCUITS[fl]
+		if type(c) == "table" and #c > 0 then
+			return c, fl
+		end
+		return nil, fl
+	end
+
+	local function pickNearestCircuitIdx(circuit, refPos)
+		if not (circuit and #circuit > 0 and refPos) then return 1 end
+		local bestIdx, bestD = 1, math.huge
+		for i, wp in ipairs(circuit) do
+			local dx, dz = wp.pos.X - refPos.X, wp.pos.Z - refPos.Z
+			local d = math.sqrt(dx * dx + dz * dz)
+			if d < bestD then
+				bestD = d
+				bestIdx = i
+			end
+		end
+		return bestIdx
+	end
 	local lastAutoBazaarAt = 0
 	local lastAutoSmeltAt = 0
 	local bazaarFullCooldownUntil = 0
@@ -15671,7 +15493,7 @@ do (function()
 		return S.gather.selectedOres[spec.key] == true
 	end
 
-	local function pickBestGatherNode()
+	local function pickBestGatherNode(anchorPosOpt, anchorRadiusOpt)
 		local hrp = getHRP()
 		if not hrp then return nil end
 		local now = os.clock()
@@ -15683,6 +15505,7 @@ do (function()
 		local mineOnly = (mMode ~= "All Gathering")
 		local allowTrain = (mMode ~= "Target Ores Only")
 		local avoidDanger = (S.gather.avoidDanger ~= false)
+		local clusterMode = (anchorPosOpt ~= nil and type(anchorRadiusOpt) == "number")
 
 		local allNodes = CollectionService:GetTagged("GatherNode")
 		local snapMobs, snapZones = buildThreatSnapshot()
@@ -15720,25 +15543,36 @@ do (function()
 						if typeOk and profOk then
 							local pv = node:GetPivot().Position
 							local d = (pv - hrp.Position).Magnitude
-							if d <= maxR then
+							local inScope = (d <= maxR)
+							if clusterMode then
+								local dAnchor = flatDist(pv, anchorPosOpt)
+								inScope = (dAnchor <= anchorRadiusOpt) and (math.abs(pv.Y - anchorPosOpt.Y) <= 32)
+							end
+							if inScope then
 								local dInfo = assessPosDanger(pv, snapMobs, snapZones)
 								dangerEspCache[node] = { tag = dInfo.unsafe and (dInfo.reason or "DANGER") or nil, updatedAt = now }
 								if avoidDanger and dInfo.unsafe then
 									skippedUnsafe = skippedUnsafe + 1
 								else
-									local localBonus = (d <= 220 and 160 or 0) + (pv.Y >= 50 and 90 or 0)
 									local sc
-									if prio == "Nearest Node" then
-										sc = -d + dInfo.penalty + (pv.Y >= 50 and 60 or 0)
-									elseif prio == "Best Mining XP" then
-										local gain = (spec and spec.gain) or (kind and tonumber(kind.gain)) or 1
-										local hits = math.max((spec and spec.hits) or (kind and tonumber(kind.hits)) or 4, 1)
-										local valBonus = spec and (spec.tier * 40) or 0
-										sc = (gain / hits) * 520 + valBonus - d * 0.9 + localBonus + dInfo.penalty
-									else -- "High-Value Ores"
+									if clusterMode then
+										-- Inside a circuit cluster: sweep nearest veins first with mild tier tie-breaker
 										local tier = spec and spec.tier or 2
-										local bonus = (spec and spec.tier >= 3) and 120 or 0
-										sc = (tier * 280) + bonus - d + localBonus + dInfo.penalty
+										local tie = (prio == "Nearest Node") and 0 or ((tier - 1) * 18)
+										sc = -d + tie + dInfo.penalty
+									else
+										local localBonus = (d <= 120 and 360 or (d <= 220 and 160 or 0)) + (pv.Y >= 50 and 90 or 0)
+										if prio == "Nearest Node" then
+											sc = -d + dInfo.penalty + (pv.Y >= 50 and 60 or 0)
+										elseif prio == "Best Mining XP" then
+											local gain = (spec and spec.gain) or (kind and tonumber(kind.gain)) or 1
+											local hits = math.max((spec and spec.hits) or (kind and tonumber(kind.hits)) or 4, 1)
+											local valBonus = spec and (spec.tier * 30) or 0
+											sc = (gain / hits) * 420 + valBonus - d * 0.9 + localBonus + dInfo.penalty
+										else -- "High-Value Ores"
+											local tier = spec and spec.tier or 2
+											sc = (tier * 110) - d + localBonus + dInfo.penalty
+										end
 									end
 									if sc > bestScore then
 										bestScore = sc
@@ -15771,38 +15605,50 @@ do (function()
 		return nil, 7, nil, needHigherMining, skippedUnsafe
 	end
 
-	local function computeRockStandCFrame(node, reach, hrpPos)
+	local function computeRockStandCFrame(node, reach, hrpPos, angleOffsetOpt)
 		local pv = node:GetPivot().Position
 		local bbCF, bbSize = node:GetBoundingBox()
 		local dir = Vector3.new(hrpPos.X - pv.X, 0, hrpPos.Z - pv.Z)
-		local unit = (dir.Magnitude > 0.1) and dir.Unit or Vector3.new(0, 0, 1)
+		local baseAng = (dir.Magnitude > 0.1) and math.atan2(dir.Z, dir.X) or 0
+		local sh = type(ClientCtx.getStandHeight) == "function" and ClientCtx.getStandHeight(getChar()) or 2.8
 
 		local parts = {}
 		for _, d in ipairs(node:GetDescendants()) do
 			if d:IsA("BasePart") then parts[#parts + 1] = d end
 		end
-		local standOff = math.clamp(math.min(bbSize.X, bbSize.Z) * 0.5 + 3.2, 2.8, math.max(3.2, reach - 1.0))
-		if #parts > 0 then
-			local rp = RaycastParams.new()
-			rp.FilterType = Enum.RaycastFilterType.Include
-			rp.FilterDescendantsInstances = parts
-			local probeDist = math.max(16, reach + 6)
-			local res = Workspace:Raycast(pv + Vector3.new(0, 1.7, 0) + unit * probeDist, -unit * probeDist, rp)
-			if res then
-				local surfR = Vector2.new(res.Position.X - pv.X, res.Position.Z - pv.Z).Magnitude
-				standOff = math.clamp(surfR + 3.2, 2.5, math.max(3.2, reach - 0.8))
-			end
-		end
+		local baseStandOff = math.clamp(math.min(bbSize.X, bbSize.Z) * 0.5 + 2.8, 2.5, math.max(3.0, reach - 1.1))
+		local angles = angleOffsetOpt and { angleOffsetOpt } or { 0, 0.85, -0.85, 1.7, -1.7, 3.14 }
 
-		local standPos = Vector3.new(pv.X + unit.X * standOff, pv.Y, pv.Z + unit.Z * standOff)
-		if type(ClientCtx.findGroundY) == "function" then
-			local gy = ClientCtx.findGroundY(standPos.X, standPos.Z, math.max(hrpPos.Y, bbCF.Position.Y) + 4)
-			if gy then
-				local sh = type(ClientCtx.getStandHeight) == "function" and ClientCtx.getStandHeight(getChar()) or 2.8
-				standPos = Vector3.new(standPos.X, gy + sh, standPos.Z)
+		local bestCF, bestScore = nil, -math.huge
+		for idx, off in ipairs(angles) do
+			local ang = baseAng + off
+			local unit = Vector3.new(math.cos(ang), 0, math.sin(ang))
+			local standOff = baseStandOff
+			if #parts > 0 then
+				local rp = RaycastParams.new()
+				rp.FilterType = Enum.RaycastFilterType.Include
+				rp.FilterDescendantsInstances = parts
+				local probeDist = math.max(16, reach + 6)
+				local res = Workspace:Raycast(pv + Vector3.new(0, 1.7, 0) + unit * probeDist, -unit * probeDist, rp)
+				if res then
+					local surfR = Vector2.new(res.Position.X - pv.X, res.Position.Z - pv.Z).Magnitude
+					standOff = math.clamp(surfR + 2.7, 2.4, math.max(3.0, reach - 0.9))
+				end
+			end
+			local sx, sz = pv.X + unit.X * standOff, pv.Z + unit.Z * standOff
+			local gy = type(ClientCtx.findGroundY) == "function" and ClientCtx.findGroundY(sx, sz, math.max(hrpPos.Y, bbCF.Position.Y) + 5) or nil
+			local sy = gy and (gy + sh) or (pv.Y + sh)
+			local yGap = math.abs(sy - (pv.Y + sh))
+			local sc = -yGap * 12 - (idx - 1) * 4 - (gy and 0 or 50)
+			if sc > bestScore then
+				bestScore = sc
+				bestCF = CFrame.lookAt(Vector3.new(sx, sy, sz), Vector3.new(pv.X, sy, pv.Z))
+			end
+			if gy and yGap <= 3.0 and idx == 1 then
+				break
 			end
 		end
-		return CFrame.lookAt(standPos, Vector3.new(pv.X, standPos.Y, pv.Z))
+		return bestCF or CFrame.lookAt(Vector3.new(pv.X + math.cos(baseAng) * baseStandOff, pv.Y + sh, pv.Z + math.sin(baseAng) * baseStandOff), pv)
 	end
 
 	local function buildOrePatrolSpots(targetHigherLv)
@@ -17134,6 +16980,7 @@ do (function()
 			if not S.gather.enabled then
 				GS.status = "Idle"
 				GS.targetLabel = "-"
+				circuitIdx = nil
 			end
 			task.wait(0.35)
 			return
@@ -17199,32 +17046,89 @@ do (function()
 			end
 		end
 
-		local node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode()
-		if not node then
-			local spot = getNextOrePatrolSpot(needHigherLv)
-			if spot and S.gather.autoMoveToNode then
-				local hrpP = getHRP()
-				local distSpot = hrpP and math.floor((spot - hrpP.Position).Magnitude) or 0
-				GS.status = ("Patrol Safe Spot (%dm)"):format(distSpot)
-				GS.targetLabel = "Streaming..."
-				moveToCFrame(CFrame.new(spot), nil, function()
-					if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
-					local thr = isPlayerUnderMobThreat()
-					if thr then return true end
-					local streamed = pickBestGatherNode()
-					return streamed ~= nil
-				end)
-				task.wait(0.25)
+		local node, nodeReach, spec, needHigherLv, skippedUnsafe
+		local circuit, curFl = getActiveOreCircuit()
+		if circuit then
+			local hrpC = getHRP()
+			if circuitFloor ~= curFl or circuitIdx == nil or circuitIdx < 1 or circuitIdx > #circuit then
+				circuitFloor = curFl
+				circuitIdx = pickNearestCircuitIdx(circuit, hrpC and hrpC.Position)
+			end
+			local wp = circuit[circuitIdx]
+			-- First look for ready safe veins inside the active cluster waypoint
+			node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode(wp.pos, wp.radius)
+			if not node then
+				local distToWp = hrpC and flatDist(hrpC.Position, wp.pos) or 0
+				if distToWp > 35 and S.gather.autoMoveToNode then
+					-- Not yet at cluster center (veins may still be streaming in): glide directly to waypoint
+					GS.status = ("Circuit [%d/%d] -> %s (%dm)"):format(circuitIdx, #circuit, wp.name, math.floor(distToWp))
+					GS.targetLabel = wp.name
+					moveToCFrame(CFrame.new(wp.pos), nil, function()
+						if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
+						if S.gather.avoidDanger ~= false and isPlayerUnderMobThreat() then return true end
+						local hNow = getHRP()
+						if hNow and flatDist(hNow.Position, wp.pos) <= wp.radius then
+							local streamed = pickBestGatherNode(wp.pos, wp.radius)
+							if streamed ~= nil then return true end
+						end
+						return false
+					end)
+					task.wait(0.18)
+					-- Re-scan once arrived so we mine immediately without skipping this cluster
+					node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode(wp.pos, wp.radius)
+				end
+				if not node then
+					-- Cluster is clear: immediately advance to next hardcoded waypoint in the loop
+					circuitIdx = (circuitIdx % #circuit) + 1
+					local nextWp = circuit[circuitIdx]
+					local hrpN = getHRP()
+					local dNext = hrpN and math.floor(flatDist(hrpN.Position, nextWp.pos)) or 0
+					GS.status = ("Circuit [%d/%d] -> %s (%dm)"):format(circuitIdx, #circuit, nextWp.name, dNext)
+					GS.targetLabel = nextWp.name
+					if S.gather.autoMoveToNode then
+						moveToCFrame(CFrame.new(nextWp.pos), nil, function()
+							if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
+							if S.gather.avoidDanger ~= false and isPlayerUnderMobThreat() then return true end
+							local hNow = getHRP()
+							if hNow and flatDist(hNow.Position, nextWp.pos) <= nextWp.radius then
+								local streamed = pickBestGatherNode(nextWp.pos, nextWp.radius)
+								if streamed ~= nil then return true end
+							end
+							return false
+						end)
+					end
+					task.wait(0.2)
+					return
+				end
+			end
+		else
+			node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode()
+			if not node then
+				local spot = getNextOrePatrolSpot(needHigherLv)
+				if spot and S.gather.autoMoveToNode then
+					local hrpP = getHRP()
+					local distSpot = hrpP and math.floor((spot - hrpP.Position).Magnitude) or 0
+					GS.status = ("Patrol Safe Spot (%dm)"):format(distSpot)
+					GS.targetLabel = "Streaming..."
+					moveToCFrame(CFrame.new(spot), nil, function()
+						if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
+						local thr = isPlayerUnderMobThreat()
+						if thr then return true end
+						local streamed = pickBestGatherNode()
+						return streamed ~= nil
+					end)
+					task.wait(0.25)
+					return
+				end
+				if (skippedUnsafe or 0) > 0 then
+					GS.status = ("Only Dangerous Veins (%d Skipped)"):format(skippedUnsafe)
+				else
+					GS.status = needHigherLv and ("Need Mining Lv." .. tostring(needHigherLv)) or "No Safe Nodes"
+				end
+				GS.targetLabel = "-"
+				task.wait(0.8)
 				return
 			end
-			if (skippedUnsafe or 0) > 0 then
-				GS.status = ("Only Dangerous Veins (%d Skipped)"):format(skippedUnsafe)
-			else
-				GS.status = needHigherLv and ("Need Mining Lv." .. tostring(needHigherLv)) or "No Safe Nodes"
-			end
-			GS.targetLabel = "-"
-			task.wait(0.8)
-			return
 		end
 
 		local needSkill = (spec and "Mining") or tostring((resolveNodeKind(node) and resolveNodeKind(node).skill) or node:GetAttribute("Skill") or "Mining")
@@ -17265,6 +17169,17 @@ do (function()
 
 		hrp = getHRP()
 		ch = getChar()
+		-- Anti-stuck micro-nudge: if glide stopped just outside reach (e.g. clipped rock edge), try one alternate side
+		if hrp and ch and S.gather.autoMoveToNode and node.Parent and node:GetAttribute("Depleted") ~= true
+			and (flatDist(pv, hrp.Position) > (nodeReach + 0.5) or math.abs(hrp.Position.Y - pv.Y) > 13.5)
+			and flatDist(pv, hrp.Position) <= (nodeReach + 12) then
+			local altCF = computeRockStandCFrame(node, nodeReach, hrp.Position, 1.35)
+			moveToCFrame(altCF, nil, function()
+				return (not S.gather.enabled) or isGuardPaused() or (not node.Parent) or (node:GetAttribute("Depleted") == true)
+			end)
+			hrp = getHRP()
+			ch = getChar()
+		end
 		if hrp and ch and flatDist(pv, hrp.Position) <= (nodeReach + 0.5) and math.abs(hrp.Position.Y - pv.Y) <= 13.5 then
 			ensureGatherMountReady(needSkill)
 			ch = getChar()
@@ -17605,6 +17520,17 @@ do (function()
 
 		hrp = getHRP()
 		ch = getChar()
+		-- Anti-stuck micro-nudge: if glide stopped just outside reach (e.g. clipped rock edge), try one alternate side
+		if hrp and ch and S.gather.autoMoveToNode and node.Parent and node:GetAttribute("Depleted") ~= true
+			and (flatDist(pv, hrp.Position) > (nodeReach + 0.5) or math.abs(hrp.Position.Y - pv.Y) > 13.5)
+			and flatDist(pv, hrp.Position) <= (nodeReach + 12) then
+			local altCF = computeRockStandCFrame(node, nodeReach, hrp.Position, 1.35)
+			moveToCFrame(altCF, nil, function()
+				return (not S.gather.enabled) or isGuardPaused() or (not node.Parent) or (node:GetAttribute("Depleted") == true)
+			end)
+			hrp = getHRP()
+			ch = getChar()
+		end
 		if hrp and ch and flatDist(pv, hrp.Position) <= (nodeReach + 0.5) and math.abs(hrp.Position.Y - pv.Y) <= 13.5 then
 			ensureGatherMountReady("Lumbering")
 			ch = getChar()
@@ -18926,6 +18852,9 @@ do (function()
 
 	local lastHealConsumableUntil = 0
 
+	-- Strict HP-heal-only consumable selector:
+	-- Only drinks verified liquid HP-regen potions/tonics (def.liquid ~= nil and def.regen > 0, no buff/food/cure/Tainted*)
+	-- and emergency Healing Crystals (def.crystalHeal > 0) at <= 25% HP. Never consumes Double EXP/Drop, Defense/Strength/Swiftness, Draughts, or buff food.
 	function ClientCtx.useBestHealConsumable(hpPct)
 		local inv = LS.ps("InventoryState")
 		local idata = LS.shared("ItemData")
@@ -18938,42 +18867,37 @@ do (function()
 		local now = os.clock()
 		local pct = tonumber(hpPct) or 100
 		local inCombat = isPlayerInCombat()
-		local bestFood, bestFoodDef, bestFoodRegen = nil, nil, -1
 		local bestPot, bestPotDef, bestPotRegen = nil, nil, -1
 		local bestCrystal, bestCrystalDef, bestCrystalHeal = nil, nil, -1
 
 		for _, item in ipairs(inv.items) do
-			if type(item) == "table" and item.uid and item.id ~= "LifeCrystal" then
+			if type(item) == "table" and item.uid and type(item.id) == "string" and item.id ~= "LifeCrystal" then
 				local def = itemsDef[item.id]
-				if type(def) == "table" and def.life ~= true and def.revive ~= true then
+				if type(def) == "table"
+					and def.kind == "Consumable"
+					and def.food ~= true
+					and def.buff == nil
+					and def.cure ~= true
+					and def.life ~= true
+					and def.revive ~= true
+					and not item.id:match("^Tainted")
+				then
 					local regen = tonumber(def.regen) or 0
 					local cHeal = tonumber(def.crystalHeal) or 0
-					if def.food == true and regen > 0 then
-						-- Spare GrilledCarp (+8 FishingLuck buff) for fishing unless no other heal exists
-						if item.id ~= "GrilledCarp" and regen > bestFoodRegen then
-							bestFood, bestFoodDef, bestFoodRegen = item, def, regen
-						end
-					elseif def.crystal ~= nil and cHeal > 0 then
+					if def.crystal ~= nil and cHeal > 0 then
 						if cHeal > bestCrystalHeal then
 							bestCrystal, bestCrystalDef, bestCrystalHeal = item, def, cHeal
 						end
-					elseif (def.kind == "Consumable" or def.liquid ~= nil) and regen > 0 then
+					elseif def.liquid ~= nil and regen > 0 then
 						if regen > bestPotRegen then
 							bestPot, bestPotDef, bestPotRegen = item, def, regen
-						end
-					elseif def.kind == "Consumable" then
-						local nameStr = tostring(def.name or item.id or ""):lower()
-						if (nameStr:find("heal", 1, true) or nameStr:find("potion", 1, true)) and not nameStr:find("mana", 1, true) and not nameStr:find("stamina", 1, true) then
-							if bestPot == nil then
-								bestPot, bestPotDef, bestPotRegen = item, def, 1
-							end
 						end
 					end
 				end
 			end
 		end
 
-		-- Emergency instant crystal bypasses HoT cooldown at <=25% HP
+		-- Emergency instant Healing Crystal bypasses HoT cooldown at <=25% HP
 		if pct <= 25 and bestCrystal then
 			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", bestCrystal.uid)
 			lastHealConsumableUntil = now + 2.5
@@ -18999,17 +18923,11 @@ do (function()
 			end
 		end
 
-		local pick, pickDef = nil, nil
-		if not inCombat and bestFood then
-			pick, pickDef = bestFood, bestFoodDef
-		elseif bestPot then
-			pick, pickDef = bestPot, bestPotDef
-		end
-		if pick then
-			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", pick.uid)
-			local rTime = tonumber(pickDef and pickDef.regenTime) or 8.0
+		if bestPot then
+			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", bestPot.uid)
+			local rTime = tonumber(bestPotDef and bestPotDef.regenTime) or 8.0
 			lastHealConsumableUntil = now + math.max(3.0, rTime + 0.5)
-			return true, pick.id
+			return true, bestPot.id
 		end
 		return false, nil
 	end
@@ -19170,6 +19088,7 @@ do (function()
 	local espGui = nil
 	local espPool = {}  -- [key] = { box, boxStroke, name, hpBg, hpFill, tracer, active, lastSeen }
 	local chamPool = {} -- [model] = Highlight
+	local MAX_CHAMS = 28 -- Stay safely under Roblox's ~31 simultaneous Highlight ceiling
 
 	local function getEspGui()
 		if espGui and espGui.Parent then return espGui end
@@ -19209,6 +19128,64 @@ do (function()
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Parent = box
 
+		-- Modern translucent dark pill card with left category accent & embedded bottom HP bar
+		local pill = Instance.new("Frame")
+		pill.BackgroundColor3 = Color3.fromRGB(14, 17, 24)
+		pill.BackgroundTransparency = 0.22
+		pill.BorderSizePixel = 0
+		pill.AnchorPoint = Vector2.new(0.5, 1)
+		pill.AutomaticSize = Enum.AutomaticSize.X
+		pill.Size = UDim2.fromOffset(0, 21)
+		pill.Visible = false
+		pill.Parent = parent
+		local pillCorner = Instance.new("UICorner")
+		pillCorner.CornerRadius = UDim.new(0, 5)
+		pillCorner.Parent = pill
+		local pillStroke = Instance.new("UIStroke")
+		pillStroke.Thickness = 1
+		pillStroke.Transparency = 0.35
+		pillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		pillStroke.Parent = pill
+		local accent = Instance.new("Frame")
+		accent.BorderSizePixel = 0
+		accent.Size = UDim2.new(0, 3, 1, 0)
+		accent.Position = UDim2.fromOffset(0, 0)
+		accent.Parent = pill
+		local accentCorner = Instance.new("UICorner")
+		accentCorner.CornerRadius = UDim.new(0, 4)
+		accentCorner.Parent = accent
+
+		local pillText = Instance.new("TextLabel")
+		pillText.BackgroundTransparency = 1
+		pillText.BorderSizePixel = 0
+		pillText.Font = Enum.Font.GothamSemibold
+		pillText.TextSize = 12
+		pillText.TextColor3 = Color3.fromRGB(244, 246, 250)
+		pillText.TextStrokeTransparency = 0.65
+		pillText.TextStrokeColor3 = Color3.new(0, 0, 0)
+		pillText.TextXAlignment = Enum.TextXAlignment.Left
+		pillText.AutomaticSize = Enum.AutomaticSize.X
+		pillText.Size = UDim2.fromOffset(0, 19)
+		pillText.Position = UDim2.fromOffset(7, 0)
+		pillText.Parent = pill
+		local pillPad = Instance.new("UIPadding")
+		pillPad.PaddingRight = UDim.new(0, 7)
+		pillPad.Parent = pill
+
+		local pillHpBg = Instance.new("Frame")
+		pillHpBg.BackgroundColor3 = Color3.fromRGB(25, 29, 38)
+		pillHpBg.BorderSizePixel = 0
+		pillHpBg.Position = UDim2.new(0, 3, 1, -3)
+		pillHpBg.Size = UDim2.new(1, -3, 0, 3)
+		pillHpBg.Visible = false
+		pillHpBg.Parent = pill
+		local pillHpFill = Instance.new("Frame")
+		pillHpFill.BackgroundColor3 = Color3.fromRGB(74, 222, 128)
+		pillHpFill.BorderSizePixel = 0
+		pillHpFill.Size = UDim2.fromScale(1, 1)
+		pillHpFill.Parent = pillHpBg
+
+		-- Fallback plain floating text when Pill Labels style is turned off
 		local name = Instance.new("TextLabel")
 		name.BackgroundTransparency = 1
 		name.BorderSizePixel = 0
@@ -19217,7 +19194,7 @@ do (function()
 		name.TextStrokeTransparency = 0.25
 		name.TextStrokeColor3 = Color3.new(0, 0, 0)
 		name.AnchorPoint = Vector2.new(0.5, 1)
-		name.Size = UDim2.fromOffset(240, 18)
+		name.Size = UDim2.fromOffset(260, 18)
 		name.Visible = false
 		name.Parent = parent
 
@@ -19237,18 +19214,25 @@ do (function()
 
 		local tracer = Instance.new("Frame")
 		tracer.BorderSizePixel = 0
+		tracer.BackgroundTransparency = 0.38
 		tracer.AnchorPoint = Vector2.new(0.5, 0.5)
 		tracer.Visible = false
 		tracer.Parent = parent
 
 		local slot = {
-			box       = box,
-			boxStroke = stroke,
-			name      = name,
-			hpBg      = hpBg,
-			hpFill    = hpFill,
-			tracer    = tracer,
-			active    = false,
+			box        = box,
+			boxStroke  = stroke,
+			pill       = pill,
+			pillStroke = pillStroke,
+			accent     = accent,
+			pillText   = pillText,
+			pillHpBg   = pillHpBg,
+			pillHpFill = pillHpFill,
+			name       = name,
+			hpBg       = hpBg,
+			hpFill     = hpFill,
+			tracer     = tracer,
+			active     = false,
 		}
 		espPool[key] = slot
 		return slot
@@ -19256,7 +19240,7 @@ do (function()
 
 	local function destroySlot(slot)
 		if not slot then return end
-		for _, obj in ipairs({ slot.box, slot.name, slot.hpBg, slot.tracer }) do
+		for _, obj in ipairs({ slot.box, slot.pill, slot.name, slot.hpBg, slot.tracer }) do
 			if obj then pcall(function() obj:Destroy() end) end
 		end
 	end
@@ -19264,6 +19248,7 @@ do (function()
 	local function hideAllESP()
 		for _, slot in pairs(espPool) do
 			if slot.box then slot.box.Visible = false end
+			if slot.pill then slot.pill.Visible = false end
 			if slot.name then slot.name.Visible = false end
 			if slot.hpBg then slot.hpBg.Visible = false end
 			if slot.tracer then slot.tracer.Visible = false end
@@ -19284,6 +19269,7 @@ do (function()
 	end)
 
 	local activeChams = {}
+	local activeChamCount = 0
 
 	local function drawEntitySlot(key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox)
 		local cam = Workspace.CurrentCamera
@@ -19292,21 +19278,22 @@ do (function()
 		if dist > maxD then return end
 
 		if modelForCham and (S.esp.chams or forceCham) then
-			activeChams[modelForCham] = true
-			if not chamPool[modelForCham] or not chamPool[modelForCham].Parent then
-				local chamCount = 0
-				for _ in pairs(chamPool) do chamCount = chamCount + 1 end
-				if chamCount < 45 then
-					local hl = Instance.new("Highlight")
-					hl.Name = "FluffyHighlight"
-					hl.FillColor = col
-					hl.OutlineColor = Color3.new(1, 1, 1)
-					hl.FillTransparency = forceCham and 0.62 or 0.72
-					hl.OutlineTransparency = 0.15
-					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-					hl.Parent = modelForCham
-					chamPool[modelForCham] = hl
-				end
+			if chamPool[modelForCham] and chamPool[modelForCham].Parent then
+				activeChams[modelForCham] = true
+				activeChamCount = activeChamCount + 1
+				chamPool[modelForCham].FillColor = col
+			elseif activeChamCount < MAX_CHAMS then
+				local hl = Instance.new("Highlight")
+				hl.Name = "FluffyHighlight"
+				hl.FillColor = col
+				hl.OutlineColor = Color3.new(1, 1, 1)
+				hl.FillTransparency = forceCham and 0.60 or 0.72
+				hl.OutlineTransparency = 0.15
+				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				hl.Parent = modelForCham
+				chamPool[modelForCham] = hl
+				activeChams[modelForCham] = true
+				activeChamCount = activeChamCount + 1
 			end
 		end
 
@@ -19321,9 +19308,10 @@ do (function()
 		local boxW = scaleH * 0.65
 		local leftX = sp.X - boxW * 0.5
 		local topY = sp.Y - scaleH * 0.4
+		local showBox = (S.esp.boxes == true) and (not hideBox)
 
 		if slot.box then
-			if S.esp.boxes and not hideBox then
+			if showBox then
 				slot.box.Size = UDim2.fromOffset(boxW, scaleH)
 				slot.box.Position = UDim2.fromOffset(leftX, topY)
 				if slot.boxStroke then slot.boxStroke.Color = col end
@@ -19333,25 +19321,46 @@ do (function()
 			end
 		end
 
-		if slot.name then
-			if S.esp.names then
-				local dTxt = S.esp.distance and (" [" .. math.floor(dist) .. "m]") or ""
-				slot.name.Text = labelText .. dTxt
+		local dTxt = S.esp.distance and (" · " .. math.floor(dist) .. "m") or ""
+		local fullText = labelText .. dTxt
+		local anchorY = showBox and (topY - 4) or (sp.Y - 6)
+		local usePill = (S.esp.pillStyle ~= false)
+
+		if S.esp.names then
+			if usePill and slot.pill and slot.pillText then
+				slot.pillText.Text = fullText
+				slot.pillStroke.Color = col
+				slot.accent.BackgroundColor3 = col
+				slot.pill.Position = UDim2.fromOffset(sp.X, anchorY)
+				if hpFrac and S.esp.healthBar and slot.pillHpBg and slot.pillHpFill then
+					local f = math.clamp(hpFrac, 0, 1)
+					slot.pillHpFill.Size = UDim2.fromScale(f, 1)
+					slot.pillHpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
+					slot.pillHpBg.Visible = true
+				elseif slot.pillHpBg then
+					slot.pillHpBg.Visible = false
+				end
+				slot.pill.Visible = true
+				if slot.name then slot.name.Visible = false end
+			elseif slot.name then
+				slot.name.Text = fullText
 				slot.name.TextColor3 = col
-				slot.name.Position = UDim2.fromOffset(sp.X, topY - 2)
+				slot.name.Position = UDim2.fromOffset(sp.X, anchorY)
 				slot.name.Visible = true
-			else
-				slot.name.Visible = false
+				if slot.pill then slot.pill.Visible = false end
 			end
+		else
+			if slot.pill then slot.pill.Visible = false end
+			if slot.name then slot.name.Visible = false end
 		end
 
 		if slot.hpBg and slot.hpFill then
-			if hpFrac and S.esp.healthBar then
+			if hpFrac and S.esp.healthBar and showBox then
 				local f = math.clamp(hpFrac, 0, 1)
 				slot.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
 				slot.hpBg.Size = UDim2.fromOffset(3, scaleH)
 				slot.hpFill.Size = UDim2.fromScale(1, f)
-				slot.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 * (1 - f)), math.floor(220 * f), 80)
+				slot.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
 				slot.hpBg.Visible = true
 			else
 				slot.hpBg.Visible = false
@@ -19364,7 +19373,7 @@ do (function()
 				local dx, dy = sp.X - fx, sp.Y - fy
 				local len = math.sqrt(dx * dx + dy * dy)
 				slot.tracer.Position = UDim2.fromOffset((fx + sp.X) * 0.5, (fy + sp.Y) * 0.5)
-				slot.tracer.Size = UDim2.fromOffset(len, 1.5)
+				slot.tracer.Size = UDim2.fromOffset(len, 1.2)
 				slot.tracer.Rotation = math.deg(math.atan2(dy, dx))
 				slot.tracer.BackgroundColor3 = col
 				slot.tracer.Visible = true
@@ -19374,11 +19383,97 @@ do (function()
 		end
 	end
 
+	-- Throttled caches for static world markers (NPCs & BossDoors) and Tameable mob lookup
+	local cachedNpcMarkers = {}
+	local lastNpcScanAt = 0
+	local cachedBossDoors = {}
+	local lastBossDoorScanAt = 0
+	local tameMobSet = nil
+
+	local function getTameMobSet()
+		if tameMobSet then return tameMobSet end
+		local cat = ClientCtx.TameCatalog
+		if type(cat) == "table" and #cat > 0 then
+			tameMobSet = {}
+			for _, e in ipairs(cat) do
+				if type(e) == "table" and type(e.mobId) == "string" then
+					tameMobSet[e.mobId] = e
+				end
+			end
+		end
+		return tameMobSet
+	end
+
+	local function refreshNpcMarkers(now)
+		if (now - lastNpcScanAt) < 0.75 then return cachedNpcMarkers end
+		lastNpcScanAt = now
+		table.clear(cachedNpcMarkers)
+		local nd = LS.shared("NPCData")
+		local vd = LS.shared("VillagerData")
+		if type(nd) ~= "table" or type(vd) ~= "table" then return cachedNpcMarkers end
+		local curFloor = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
+		local myFaction = tostring(LocalPlayer:GetAttribute("Faction") or "")
+		local vs = LS.ps("VillagerState")
+		local vPosTbl = type(vs) == "table" and type(vs.positions) == "table" and vs.positions or nil
+		for townName, town in pairs(vd) do
+			if type(town) == "table" and type(town.villagers) == "table" and (tonumber(town.floor) or 1) == curFloor then
+				local tFac = type(town.faction) == "string" and town.faction or ""
+				local hostile = (myFaction ~= "" and tFac ~= "" and tFac ~= myFaction)
+				if not hostile then
+					for _, v in ipairs(town.villagers) do
+						local nId = type(v) == "table" and v.id or nil
+						local def = nId and nd[nId]
+						if type(def) == "table" then
+							local isSmith = def.smith == true
+							local isBazaar = type(def.title) == "string" and def.title:lower():find("bazaar", 1, true) ~= nil
+							if isSmith or isBazaar then
+								local pos = vPosTbl and vPosTbl[nId]
+								if typeof(pos) ~= "Vector3" then
+									local cv = Workspace:FindFirstChild("ClientVillagers")
+									local m = cv and cv:FindFirstChild(nId)
+									if m and m:IsA("PVInstance") then pos = m:GetPivot().Position end
+								end
+								if typeof(pos) == "Vector3" then
+									cachedNpcMarkers[#cachedNpcMarkers + 1] = {
+										id = nId,
+										pos = pos,
+										label = isBazaar and ("[BAZAAR] " .. tostring(def.name or nId)) or ("[SMITH] " .. tostring(def.name or nId)),
+										col = isBazaar and Color3.fromRGB(45, 212, 191) or Color3.fromRGB(251, 146, 60),
+									}
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return cachedNpcMarkers
+	end
+
+	local function refreshBossDoorMarkers(now)
+		if (now - lastBossDoorScanAt) < 0.75 then return cachedBossDoors end
+		lastBossDoorScanAt = now
+		table.clear(cachedBossDoors)
+		for _, bd in ipairs(CollectionService:GetTagged("BossDoor")) do
+			if bd:IsA("PVInstance") and bd.Parent then
+				local okP, cf = pcall(function() return bd:GetPivot() end)
+				if okP and typeof(cf) == "CFrame" then
+					cachedBossDoors[#cachedBossDoors + 1] = { inst = bd, pos = cf.Position, label = "[BOSS DOOR]" }
+				end
+			end
+		end
+		return cachedBossDoors
+	end
+
 	local espHidden = true
 	local lastEspPrune = 0
 	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
 		if not isAliveEpoch() then return end
-		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.ores or S.esp.trees or S.esp.gathering or S.esp.drops
+		local anyOn = (S.esp.enabled ~= false) and (
+			S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.tameables
+			or S.esp.ores or S.esp.trees or S.esp.herbs or S.esp.chests or S.esp.gathering
+			or S.esp.drops or S.esp.deathBags or S.esp.npcs or S.esp.bossDoors
+		)
 		if not anyOn then
 			if not espHidden then
 				hideAllESP()
@@ -19389,6 +19484,7 @@ do (function()
 		espHidden = false
 		local frameNow = os.clock()
 		table.clear(activeChams)
+		activeChamCount = 0
 		for _, slot in pairs(espPool) do
 			slot.active = false
 		end
@@ -19397,8 +19493,59 @@ do (function()
 		local cam = Workspace.CurrentCamera
 		local refPos = (hrp and hrp.Position) or (cam and cam.CFrame.Position) or Vector3.zero
 		local maxD = tonumber(S.esp.maxDist) or 600
+		local compact = (S.esp.compactMode == true)
 
-		-- 1. Players (blue + 3D Chams + HP Bar)
+		-- 1. Bosses & Minibosses (highest cham priority, gold)
+		local mobDrawn = nil
+		if S.esp.mobs or S.esp.bosses or S.esp.tameables then
+			mobDrawn = {}
+			local tSet = S.esp.tameables and getTameMobSet() or nil
+			local allMobs = getAllMobs(maxD)
+			for _, h in ipairs(allMobs) do
+				if isMobAlive(h) then
+					local cf = getMobCF(h)
+					if cf then
+						local dist = (cf.Position - refPos).Magnitude
+						local boss = isBossModel(h)
+						local mId = type(ClientCtx.getMobId) == "function" and ClientCtx.getMobId(h) or h:GetAttribute("MobId")
+						local isTame = (tSet ~= nil and type(mId) == "string" and tSet[mId] ~= nil)
+						local isFriendly = h:GetAttribute("Friendly") == true
+						local showAsBoss = boss and S.esp.bosses
+						local showAsTame = (not showAsBoss) and isTame and S.esp.tameables
+						local showAsMob = (not showAsBoss) and (not showAsTame) and (not boss) and S.esp.mobs
+						if showAsBoss or showAsTame or showAsMob then
+							mobDrawn[h] = true
+							local hp, maxHp = getMobHP(h)
+							local frac = (maxHp > 0) and (hp / maxHp) or 1
+							local lv = h:GetAttribute("Level") or h:GetAttribute("MobLevel")
+							local dName = getMobDisplayName(h)
+							local lbl, col, chamM, forceC
+							if showAsBoss then
+								local tag = (h:GetAttribute("Miniboss") == true) and "[MINI] " or "[BOSS] "
+								lbl = tag .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. dName
+								col = Color3.fromRGB(251, 191, 36)
+								chamM = h:IsA("Model") and h or nil
+								forceC = S.esp.chams
+							elseif showAsTame then
+								local tag = isFriendly and "[FRIENDLY] " or "[TAME] "
+								lbl = tag .. dName
+								col = isFriendly and Color3.fromRGB(244, 114, 182) or Color3.fromRGB(56, 189, 248)
+								chamM = (isFriendly and h:IsA("Model")) and h or nil
+								forceC = isFriendly and S.esp.chams
+							else
+								lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. dName
+								col = Color3.fromRGB(248, 113, 113)
+								chamM = nil
+								forceC = false
+							end
+							drawEntitySlot(h, cf.Position, lbl, col, frac, chamM, dist, frameNow, forceC, false)
+						end
+					end
+				end
+			end
+		end
+
+		-- 2. Players (blue + 3D Chams + HP Bar)
 		if S.esp.players then
 			for _, pl in ipairs(Players:GetPlayers()) do
 				if pl ~= LocalPlayer and pl.Character then
@@ -19409,50 +19556,46 @@ do (function()
 						if dist <= maxD then
 							local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
 							local lv = pl:GetAttribute("Level")
-							local lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
-							drawEntitySlot("P_" .. pl.UserId, ph.Position, lbl, Color3.fromRGB(96, 165, 250), frac, pl.Character, dist, frameNow)
+							local lbl = "[PLR] " .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
+							drawEntitySlot("P_" .. pl.UserId, ph.Position, lbl, Color3.fromRGB(96, 165, 250), frac, pl.Character, dist, frameNow, false, false)
 						end
 					end
 				end
 			end
 		end
 
-		-- 2. Mobs & Bosses (gold + Chams for Bosses, red for Mobs, Level + HP Bar)
-		if S.esp.mobs or S.esp.bosses then
-			for _, h in ipairs(getAllMobs(maxD)) do
-				if isMobAlive(h) then
-					local boss = isBossModel(h)
-					if (boss and S.esp.bosses) or ((not boss) and S.esp.mobs) then
-						local cf = getMobCF(h)
-						if cf then
-							local dist = (cf.Position - refPos).Magnitude
-							local hp, maxHp = getMobHP(h)
-							local frac = (maxHp > 0) and (hp / maxHp) or 1
-							local lv = h:GetAttribute("Level") or h:GetAttribute("MobLevel")
-							local lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. getMobDisplayName(h)
-							local col = boss and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(248, 113, 113)
-							local chamModel = (boss and h:IsA("Model")) and h or nil
-							drawEntitySlot(h, cf.Position, lbl, col, frac, chamModel, dist, frameNow)
+		-- 3. Death Bags (bright crimson + AlwaysOnTop Chams)
+		if S.esp.deathBags then
+			local db = Workspace:FindFirstChild("DeathBags")
+			if db then
+				for _, bag in ipairs(db:GetChildren()) do
+					local pos = bag:IsA("BasePart") and bag.Position or (bag:IsA("PVInstance") and bag:GetPivot().Position)
+					if pos then
+						local dist = (pos - refPos).Magnitude
+						if dist <= maxD then
+							drawEntitySlot(bag, pos, "[DEATH BAG] " .. bag.Name, Color3.fromRGB(244, 63, 94), nil, bag:IsA("Model") and bag or nil, dist, frameNow, S.esp.chams, true)
 						end
 					end
 				end
 			end
 		end
 
-		-- 3A. Dedicated Ore & Tree ESP (nearest-first sorted, color-coded per node, AlwaysOnTop Chams, live Bazaar/NPC price)
+		-- 4A. Dedicated Ore & Tree ESP (nearest-first sorted, color-coded per node, AlwaysOnTop Chams, live Bazaar/NPC price)
 		local gatherEspLayers = {
-			{ enabled = S.esp.ores,  specs = ClientCtx.ORE_SPECS,  targets = S.esp.oreTargets,  showPrice = S.esp.oreShowPrice,  showChams = S.esp.oreShowChams,  limit = 35 },
-			{ enabled = S.esp.trees, specs = ClientCtx.WOOD_SPECS, targets = S.esp.treeTargets, showPrice = S.esp.treeShowPrice, showChams = S.esp.treeShowChams, limit = 30 },
+			{ enabled = S.esp.ores,  prefix = "[ORE] ",  specs = ClientCtx.ORE_SPECS,  targets = S.esp.oreTargets,  showPrice = S.esp.oreShowPrice,  showChams = S.esp.oreShowChams,  limit = 32 },
+			{ enabled = S.esp.trees, prefix = "[TREE] ", specs = ClientCtx.WOOD_SPECS, targets = S.esp.treeTargets, showPrice = S.esp.treeShowPrice, showChams = S.esp.treeShowChams, limit = 28 },
 		}
-		local oreDrawn = nil
+		local gatherDrawn = nil
 		local taggedGather = nil
+		local lsd = (S.esp.herbs or S.esp.chests or S.esp.gathering) and LS.shared("LifeSkillData") or nil
+		local lsdNodes = lsd and (lsd.Nodes or lsd.nodes or lsd) or nil
 		for _, layer in ipairs(gatherEspLayers) do
 			if layer.enabled and type(layer.specs) == "table" then
-				oreDrawn = oreDrawn or {}
+				gatherDrawn = gatherDrawn or {}
 				taggedGather = taggedGather or CollectionService:GetTagged("GatherNode")
 				local mySkillLv = tonumber(LocalPlayer:GetAttribute((layer.specs == ClientCtx.WOOD_SPECS) and "LumberingSkill" or "MiningSkill")) or 0
 				local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items
-				local idata = layer.showPrice and LS.shared("ItemData") or nil
+				local idata = (not compact) and layer.showPrice and LS.shared("ItemData") or nil
 				local itemsTbl = idata and type(idata.Items) == "table" and idata.Items or nil
 				local cands = {}
 				for _, node in ipairs(taggedGather) do
@@ -19474,64 +19617,118 @@ do (function()
 				end)
 				for i = 1, math.min(#cands, layer.limit) do
 					local c = cands[i]
-					oreDrawn[c.node] = true
+					gatherDrawn[c.node] = true
 					local spec = c.spec
 					local suffix = ""
-					if layer.showPrice ~= false then
+					if (not compact) and layer.showPrice ~= false then
 						local mInfo = mp and mp[spec.itemId]
 						if mInfo and tonumber(mInfo.lowest) and mInfo.lowest > 0 then
-							suffix = (" ~%dc"):format(math.floor(mInfo.lowest))
+							suffix = (" · ~%dc"):format(math.floor(mInfo.lowest))
 						elseif itemsTbl and itemsTbl[spec.itemId] and tonumber(itemsTbl[spec.itemId].sell) then
-							suffix = (" (%dc NPC)"):format(itemsTbl[spec.itemId].sell)
+							suffix = (" · %dc"):format(itemsTbl[spec.itemId].sell)
 						end
 					end
-					if (spec.reqProf or 0) > mySkillLv then
-						suffix = suffix .. (" [Lv.%d Req]"):format(spec.reqProf)
+					if (not compact) and (spec.reqProf or 0) > mySkillLv then
+						suffix = suffix .. (" [Lv.%d]"):format(spec.reqProf)
 					end
 					local dangerTag = type(ClientCtx.getNodeDangerTag) == "function" and ClientCtx.getNodeDangerTag(c.node) or nil
 					if dangerTag then
-						suffix = suffix .. (" [DANGER: %s]"):format(dangerTag)
+						suffix = suffix .. (compact and " [!]" or (" [! " .. dangerTag .. "]"))
 					end
-					local wantCham = (layer.showChams ~= false)
+					local wantCham = (S.esp.chams ~= false) and (layer.showChams ~= false)
 					local drawCol = dangerTag and Color3.fromRGB(250, 204, 21) or spec.color
-					drawEntitySlot(c.node, c.pos, spec.label .. suffix, drawCol, nil, wantCham and c.node or nil, c.dist, frameNow, wantCham, wantCham)
+					drawEntitySlot(c.node, c.pos, (compact and "" or layer.prefix) .. spec.label .. suffix, drawCol, nil, wantCham and c.node or nil, c.dist, frameNow, wantCham, true)
 				end
 			end
 		end
 
-		-- 3B. General Gathering Nodes (nearest-first sorted, skips nodes already drawn by Ore ESP)
-		if S.esp.gathering then
-			local gcands = {}
-			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
-				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true and not (oreDrawn and oreDrawn[node]) then
+		-- 4B. Herbs (Alchemy), Chests (Looting) & Other Gather Nodes
+		if S.esp.herbs or S.esp.chests or S.esp.gathering then
+			taggedGather = taggedGather or CollectionService:GetTagged("GatherNode")
+			local myAlch = tonumber(LocalPlayer:GetAttribute("AlchemySkill")) or 0
+			local myLoot = tonumber(LocalPlayer:GetAttribute("LootingSkill")) or 0
+			local hCands, cCands, gCands = {}, {}, {}
+			for _, node in ipairs(taggedGather) do
+				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true and not (gatherDrawn and gatherDrawn[node]) then
+					local nid = tostring(node:GetAttribute("Node") or node.Name)
+					local def = type(lsdNodes) == "table" and lsdNodes[nid] or nil
+					local sk = (type(def) == "table" and def.skill) or tostring(node:GetAttribute("Skill") or "")
 					local pv = node:GetPivot()
 					local dist = (pv.Position - refPos).Magnitude
 					if dist <= maxD then
-						gcands[#gcands + 1] = { node = node, pos = pv.Position, dist = dist }
+						if S.esp.chests and (sk == "Looting" or nid:find("Chest", 1, true)) then
+							cCands[#cCands + 1] = { node = node, pos = pv.Position, dist = dist, nid = nid, prof = (type(def) == "table" and tonumber(def.proficiency)) or 0 }
+						elseif S.esp.herbs and sk == "Alchemy" then
+							hCands[#hCands + 1] = { node = node, pos = pv.Position, dist = dist, nid = nid, prof = (type(def) == "table" and tonumber(def.proficiency)) or 0 }
+						elseif S.esp.gathering and sk ~= "Mining" and sk ~= "Lumbering" then
+							gCands[#gCands + 1] = { node = node, pos = pv.Position, dist = dist, nid = nid }
+						end
 					end
 				end
 			end
-			table.sort(gcands, function(a, b) return a.dist < b.dist end)
-			for i = 1, math.min(#gcands, 40) do
-				local c = gcands[i]
-				drawEntitySlot(c.node, c.pos, tostring(c.node:GetAttribute("Node") or c.node.Name), Color3.fromRGB(52, 211, 153), nil, nil, c.dist, frameNow)
+			if #cCands > 0 then
+				table.sort(cCands, function(a, b) return a.dist < b.dist end)
+				for i = 1, math.min(#cCands, 20) do
+					local c = cCands[i]
+					local req = ((not compact) and c.prof > myLoot) and (" [Lv." .. c.prof .. "]") or ""
+					drawEntitySlot(c.node, c.pos, "[CHEST] " .. c.nid .. req, Color3.fromRGB(245, 158, 11), nil, S.esp.chams and c.node or nil, c.dist, frameNow, S.esp.chams, true)
+				end
+			end
+			if #hCands > 0 then
+				table.sort(hCands, function(a, b) return a.dist < b.dist end)
+				for i = 1, math.min(#hCands, 28) do
+					local c = hCands[i]
+					local req = ((not compact) and c.prof > myAlch) and (" [Lv." .. c.prof .. "]") or ""
+					local col = (c.prof >= 70) and Color3.fromRGB(192, 132, 252) or Color3.fromRGB(52, 211, 153)
+					drawEntitySlot(c.node, c.pos, (compact and "" or "[HERB] ") .. c.nid .. req, col, nil, nil, c.dist, frameNow, false, true)
+				end
+			end
+			if #gCands > 0 then
+				table.sort(gCands, function(a, b) return a.dist < b.dist end)
+				for i = 1, math.min(#gCands, 25) do
+					local c = gCands[i]
+					drawEntitySlot(c.node, c.pos, c.nid, Color3.fromRGB(52, 211, 153), nil, nil, c.dist, frameNow, false, true)
+				end
 			end
 		end
 
-		-- 4. Ground Drops & RareDrops (lime)
+		-- 5. Ground Drops & RareDrops (lime / bright gold)
 		if S.esp.drops then
 			for _, fn in ipairs({ "GroundItems", "RareDrops" }) do
 				local f = Workspace:FindFirstChild(fn)
 				if f then
+					local isRare = (fn == "RareDrops")
 					for _, it in ipairs(f:GetChildren()) do
-						local pos = it:IsA("BasePart") and it.Position or (it:IsA("Model") and it:GetPivot().Position)
+						local pos = it:IsA("BasePart") and it.Position or (it:IsA("PVInstance") and it:GetPivot().Position)
 						if pos then
 							local dist = (pos - refPos).Magnitude
 							if dist <= maxD then
-								drawEntitySlot(it, pos, it.Name, Color3.fromRGB(190, 242, 100), nil, nil, dist, frameNow)
+								local col = isRare and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(190, 242, 100)
+								local tag = isRare and "[RARE] " or "[DROP] "
+								drawEntitySlot(it, pos, tag .. it.Name, col, nil, (isRare and S.esp.chams and it:IsA("Model")) and it or nil, dist, frameNow, isRare and S.esp.chams, true)
 							end
 						end
 					end
+				end
+			end
+		end
+
+		-- 6. Friendly/Neutral Smiths & Bazaar Brokers
+		if S.esp.npcs then
+			for _, m in ipairs(refreshNpcMarkers(frameNow)) do
+				local dist = (m.pos - refPos).Magnitude
+				if dist <= maxD then
+					drawEntitySlot("NPC_" .. m.id, m.pos, m.label, m.col, nil, nil, dist, frameNow, false, true)
+				end
+			end
+		end
+
+		-- 7. BossDoors / Labyrinth Markers
+		if S.esp.bossDoors then
+			for _, b in ipairs(refreshBossDoorMarkers(frameNow)) do
+				local dist = (b.pos - refPos).Magnitude
+				if dist <= maxD then
+					drawEntitySlot(b.inst, b.pos, b.label, Color3.fromRGB(253, 224, 71), nil, nil, dist, frameNow, false, true)
 				end
 			end
 		end
@@ -19555,6 +19752,7 @@ do (function()
 					espPool[key] = nil
 				else
 					if slot.box then slot.box.Visible = false end
+					if slot.pill then slot.pill.Visible = false end
 					if slot.name then slot.name.Visible = false end
 					if slot.hpBg then slot.hpBg.Visible = false end
 					if slot.tracer then slot.tracer.Visible = false end
@@ -20356,9 +20554,11 @@ do (function()
 		S.parry.pingComp          = true
 		S.parry.predictVel        = true
 		S.parry.hitboxCheck       = true
+		S.quest.enabled           = false
 		S.quest.autoAccept        = true
 		S.quest.autoTurnIn        = true
 		S.quest.autoDialogue      = false
+		S.aim.enabled             = false
 		S.gather.autoStrike       = true
 		S.gather.perfectBiasMs    = 0
 		S.gather.autoMoveToNode   = true
@@ -20512,7 +20712,7 @@ do (function()
 			end
 		end
 
-		-- Clean multi-dropdown bound to a map table of string keys
+		-- Clean multi-dropdown bound to a map table of string keys (AllowNull = true so all items can be deselected cleanly)
 		local function bindMulti(box, id, text, tbl, key, keysOrder, tooltip, extra)
 			local values, defaults = {}, {}
 			for _, k in ipairs(keysOrder) do
@@ -20521,11 +20721,12 @@ do (function()
 			end
 			local ready = false
 			local info = {
-				Text = text, Values = values, Default = defaults, Multi = true, Tooltip = tooltip,
+				Text = text, Values = values, Default = defaults, Multi = true, AllowNull = true, Tooltip = tooltip,
 				Callback = function(selected)
-					if not ready or type(selected) ~= "table" then return end
+					if not ready then return end
+					local sel = type(selected) == "table" and selected or {}
 					for _, k in ipairs(keysOrder) do
-						tbl[key][k] = (selected[k] == true)
+						tbl[key][k] = (sel[k] == true)
 					end
 				end,
 			}
@@ -20537,7 +20738,7 @@ do (function()
 			return opt
 		end
 
-		-- Human-labeled multi-dropdown bound to boolean fields: { { "Label", "fieldKey" }, ... }
+		-- Human-labeled multi-dropdown bound to boolean fields: { { "Label", "fieldKey" }, ... } (AllowNull = true so all flags can be turned off)
 		local function bindFlags(box, id, text, targetTbl, specs, tooltip, extra)
 			local values, defaults = {}, {}
 			for _, sp in ipairs(specs) do
@@ -20547,11 +20748,12 @@ do (function()
 			end
 			local ready = false
 			local info = {
-				Text = text, Values = values, Default = defaults, Multi = true, Tooltip = tooltip,
+				Text = text, Values = values, Default = defaults, Multi = true, AllowNull = true, Tooltip = tooltip,
 				Callback = function(selected)
-					if not ready or type(selected) ~= "table" then return end
+					if not ready then return end
+					local sel = type(selected) == "table" and selected or {}
 					for _, sp in ipairs(specs) do
-						targetTbl[sp[2]] = (selected[sp[1]] == true)
+						targetTbl[sp[2]] = (sel[sp[1]] == true)
 					end
 				end,
 			}
@@ -20588,8 +20790,8 @@ do (function()
 		-- ====================================================================
 		-- ICON RAIL MODULES (CONTEXTUAL SUB-TABS PER MODULE)
 		-- ====================================================================
-		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, auto parry & aim" })
-		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Quests, gathering, fishing, taming & travel" })
+		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, floor boss & auto parry" })
+		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })
 		local modPlayer   = Window:AddTab({ Name = "Player",   Icon = "user",     Description = "Character, safety guards & ESP visuals" })
 		local modSettings = Window:AddTab({ Name = "Settings", Icon = "settings", Description = "Interface, low-power, themes & configs" })
 
@@ -20942,77 +21144,18 @@ do (function()
 			end })
 		end
 
-		-- ====================================================================
-		-- 3. COMBAT -> AIM
-		-- ====================================================================
-		do
-			local tab = modCombat:AddSubTab("Aim", "crosshair", "Target lock & camera assist")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Lock & Targeting", IconName = "target",     Description = "Target filter, lock mode & smoothing" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "FOV & Overlays",   IconName = "circle-dot", Description = "Screen FOV radius & lock indicators" })
-
-			local tgAim = gbL:AddToggle("AimEnabled", { Text = "Aim Lock", Default = S.aim.enabled, Callback = function(v) S.aim.enabled = v end })
-			tgAim:AddKeyPicker("AimKey", { Default = "RightAlt", Mode = "Toggle", SyncToggleState = true, Text = "Aim Lock" })
-			gbL:AddDropdown("AimTargetMode", { Text = "Target", Default = S.aim.targetMode, Values = { "Mobs", "Players", "Both" }, Callback = function(v) S.aim.targetMode = v end })
-			gbL:AddDropdown("AimMode", { Text = "Mode", Default = S.aim.aimMode, Values = { "Camera + Face", "Face Target", "Camera Lock" }, Callback = function(v) S.aim.aimMode = v end })
-			gbL:AddSlider("AimSmooth", {
-				Text = "Smoothness", Default = S.aim.smoothness, Min = 0.05, Max = 1, Rounding = 2,
-				FormatDisplayValue = function(_, val) return string.format("%d%%", math.floor(val * 100 + 0.5)) end,
-				Callback = function(v) S.aim.smoothness = v end,
-			})
-			gbL:AddSlider("AimMaxDist", { Text = "Max Distance", Default = S.aim.maxDist, Min = 30, Max = 300, Rounding = 0, Suffix = "m", Callback = function(v) S.aim.maxDist = v end })
-
-			gbR:AddSlider("AimFov", { Text = "FOV Radius", Default = S.aim.fov, Min = 40, Max = 600, Rounding = 0, Suffix = "px", Callback = function(v) S.aim.fov = v end })
-			bindFlags(gbR, "AimOverlays", "Overlays", S.aim, {
-				{ "FOV Circle", "showFov" },
-				{ "Target Reticle", "showReticle" },
-				{ "Tracer", "showTracer" },
-			})
-		end
-
-		-- ====================================================================
-		-- 4. WORLD -> QUESTS (ACCEPT / DIALOGUE / TURN-IN BUILT IN)
-		-- ====================================================================
-		do
-			local tab = modWorld:AddSubTab("Quests", "scroll", "Auto quest runner & objectives")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Quest", IconName = "scroll-text", Description = "Auto-accept, objective clear & turn-in" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Progress",   IconName = "list-checks", Description = "Active quest tracker & current step" })
-
-			local questNames = type(ClientCtx.getQuestDropdownNames) == "function" and ClientCtx.getQuestDropdownNames() or { "Auto (Best Available)" }
-
-			local tgQuest = gbL:AddToggle("QuestEnabled", {
-				Text = "Auto Quest", Default = S.quest.enabled,
-				Tooltip = "Auto-accepts, advances dialogue, completes objectives & turns in automatically",
-				Callback = function(v)
-					S.quest.enabled = v
-					if v and S.level.enabled and ClientCtx.Toggles.LevelEnabled then
-						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
-					end
-					if not v then
-						if ClientCtx.QuestRunner and not S.level.enabled then ClientCtx.QuestRunner.desiredQuestId = nil end
-						ClientCtx.cancelMove()
-					end
-				end,
-			})
-			ClientCtx.Toggles.QuestEnabled = tgQuest
-			tgQuest:AddKeyPicker("QuestKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Quest" })
-
-			gbL:AddDropdown("QuestSelect", {
-				Text = "Target Quest", Default = S.quest.selectedQuest or "Auto (Best Available)",
-				Values = questNames, Searchable = true, MaxVisibleDropdownItems = 6,
-				Callback = function(v) S.quest.selectedQuest = v end,
-			})
-			gbL:AddToggle("QuestPreferKill", { Text = "Prefer Kill Quests", Default = S.quest.preferKillQuests, Callback = function(v) S.quest.preferKillQuests = v end })
-
-			ui.lblQuestStatus = gbR:AddLabel("Status: Idle | Active: 0 | Ready: 0", true)
-			ui.lblQuestStep   = gbR:AddLabel("Quest: None | Step: -", true)
-		end
-
 		local syncingOreEsp = false
 		local function setOreEspEnabled(val)
 			if syncingOreEsp then return end
 			syncingOreEsp = true
 			S.esp.ores = val and true or false
 			local T = Library and Library.Toggles
+			if S.esp.ores and S.esp.enabled == false then
+				S.esp.enabled = true
+				if T and T.EspMaster and T.EspMaster.Value ~= true then
+					pcall(T.EspMaster.SetValue, T.EspMaster, true)
+				end
+			end
 			if T then
 				if T.EspOres and T.EspOres.Value ~= S.esp.ores then
 					pcall(T.EspOres.SetValue, T.EspOres, S.esp.ores)
@@ -21030,6 +21173,12 @@ do (function()
 			syncingTreeEsp = true
 			S.esp.trees = val and true or false
 			local T = Library and Library.Toggles
+			if S.esp.trees and S.esp.enabled == false then
+				S.esp.enabled = true
+				if T and T.EspMaster and T.EspMaster.Value ~= true then
+					pcall(T.EspMaster.SetValue, T.EspMaster, true)
+				end
+			end
 			if T then
 				if T.EspTrees and T.EspTrees.Value ~= S.esp.trees then
 					pcall(T.EspTrees.SetValue, T.EspTrees, S.esp.trees)
@@ -21082,6 +21231,12 @@ do (function()
 				Values = { "Smart Ores (Auto Train)", "Target Ores Only", "All Gathering" },
 				Tooltip = "Smart Ores mines Stone/Coal until Mining Lv unlocks target ores; Target Ores skips training; All Gathering adds wood/herbs/chests",
 				Callback = function(v) S.gather.mineMode = v end,
+			})
+			gbL:AddDropdown("MineRouteMode", {
+				Text = "Route Mode", Default = S.gather.routeMode or "Ore Circuit (Recommended)",
+				Values = { "Ore Circuit (Recommended)", "Dynamic Scan" },
+				Tooltip = "Ore Circuit sweeps curated Floor 1 ore clusters in a respawn-timed loop (zero random searching); Dynamic Scan free-roams",
+				Callback = function(v) S.gather.routeMode = v end,
 			})
 			local depSkills = gbL:AddDependencyBox()
 			depSkills:SetupDependencies({ { ddMineMode, "All Gathering" } })
@@ -21523,8 +21678,8 @@ do (function()
 			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
 			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Risky = true, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
 			local tgPot = gbL:AddToggle("CharAutoPot", {
-				Text = "Auto Heal (Food + Potion)", Default = S.player.autoPotion,
-				Tooltip = "Eats cooked fish/food (0 toxicity) when out of combat, uses Healing Potions in combat (spares Grilled Carp & Cardinal Heart)",
+				Text = "Auto Heal (Heal Potions Only)", Default = S.player.autoPotion,
+				Tooltip = "Drinks HP-healing potions/tonics only (never touches Double EXP/Drop, buff potions, draughts, or buff food); uses Healing Crystal at <=25% HP",
 				Callback = function(v) S.player.autoPotion = v end,
 			})
 			local depPot = gbL:AddDependencyBox()
@@ -21570,48 +21725,83 @@ do (function()
 		end
 
 		-- ====================================================================
-		-- 9. PLAYER -> VISUALS
+		-- 9. PLAYER -> VISUALS (REWORKED ESP V2 + RADAR)
 		-- ====================================================================
 		do
-			local tab = modPlayer:AddSubTab("Visuals", "eye", "ESP & 2D minimap radar")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "World ESP", IconName = "eye",   Description = "Entity filters, boxes, labels & chams" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Radar HUD", IconName = "radar", Description = "Top-down entity minimap overlay" })
+			local tab = modPlayer:AddSubTab("Visuals", "eye", "Modern pill ESP, resource highlights & 2D radar")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "World ESP",          IconName = "eye",   Description = "Master toggle, combat, resources & world markers" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Appearance & Radar", IconName = "radar", Description = "Visual style, distance, quick reset & minimap" })
 
-			bindFlags(gbL, "EspTargets", "Show ESP", S.esp, {
-				{ "Mobs", "mobs" },
-				{ "Bosses", "bosses" },
-				{ "Players", "players" },
-				{ "Other Gather Nodes", "gathering" },
-				{ "Ground Drops", "drops" },
+			local tgEspMaster = gbL:AddToggle("EspMaster", {
+				Text = "ESP Enabled", Default = S.esp.enabled ~= false,
+				Tooltip = "Master switch for all ESP overlays & 3D Chams (preserves your selected categories)",
+				Callback = function(v) S.esp.enabled = v end,
 			})
+			tgEspMaster:AddKeyPicker("EspKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "ESP" })
+
+			local ddCombatEsp = bindFlags(gbL, "EspCombatTargets", "Combat & Players", S.esp, {
+				{ "Mobs", "mobs" },
+				{ "Bosses & Minibosses", "bosses" },
+				{ "Players", "players" },
+				{ "Tameables (Familiars/Mounts)", "tameables" },
+			}, "Deselect all to turn off combat categories")
+
+			local ddWorldEsp = bindFlags(gbL, "EspWorldTargets", "World & Loot", S.esp, {
+				{ "Herbs & Alchemy", "herbs" },
+				{ "Loot Chests", "chests" },
+				{ "Ground & Rare Drops", "drops" },
+				{ "Death Bags", "deathBags" },
+				{ "Smith & Bazaar NPCs", "npcs" },
+				{ "Boss Doors", "bossDoors" },
+				{ "Other Gather Nodes", "gathering" },
+			}, "Deselect all to turn off world categories")
+
+			gbL:AddDivider("Ore & Tree ESP")
 			local tgOreEsp = gbL:AddToggle("EspOres", {
-				Text = "Ore ESP (Red Iron & Iron)", Default = S.esp.ores,
-				Tooltip = "Highlights veins with 3D Chams, live Bazaar prices & danger zone warnings",
+				Text = "Ore ESP (Veins & Prices)", Default = S.esp.ores,
+				Tooltip = "Highlights veins with 3D Chams, live Bazaar prices & danger tags (synced with Mining tab)",
 				Callback = function(v) setOreEspEnabled(v) end,
 			})
 			local depOreEsp = gbL:AddDependencyBox()
 			depOreEsp:SetupDependencies({ { tgOreEsp, true } })
-			bindMulti(depOreEsp, "EspOreTargets", "Ore Types", S.esp, "oreTargets", ClientCtx.ORE_KEYS_ORDER, "Defaults to Red Iron Ore, Iron Ore & Silver Ore")
+			bindMulti(depOreEsp, "EspOreTargets", "Ore Types", S.esp, "oreTargets", ClientCtx.ORE_KEYS_ORDER, "Select which veins Ore ESP highlights")
 
 			local tgTreeEsp = gbL:AddToggle("EspTrees", {
 				Text = "Tree ESP (Logs & Barks)", Default = S.esp.trees,
-				Tooltip = "Highlights choppable trees with 3D Chams, live Bazaar prices & danger zone warnings",
+				Tooltip = "Highlights trees with 3D Chams, live Bazaar prices & danger tags (synced with Lumbering tab)",
 				Callback = function(v) setTreeEspEnabled(v) end,
 			})
 			local depTreeEsp = gbL:AddDependencyBox()
 			depTreeEsp:SetupDependencies({ { tgTreeEsp, true } })
-			bindMulti(depTreeEsp, "EspTreeTargets", "Tree Types", S.esp, "treeTargets", ClientCtx.WOOD_KEYS_ORDER, "Select which trees Tree ESP displays")
+			bindMulti(depTreeEsp, "EspTreeTargets", "Tree Types", S.esp, "treeTargets", ClientCtx.WOOD_KEYS_ORDER, "Select which trees Tree ESP highlights")
 
-			bindFlags(gbL, "EspStyle", "ESP Elements", S.esp, {
-				{ "2D Boxes", "boxes" },
+			bindFlags(gbR, "EspStyle", "ESP Elements", S.esp, {
+				{ "Pill Cards", "pillStyle" },
 				{ "Names", "names" },
 				{ "Distance", "distance" },
 				{ "Health Bar", "healthBar" },
-				{ "Tracers", "tracers" },
+				{ "2D Boxes", "boxes" },
 				{ "3D Chams", "chams" },
+				{ "Tracers", "tracers" },
+				{ "Compact Labels", "compactMode" },
+			}, "Customize ESP look — Pill Cards adds crisp dark backdrop + embedded HP bar")
+			gbR:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
+			gbR:AddButton({
+				Text = "Clear All ESP Categories",
+				Tooltip = "Unchecks all ESP categories at once (keeps your Ore/Tree type filters)",
+				Func = function()
+					for _, k in ipairs({ "mobs", "bosses", "players", "tameables", "herbs", "chests", "drops", "deathBags", "npcs", "bossDoors", "gathering" }) do
+						S.esp[k] = false
+					end
+					if ddCombatEsp and type(ddCombatEsp.SetValue) == "function" then pcall(ddCombatEsp.SetValue, ddCombatEsp, {}) end
+					if ddWorldEsp and type(ddWorldEsp.SetValue) == "function" then pcall(ddWorldEsp.SetValue, ddWorldEsp, {}) end
+					setOreEspEnabled(false)
+					setTreeEspEnabled(false)
+					notify("ESP", "All ESP categories cleared.", 2)
+				end,
 			})
-			gbL:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
 
+			gbR:AddDivider("2D Minimap Radar")
 			local tgRadar = gbR:AddToggle("EspRadar", { Text = "2D Minimap Radar", Default = S.esp.radar, Callback = function(v) S.esp.radar = v end })
 			local depRadar = gbR:AddDependencyBox()
 			depRadar:SetupDependencies({ { tgRadar, true } })
@@ -21959,10 +22149,6 @@ do (function()
 						setLbl(ui.lblAccount, ("Level: %s | Trait: %s | Weapon: %s"):format(lv, trait, wp))
 						setLbl(ui.lblStats, ("Race: %s | SP: %s | Col: %s | Ping: %dms"):format(race, sp, col, pingMs))
 						setLbl(ui.lblCatalog, ("Catalog: %d Anims | %d MobAtks | %d Clips"):format(PE.catalogCount, PE.mobAtkCount, PE.mobClipCount))
-					elseif activeName == "Quests" and ClientCtx.QuestRunner then
-						local q = ClientCtx.QuestRunner
-						setLbl(ui.lblQuestStatus, ("Status: %s | Active: %d | Ready: %d"):format(q.status, q.activeCount, q.readyCount))
-						setLbl(ui.lblQuestStep, ("Quest: %s | Step: %s"):format(q.currentQuest or "None", (q.currentStep ~= "" and q.currentStep) or "-"))
 					elseif activeName == "Mining & Market" then
 						local function fmtCol(n)
 							local s = tostring(math.floor(tonumber(n) or 0))

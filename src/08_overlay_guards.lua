@@ -499,6 +499,9 @@ do (function()
 
 	local lastHealConsumableUntil = 0
 
+	-- Strict HP-heal-only consumable selector:
+	-- Only drinks verified liquid HP-regen potions/tonics (def.liquid ~= nil and def.regen > 0, no buff/food/cure/Tainted*)
+	-- and emergency Healing Crystals (def.crystalHeal > 0) at <= 25% HP. Never consumes Double EXP/Drop, Defense/Strength/Swiftness, Draughts, or buff food.
 	function ClientCtx.useBestHealConsumable(hpPct)
 		local inv = LS.ps("InventoryState")
 		local idata = LS.shared("ItemData")
@@ -511,42 +514,37 @@ do (function()
 		local now = os.clock()
 		local pct = tonumber(hpPct) or 100
 		local inCombat = isPlayerInCombat()
-		local bestFood, bestFoodDef, bestFoodRegen = nil, nil, -1
 		local bestPot, bestPotDef, bestPotRegen = nil, nil, -1
 		local bestCrystal, bestCrystalDef, bestCrystalHeal = nil, nil, -1
 
 		for _, item in ipairs(inv.items) do
-			if type(item) == "table" and item.uid and item.id ~= "LifeCrystal" then
+			if type(item) == "table" and item.uid and type(item.id) == "string" and item.id ~= "LifeCrystal" then
 				local def = itemsDef[item.id]
-				if type(def) == "table" and def.life ~= true and def.revive ~= true then
+				if type(def) == "table"
+					and def.kind == "Consumable"
+					and def.food ~= true
+					and def.buff == nil
+					and def.cure ~= true
+					and def.life ~= true
+					and def.revive ~= true
+					and not item.id:match("^Tainted")
+				then
 					local regen = tonumber(def.regen) or 0
 					local cHeal = tonumber(def.crystalHeal) or 0
-					if def.food == true and regen > 0 then
-						-- Spare GrilledCarp (+8 FishingLuck buff) for fishing unless no other heal exists
-						if item.id ~= "GrilledCarp" and regen > bestFoodRegen then
-							bestFood, bestFoodDef, bestFoodRegen = item, def, regen
-						end
-					elseif def.crystal ~= nil and cHeal > 0 then
+					if def.crystal ~= nil and cHeal > 0 then
 						if cHeal > bestCrystalHeal then
 							bestCrystal, bestCrystalDef, bestCrystalHeal = item, def, cHeal
 						end
-					elseif (def.kind == "Consumable" or def.liquid ~= nil) and regen > 0 then
+					elseif def.liquid ~= nil and regen > 0 then
 						if regen > bestPotRegen then
 							bestPot, bestPotDef, bestPotRegen = item, def, regen
-						end
-					elseif def.kind == "Consumable" then
-						local nameStr = tostring(def.name or item.id or ""):lower()
-						if (nameStr:find("heal", 1, true) or nameStr:find("potion", 1, true)) and not nameStr:find("mana", 1, true) and not nameStr:find("stamina", 1, true) then
-							if bestPot == nil then
-								bestPot, bestPotDef, bestPotRegen = item, def, 1
-							end
 						end
 					end
 				end
 			end
 		end
 
-		-- Emergency instant crystal bypasses HoT cooldown at <=25% HP
+		-- Emergency instant Healing Crystal bypasses HoT cooldown at <=25% HP
 		if pct <= 25 and bestCrystal then
 			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", bestCrystal.uid)
 			lastHealConsumableUntil = now + 2.5
@@ -572,17 +570,11 @@ do (function()
 			end
 		end
 
-		local pick, pickDef = nil, nil
-		if not inCombat and bestFood then
-			pick, pickDef = bestFood, bestFoodDef
-		elseif bestPot then
-			pick, pickDef = bestPot, bestPotDef
-		end
-		if pick then
-			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", pick.uid)
-			local rTime = tonumber(pickDef and pickDef.regenTime) or 8.0
+		if bestPot then
+			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", bestPot.uid)
+			local rTime = tonumber(bestPotDef and bestPotDef.regenTime) or 8.0
 			lastHealConsumableUntil = now + math.max(3.0, rTime + 0.5)
-			return true, pick.id
+			return true, bestPot.id
 		end
 		return false, nil
 	end
@@ -743,6 +735,7 @@ do (function()
 	local espGui = nil
 	local espPool = {}  -- [key] = { box, boxStroke, name, hpBg, hpFill, tracer, active, lastSeen }
 	local chamPool = {} -- [model] = Highlight
+	local MAX_CHAMS = 28 -- Stay safely under Roblox's ~31 simultaneous Highlight ceiling
 
 	local function getEspGui()
 		if espGui and espGui.Parent then return espGui end
@@ -782,6 +775,64 @@ do (function()
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Parent = box
 
+		-- Modern translucent dark pill card with left category accent & embedded bottom HP bar
+		local pill = Instance.new("Frame")
+		pill.BackgroundColor3 = Color3.fromRGB(14, 17, 24)
+		pill.BackgroundTransparency = 0.22
+		pill.BorderSizePixel = 0
+		pill.AnchorPoint = Vector2.new(0.5, 1)
+		pill.AutomaticSize = Enum.AutomaticSize.X
+		pill.Size = UDim2.fromOffset(0, 21)
+		pill.Visible = false
+		pill.Parent = parent
+		local pillCorner = Instance.new("UICorner")
+		pillCorner.CornerRadius = UDim.new(0, 5)
+		pillCorner.Parent = pill
+		local pillStroke = Instance.new("UIStroke")
+		pillStroke.Thickness = 1
+		pillStroke.Transparency = 0.35
+		pillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		pillStroke.Parent = pill
+		local accent = Instance.new("Frame")
+		accent.BorderSizePixel = 0
+		accent.Size = UDim2.new(0, 3, 1, 0)
+		accent.Position = UDim2.fromOffset(0, 0)
+		accent.Parent = pill
+		local accentCorner = Instance.new("UICorner")
+		accentCorner.CornerRadius = UDim.new(0, 4)
+		accentCorner.Parent = accent
+
+		local pillText = Instance.new("TextLabel")
+		pillText.BackgroundTransparency = 1
+		pillText.BorderSizePixel = 0
+		pillText.Font = Enum.Font.GothamSemibold
+		pillText.TextSize = 12
+		pillText.TextColor3 = Color3.fromRGB(244, 246, 250)
+		pillText.TextStrokeTransparency = 0.65
+		pillText.TextStrokeColor3 = Color3.new(0, 0, 0)
+		pillText.TextXAlignment = Enum.TextXAlignment.Left
+		pillText.AutomaticSize = Enum.AutomaticSize.X
+		pillText.Size = UDim2.fromOffset(0, 19)
+		pillText.Position = UDim2.fromOffset(7, 0)
+		pillText.Parent = pill
+		local pillPad = Instance.new("UIPadding")
+		pillPad.PaddingRight = UDim.new(0, 7)
+		pillPad.Parent = pill
+
+		local pillHpBg = Instance.new("Frame")
+		pillHpBg.BackgroundColor3 = Color3.fromRGB(25, 29, 38)
+		pillHpBg.BorderSizePixel = 0
+		pillHpBg.Position = UDim2.new(0, 3, 1, -3)
+		pillHpBg.Size = UDim2.new(1, -3, 0, 3)
+		pillHpBg.Visible = false
+		pillHpBg.Parent = pill
+		local pillHpFill = Instance.new("Frame")
+		pillHpFill.BackgroundColor3 = Color3.fromRGB(74, 222, 128)
+		pillHpFill.BorderSizePixel = 0
+		pillHpFill.Size = UDim2.fromScale(1, 1)
+		pillHpFill.Parent = pillHpBg
+
+		-- Fallback plain floating text when Pill Labels style is turned off
 		local name = Instance.new("TextLabel")
 		name.BackgroundTransparency = 1
 		name.BorderSizePixel = 0
@@ -790,7 +841,7 @@ do (function()
 		name.TextStrokeTransparency = 0.25
 		name.TextStrokeColor3 = Color3.new(0, 0, 0)
 		name.AnchorPoint = Vector2.new(0.5, 1)
-		name.Size = UDim2.fromOffset(240, 18)
+		name.Size = UDim2.fromOffset(260, 18)
 		name.Visible = false
 		name.Parent = parent
 
@@ -810,18 +861,25 @@ do (function()
 
 		local tracer = Instance.new("Frame")
 		tracer.BorderSizePixel = 0
+		tracer.BackgroundTransparency = 0.38
 		tracer.AnchorPoint = Vector2.new(0.5, 0.5)
 		tracer.Visible = false
 		tracer.Parent = parent
 
 		local slot = {
-			box       = box,
-			boxStroke = stroke,
-			name      = name,
-			hpBg      = hpBg,
-			hpFill    = hpFill,
-			tracer    = tracer,
-			active    = false,
+			box        = box,
+			boxStroke  = stroke,
+			pill       = pill,
+			pillStroke = pillStroke,
+			accent     = accent,
+			pillText   = pillText,
+			pillHpBg   = pillHpBg,
+			pillHpFill = pillHpFill,
+			name       = name,
+			hpBg       = hpBg,
+			hpFill     = hpFill,
+			tracer     = tracer,
+			active     = false,
 		}
 		espPool[key] = slot
 		return slot
@@ -829,7 +887,7 @@ do (function()
 
 	local function destroySlot(slot)
 		if not slot then return end
-		for _, obj in ipairs({ slot.box, slot.name, slot.hpBg, slot.tracer }) do
+		for _, obj in ipairs({ slot.box, slot.pill, slot.name, slot.hpBg, slot.tracer }) do
 			if obj then pcall(function() obj:Destroy() end) end
 		end
 	end
@@ -837,6 +895,7 @@ do (function()
 	local function hideAllESP()
 		for _, slot in pairs(espPool) do
 			if slot.box then slot.box.Visible = false end
+			if slot.pill then slot.pill.Visible = false end
 			if slot.name then slot.name.Visible = false end
 			if slot.hpBg then slot.hpBg.Visible = false end
 			if slot.tracer then slot.tracer.Visible = false end
@@ -857,6 +916,7 @@ do (function()
 	end)
 
 	local activeChams = {}
+	local activeChamCount = 0
 
 	local function drawEntitySlot(key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox)
 		local cam = Workspace.CurrentCamera
@@ -865,21 +925,22 @@ do (function()
 		if dist > maxD then return end
 
 		if modelForCham and (S.esp.chams or forceCham) then
-			activeChams[modelForCham] = true
-			if not chamPool[modelForCham] or not chamPool[modelForCham].Parent then
-				local chamCount = 0
-				for _ in pairs(chamPool) do chamCount = chamCount + 1 end
-				if chamCount < 45 then
-					local hl = Instance.new("Highlight")
-					hl.Name = "FluffyHighlight"
-					hl.FillColor = col
-					hl.OutlineColor = Color3.new(1, 1, 1)
-					hl.FillTransparency = forceCham and 0.62 or 0.72
-					hl.OutlineTransparency = 0.15
-					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-					hl.Parent = modelForCham
-					chamPool[modelForCham] = hl
-				end
+			if chamPool[modelForCham] and chamPool[modelForCham].Parent then
+				activeChams[modelForCham] = true
+				activeChamCount = activeChamCount + 1
+				chamPool[modelForCham].FillColor = col
+			elseif activeChamCount < MAX_CHAMS then
+				local hl = Instance.new("Highlight")
+				hl.Name = "FluffyHighlight"
+				hl.FillColor = col
+				hl.OutlineColor = Color3.new(1, 1, 1)
+				hl.FillTransparency = forceCham and 0.60 or 0.72
+				hl.OutlineTransparency = 0.15
+				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				hl.Parent = modelForCham
+				chamPool[modelForCham] = hl
+				activeChams[modelForCham] = true
+				activeChamCount = activeChamCount + 1
 			end
 		end
 
@@ -894,9 +955,10 @@ do (function()
 		local boxW = scaleH * 0.65
 		local leftX = sp.X - boxW * 0.5
 		local topY = sp.Y - scaleH * 0.4
+		local showBox = (S.esp.boxes == true) and (not hideBox)
 
 		if slot.box then
-			if S.esp.boxes and not hideBox then
+			if showBox then
 				slot.box.Size = UDim2.fromOffset(boxW, scaleH)
 				slot.box.Position = UDim2.fromOffset(leftX, topY)
 				if slot.boxStroke then slot.boxStroke.Color = col end
@@ -906,25 +968,46 @@ do (function()
 			end
 		end
 
-		if slot.name then
-			if S.esp.names then
-				local dTxt = S.esp.distance and (" [" .. math.floor(dist) .. "m]") or ""
-				slot.name.Text = labelText .. dTxt
+		local dTxt = S.esp.distance and (" · " .. math.floor(dist) .. "m") or ""
+		local fullText = labelText .. dTxt
+		local anchorY = showBox and (topY - 4) or (sp.Y - 6)
+		local usePill = (S.esp.pillStyle ~= false)
+
+		if S.esp.names then
+			if usePill and slot.pill and slot.pillText then
+				slot.pillText.Text = fullText
+				slot.pillStroke.Color = col
+				slot.accent.BackgroundColor3 = col
+				slot.pill.Position = UDim2.fromOffset(sp.X, anchorY)
+				if hpFrac and S.esp.healthBar and slot.pillHpBg and slot.pillHpFill then
+					local f = math.clamp(hpFrac, 0, 1)
+					slot.pillHpFill.Size = UDim2.fromScale(f, 1)
+					slot.pillHpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
+					slot.pillHpBg.Visible = true
+				elseif slot.pillHpBg then
+					slot.pillHpBg.Visible = false
+				end
+				slot.pill.Visible = true
+				if slot.name then slot.name.Visible = false end
+			elseif slot.name then
+				slot.name.Text = fullText
 				slot.name.TextColor3 = col
-				slot.name.Position = UDim2.fromOffset(sp.X, topY - 2)
+				slot.name.Position = UDim2.fromOffset(sp.X, anchorY)
 				slot.name.Visible = true
-			else
-				slot.name.Visible = false
+				if slot.pill then slot.pill.Visible = false end
 			end
+		else
+			if slot.pill then slot.pill.Visible = false end
+			if slot.name then slot.name.Visible = false end
 		end
 
 		if slot.hpBg and slot.hpFill then
-			if hpFrac and S.esp.healthBar then
+			if hpFrac and S.esp.healthBar and showBox then
 				local f = math.clamp(hpFrac, 0, 1)
 				slot.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
 				slot.hpBg.Size = UDim2.fromOffset(3, scaleH)
 				slot.hpFill.Size = UDim2.fromScale(1, f)
-				slot.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 * (1 - f)), math.floor(220 * f), 80)
+				slot.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
 				slot.hpBg.Visible = true
 			else
 				slot.hpBg.Visible = false
@@ -937,7 +1020,7 @@ do (function()
 				local dx, dy = sp.X - fx, sp.Y - fy
 				local len = math.sqrt(dx * dx + dy * dy)
 				slot.tracer.Position = UDim2.fromOffset((fx + sp.X) * 0.5, (fy + sp.Y) * 0.5)
-				slot.tracer.Size = UDim2.fromOffset(len, 1.5)
+				slot.tracer.Size = UDim2.fromOffset(len, 1.2)
 				slot.tracer.Rotation = math.deg(math.atan2(dy, dx))
 				slot.tracer.BackgroundColor3 = col
 				slot.tracer.Visible = true
@@ -947,11 +1030,97 @@ do (function()
 		end
 	end
 
+	-- Throttled caches for static world markers (NPCs & BossDoors) and Tameable mob lookup
+	local cachedNpcMarkers = {}
+	local lastNpcScanAt = 0
+	local cachedBossDoors = {}
+	local lastBossDoorScanAt = 0
+	local tameMobSet = nil
+
+	local function getTameMobSet()
+		if tameMobSet then return tameMobSet end
+		local cat = ClientCtx.TameCatalog
+		if type(cat) == "table" and #cat > 0 then
+			tameMobSet = {}
+			for _, e in ipairs(cat) do
+				if type(e) == "table" and type(e.mobId) == "string" then
+					tameMobSet[e.mobId] = e
+				end
+			end
+		end
+		return tameMobSet
+	end
+
+	local function refreshNpcMarkers(now)
+		if (now - lastNpcScanAt) < 0.75 then return cachedNpcMarkers end
+		lastNpcScanAt = now
+		table.clear(cachedNpcMarkers)
+		local nd = LS.shared("NPCData")
+		local vd = LS.shared("VillagerData")
+		if type(nd) ~= "table" or type(vd) ~= "table" then return cachedNpcMarkers end
+		local curFloor = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
+		local myFaction = tostring(LocalPlayer:GetAttribute("Faction") or "")
+		local vs = LS.ps("VillagerState")
+		local vPosTbl = type(vs) == "table" and type(vs.positions) == "table" and vs.positions or nil
+		for townName, town in pairs(vd) do
+			if type(town) == "table" and type(town.villagers) == "table" and (tonumber(town.floor) or 1) == curFloor then
+				local tFac = type(town.faction) == "string" and town.faction or ""
+				local hostile = (myFaction ~= "" and tFac ~= "" and tFac ~= myFaction)
+				if not hostile then
+					for _, v in ipairs(town.villagers) do
+						local nId = type(v) == "table" and v.id or nil
+						local def = nId and nd[nId]
+						if type(def) == "table" then
+							local isSmith = def.smith == true
+							local isBazaar = type(def.title) == "string" and def.title:lower():find("bazaar", 1, true) ~= nil
+							if isSmith or isBazaar then
+								local pos = vPosTbl and vPosTbl[nId]
+								if typeof(pos) ~= "Vector3" then
+									local cv = Workspace:FindFirstChild("ClientVillagers")
+									local m = cv and cv:FindFirstChild(nId)
+									if m and m:IsA("PVInstance") then pos = m:GetPivot().Position end
+								end
+								if typeof(pos) == "Vector3" then
+									cachedNpcMarkers[#cachedNpcMarkers + 1] = {
+										id = nId,
+										pos = pos,
+										label = isBazaar and ("[BAZAAR] " .. tostring(def.name or nId)) or ("[SMITH] " .. tostring(def.name or nId)),
+										col = isBazaar and Color3.fromRGB(45, 212, 191) or Color3.fromRGB(251, 146, 60),
+									}
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return cachedNpcMarkers
+	end
+
+	local function refreshBossDoorMarkers(now)
+		if (now - lastBossDoorScanAt) < 0.75 then return cachedBossDoors end
+		lastBossDoorScanAt = now
+		table.clear(cachedBossDoors)
+		for _, bd in ipairs(CollectionService:GetTagged("BossDoor")) do
+			if bd:IsA("PVInstance") and bd.Parent then
+				local okP, cf = pcall(function() return bd:GetPivot() end)
+				if okP and typeof(cf) == "CFrame" then
+					cachedBossDoors[#cachedBossDoors + 1] = { inst = bd, pos = cf.Position, label = "[BOSS DOOR]" }
+				end
+			end
+		end
+		return cachedBossDoors
+	end
+
 	local espHidden = true
 	local lastEspPrune = 0
 	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
 		if not isAliveEpoch() then return end
-		local anyOn = S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.ores or S.esp.trees or S.esp.gathering or S.esp.drops
+		local anyOn = (S.esp.enabled ~= false) and (
+			S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.tameables
+			or S.esp.ores or S.esp.trees or S.esp.herbs or S.esp.chests or S.esp.gathering
+			or S.esp.drops or S.esp.deathBags or S.esp.npcs or S.esp.bossDoors
+		)
 		if not anyOn then
 			if not espHidden then
 				hideAllESP()
@@ -962,6 +1131,7 @@ do (function()
 		espHidden = false
 		local frameNow = os.clock()
 		table.clear(activeChams)
+		activeChamCount = 0
 		for _, slot in pairs(espPool) do
 			slot.active = false
 		end
@@ -970,8 +1140,59 @@ do (function()
 		local cam = Workspace.CurrentCamera
 		local refPos = (hrp and hrp.Position) or (cam and cam.CFrame.Position) or Vector3.zero
 		local maxD = tonumber(S.esp.maxDist) or 600
+		local compact = (S.esp.compactMode == true)
 
-		-- 1. Players (blue + 3D Chams + HP Bar)
+		-- 1. Bosses & Minibosses (highest cham priority, gold)
+		local mobDrawn = nil
+		if S.esp.mobs or S.esp.bosses or S.esp.tameables then
+			mobDrawn = {}
+			local tSet = S.esp.tameables and getTameMobSet() or nil
+			local allMobs = getAllMobs(maxD)
+			for _, h in ipairs(allMobs) do
+				if isMobAlive(h) then
+					local cf = getMobCF(h)
+					if cf then
+						local dist = (cf.Position - refPos).Magnitude
+						local boss = isBossModel(h)
+						local mId = type(ClientCtx.getMobId) == "function" and ClientCtx.getMobId(h) or h:GetAttribute("MobId")
+						local isTame = (tSet ~= nil and type(mId) == "string" and tSet[mId] ~= nil)
+						local isFriendly = h:GetAttribute("Friendly") == true
+						local showAsBoss = boss and S.esp.bosses
+						local showAsTame = (not showAsBoss) and isTame and S.esp.tameables
+						local showAsMob = (not showAsBoss) and (not showAsTame) and (not boss) and S.esp.mobs
+						if showAsBoss or showAsTame or showAsMob then
+							mobDrawn[h] = true
+							local hp, maxHp = getMobHP(h)
+							local frac = (maxHp > 0) and (hp / maxHp) or 1
+							local lv = h:GetAttribute("Level") or h:GetAttribute("MobLevel")
+							local dName = getMobDisplayName(h)
+							local lbl, col, chamM, forceC
+							if showAsBoss then
+								local tag = (h:GetAttribute("Miniboss") == true) and "[MINI] " or "[BOSS] "
+								lbl = tag .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. dName
+								col = Color3.fromRGB(251, 191, 36)
+								chamM = h:IsA("Model") and h or nil
+								forceC = S.esp.chams
+							elseif showAsTame then
+								local tag = isFriendly and "[FRIENDLY] " or "[TAME] "
+								lbl = tag .. dName
+								col = isFriendly and Color3.fromRGB(244, 114, 182) or Color3.fromRGB(56, 189, 248)
+								chamM = (isFriendly and h:IsA("Model")) and h or nil
+								forceC = isFriendly and S.esp.chams
+							else
+								lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. dName
+								col = Color3.fromRGB(248, 113, 113)
+								chamM = nil
+								forceC = false
+							end
+							drawEntitySlot(h, cf.Position, lbl, col, frac, chamM, dist, frameNow, forceC, false)
+						end
+					end
+				end
+			end
+		end
+
+		-- 2. Players (blue + 3D Chams + HP Bar)
 		if S.esp.players then
 			for _, pl in ipairs(Players:GetPlayers()) do
 				if pl ~= LocalPlayer and pl.Character then
@@ -982,50 +1203,46 @@ do (function()
 						if dist <= maxD then
 							local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
 							local lv = pl:GetAttribute("Level")
-							local lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
-							drawEntitySlot("P_" .. pl.UserId, ph.Position, lbl, Color3.fromRGB(96, 165, 250), frac, pl.Character, dist, frameNow)
+							local lbl = "[PLR] " .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
+							drawEntitySlot("P_" .. pl.UserId, ph.Position, lbl, Color3.fromRGB(96, 165, 250), frac, pl.Character, dist, frameNow, false, false)
 						end
 					end
 				end
 			end
 		end
 
-		-- 2. Mobs & Bosses (gold + Chams for Bosses, red for Mobs, Level + HP Bar)
-		if S.esp.mobs or S.esp.bosses then
-			for _, h in ipairs(getAllMobs(maxD)) do
-				if isMobAlive(h) then
-					local boss = isBossModel(h)
-					if (boss and S.esp.bosses) or ((not boss) and S.esp.mobs) then
-						local cf = getMobCF(h)
-						if cf then
-							local dist = (cf.Position - refPos).Magnitude
-							local hp, maxHp = getMobHP(h)
-							local frac = (maxHp > 0) and (hp / maxHp) or 1
-							local lv = h:GetAttribute("Level") or h:GetAttribute("MobLevel")
-							local lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. getMobDisplayName(h)
-							local col = boss and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(248, 113, 113)
-							local chamModel = (boss and h:IsA("Model")) and h or nil
-							drawEntitySlot(h, cf.Position, lbl, col, frac, chamModel, dist, frameNow)
+		-- 3. Death Bags (bright crimson + AlwaysOnTop Chams)
+		if S.esp.deathBags then
+			local db = Workspace:FindFirstChild("DeathBags")
+			if db then
+				for _, bag in ipairs(db:GetChildren()) do
+					local pos = bag:IsA("BasePart") and bag.Position or (bag:IsA("PVInstance") and bag:GetPivot().Position)
+					if pos then
+						local dist = (pos - refPos).Magnitude
+						if dist <= maxD then
+							drawEntitySlot(bag, pos, "[DEATH BAG] " .. bag.Name, Color3.fromRGB(244, 63, 94), nil, bag:IsA("Model") and bag or nil, dist, frameNow, S.esp.chams, true)
 						end
 					end
 				end
 			end
 		end
 
-		-- 3A. Dedicated Ore & Tree ESP (nearest-first sorted, color-coded per node, AlwaysOnTop Chams, live Bazaar/NPC price)
+		-- 4A. Dedicated Ore & Tree ESP (nearest-first sorted, color-coded per node, AlwaysOnTop Chams, live Bazaar/NPC price)
 		local gatherEspLayers = {
-			{ enabled = S.esp.ores,  specs = ClientCtx.ORE_SPECS,  targets = S.esp.oreTargets,  showPrice = S.esp.oreShowPrice,  showChams = S.esp.oreShowChams,  limit = 35 },
-			{ enabled = S.esp.trees, specs = ClientCtx.WOOD_SPECS, targets = S.esp.treeTargets, showPrice = S.esp.treeShowPrice, showChams = S.esp.treeShowChams, limit = 30 },
+			{ enabled = S.esp.ores,  prefix = "[ORE] ",  specs = ClientCtx.ORE_SPECS,  targets = S.esp.oreTargets,  showPrice = S.esp.oreShowPrice,  showChams = S.esp.oreShowChams,  limit = 32 },
+			{ enabled = S.esp.trees, prefix = "[TREE] ", specs = ClientCtx.WOOD_SPECS, targets = S.esp.treeTargets, showPrice = S.esp.treeShowPrice, showChams = S.esp.treeShowChams, limit = 28 },
 		}
-		local oreDrawn = nil
+		local gatherDrawn = nil
 		local taggedGather = nil
+		local lsd = (S.esp.herbs or S.esp.chests or S.esp.gathering) and LS.shared("LifeSkillData") or nil
+		local lsdNodes = lsd and (lsd.Nodes or lsd.nodes or lsd) or nil
 		for _, layer in ipairs(gatherEspLayers) do
 			if layer.enabled and type(layer.specs) == "table" then
-				oreDrawn = oreDrawn or {}
+				gatherDrawn = gatherDrawn or {}
 				taggedGather = taggedGather or CollectionService:GetTagged("GatherNode")
 				local mySkillLv = tonumber(LocalPlayer:GetAttribute((layer.specs == ClientCtx.WOOD_SPECS) and "LumberingSkill" or "MiningSkill")) or 0
 				local mp = ClientCtx.MarketPrices and ClientCtx.MarketPrices.items
-				local idata = layer.showPrice and LS.shared("ItemData") or nil
+				local idata = (not compact) and layer.showPrice and LS.shared("ItemData") or nil
 				local itemsTbl = idata and type(idata.Items) == "table" and idata.Items or nil
 				local cands = {}
 				for _, node in ipairs(taggedGather) do
@@ -1047,64 +1264,118 @@ do (function()
 				end)
 				for i = 1, math.min(#cands, layer.limit) do
 					local c = cands[i]
-					oreDrawn[c.node] = true
+					gatherDrawn[c.node] = true
 					local spec = c.spec
 					local suffix = ""
-					if layer.showPrice ~= false then
+					if (not compact) and layer.showPrice ~= false then
 						local mInfo = mp and mp[spec.itemId]
 						if mInfo and tonumber(mInfo.lowest) and mInfo.lowest > 0 then
-							suffix = (" ~%dc"):format(math.floor(mInfo.lowest))
+							suffix = (" · ~%dc"):format(math.floor(mInfo.lowest))
 						elseif itemsTbl and itemsTbl[spec.itemId] and tonumber(itemsTbl[spec.itemId].sell) then
-							suffix = (" (%dc NPC)"):format(itemsTbl[spec.itemId].sell)
+							suffix = (" · %dc"):format(itemsTbl[spec.itemId].sell)
 						end
 					end
-					if (spec.reqProf or 0) > mySkillLv then
-						suffix = suffix .. (" [Lv.%d Req]"):format(spec.reqProf)
+					if (not compact) and (spec.reqProf or 0) > mySkillLv then
+						suffix = suffix .. (" [Lv.%d]"):format(spec.reqProf)
 					end
 					local dangerTag = type(ClientCtx.getNodeDangerTag) == "function" and ClientCtx.getNodeDangerTag(c.node) or nil
 					if dangerTag then
-						suffix = suffix .. (" [DANGER: %s]"):format(dangerTag)
+						suffix = suffix .. (compact and " [!]" or (" [! " .. dangerTag .. "]"))
 					end
-					local wantCham = (layer.showChams ~= false)
+					local wantCham = (S.esp.chams ~= false) and (layer.showChams ~= false)
 					local drawCol = dangerTag and Color3.fromRGB(250, 204, 21) or spec.color
-					drawEntitySlot(c.node, c.pos, spec.label .. suffix, drawCol, nil, wantCham and c.node or nil, c.dist, frameNow, wantCham, wantCham)
+					drawEntitySlot(c.node, c.pos, (compact and "" or layer.prefix) .. spec.label .. suffix, drawCol, nil, wantCham and c.node or nil, c.dist, frameNow, wantCham, true)
 				end
 			end
 		end
 
-		-- 3B. General Gathering Nodes (nearest-first sorted, skips nodes already drawn by Ore ESP)
-		if S.esp.gathering then
-			local gcands = {}
-			for _, node in ipairs(CollectionService:GetTagged("GatherNode")) do
-				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true and not (oreDrawn and oreDrawn[node]) then
+		-- 4B. Herbs (Alchemy), Chests (Looting) & Other Gather Nodes
+		if S.esp.herbs or S.esp.chests or S.esp.gathering then
+			taggedGather = taggedGather or CollectionService:GetTagged("GatherNode")
+			local myAlch = tonumber(LocalPlayer:GetAttribute("AlchemySkill")) or 0
+			local myLoot = tonumber(LocalPlayer:GetAttribute("LootingSkill")) or 0
+			local hCands, cCands, gCands = {}, {}, {}
+			for _, node in ipairs(taggedGather) do
+				if node:IsA("Model") and node.Parent and node:GetAttribute("Depleted") ~= true and not (gatherDrawn and gatherDrawn[node]) then
+					local nid = tostring(node:GetAttribute("Node") or node.Name)
+					local def = type(lsdNodes) == "table" and lsdNodes[nid] or nil
+					local sk = (type(def) == "table" and def.skill) or tostring(node:GetAttribute("Skill") or "")
 					local pv = node:GetPivot()
 					local dist = (pv.Position - refPos).Magnitude
 					if dist <= maxD then
-						gcands[#gcands + 1] = { node = node, pos = pv.Position, dist = dist }
+						if S.esp.chests and (sk == "Looting" or nid:find("Chest", 1, true)) then
+							cCands[#cCands + 1] = { node = node, pos = pv.Position, dist = dist, nid = nid, prof = (type(def) == "table" and tonumber(def.proficiency)) or 0 }
+						elseif S.esp.herbs and sk == "Alchemy" then
+							hCands[#hCands + 1] = { node = node, pos = pv.Position, dist = dist, nid = nid, prof = (type(def) == "table" and tonumber(def.proficiency)) or 0 }
+						elseif S.esp.gathering and sk ~= "Mining" and sk ~= "Lumbering" then
+							gCands[#gCands + 1] = { node = node, pos = pv.Position, dist = dist, nid = nid }
+						end
 					end
 				end
 			end
-			table.sort(gcands, function(a, b) return a.dist < b.dist end)
-			for i = 1, math.min(#gcands, 40) do
-				local c = gcands[i]
-				drawEntitySlot(c.node, c.pos, tostring(c.node:GetAttribute("Node") or c.node.Name), Color3.fromRGB(52, 211, 153), nil, nil, c.dist, frameNow)
+			if #cCands > 0 then
+				table.sort(cCands, function(a, b) return a.dist < b.dist end)
+				for i = 1, math.min(#cCands, 20) do
+					local c = cCands[i]
+					local req = ((not compact) and c.prof > myLoot) and (" [Lv." .. c.prof .. "]") or ""
+					drawEntitySlot(c.node, c.pos, "[CHEST] " .. c.nid .. req, Color3.fromRGB(245, 158, 11), nil, S.esp.chams and c.node or nil, c.dist, frameNow, S.esp.chams, true)
+				end
+			end
+			if #hCands > 0 then
+				table.sort(hCands, function(a, b) return a.dist < b.dist end)
+				for i = 1, math.min(#hCands, 28) do
+					local c = hCands[i]
+					local req = ((not compact) and c.prof > myAlch) and (" [Lv." .. c.prof .. "]") or ""
+					local col = (c.prof >= 70) and Color3.fromRGB(192, 132, 252) or Color3.fromRGB(52, 211, 153)
+					drawEntitySlot(c.node, c.pos, (compact and "" or "[HERB] ") .. c.nid .. req, col, nil, nil, c.dist, frameNow, false, true)
+				end
+			end
+			if #gCands > 0 then
+				table.sort(gCands, function(a, b) return a.dist < b.dist end)
+				for i = 1, math.min(#gCands, 25) do
+					local c = gCands[i]
+					drawEntitySlot(c.node, c.pos, c.nid, Color3.fromRGB(52, 211, 153), nil, nil, c.dist, frameNow, false, true)
+				end
 			end
 		end
 
-		-- 4. Ground Drops & RareDrops (lime)
+		-- 5. Ground Drops & RareDrops (lime / bright gold)
 		if S.esp.drops then
 			for _, fn in ipairs({ "GroundItems", "RareDrops" }) do
 				local f = Workspace:FindFirstChild(fn)
 				if f then
+					local isRare = (fn == "RareDrops")
 					for _, it in ipairs(f:GetChildren()) do
-						local pos = it:IsA("BasePart") and it.Position or (it:IsA("Model") and it:GetPivot().Position)
+						local pos = it:IsA("BasePart") and it.Position or (it:IsA("PVInstance") and it:GetPivot().Position)
 						if pos then
 							local dist = (pos - refPos).Magnitude
 							if dist <= maxD then
-								drawEntitySlot(it, pos, it.Name, Color3.fromRGB(190, 242, 100), nil, nil, dist, frameNow)
+								local col = isRare and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(190, 242, 100)
+								local tag = isRare and "[RARE] " or "[DROP] "
+								drawEntitySlot(it, pos, tag .. it.Name, col, nil, (isRare and S.esp.chams and it:IsA("Model")) and it or nil, dist, frameNow, isRare and S.esp.chams, true)
 							end
 						end
 					end
+				end
+			end
+		end
+
+		-- 6. Friendly/Neutral Smiths & Bazaar Brokers
+		if S.esp.npcs then
+			for _, m in ipairs(refreshNpcMarkers(frameNow)) do
+				local dist = (m.pos - refPos).Magnitude
+				if dist <= maxD then
+					drawEntitySlot("NPC_" .. m.id, m.pos, m.label, m.col, nil, nil, dist, frameNow, false, true)
+				end
+			end
+		end
+
+		-- 7. BossDoors / Labyrinth Markers
+		if S.esp.bossDoors then
+			for _, b in ipairs(refreshBossDoorMarkers(frameNow)) do
+				local dist = (b.pos - refPos).Magnitude
+				if dist <= maxD then
+					drawEntitySlot(b.inst, b.pos, b.label, Color3.fromRGB(253, 224, 71), nil, nil, dist, frameNow, false, true)
 				end
 			end
 		end
@@ -1128,6 +1399,7 @@ do (function()
 					espPool[key] = nil
 				else
 					if slot.box then slot.box.Visible = false end
+					if slot.pill then slot.pill.Visible = false end
 					if slot.name then slot.name.Visible = false end
 					if slot.hpBg then slot.hpBg.Visible = false end
 					if slot.tracer then slot.tracer.Visible = false end

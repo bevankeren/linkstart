@@ -123,7 +123,7 @@ end
 -- ============================================================================
 do
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1", version = 4221 }, -- Verified live on Link Start [RELEASE!]
+		[126607615038559] = { floor = "Floor 1", version = 4304 }, -- Verified live on Link Start [RELEASE!]
 		[79696697291467]  = { floor = "Floor 2", version = 2613 }, -- Verified live on Floor 2 [RELEASE!]
 		[95274786237968]  = { floor = "Floor 3", version = 2502 }, -- Verified live on Floor 3 [RELEASE!]
 		[79592993776638]  = { floor = "Floor 4", version = nil },  -- Unverified PlaceVersion
@@ -557,6 +557,7 @@ local S = {
 		perfectBiasMs     = 0,
 		autoMoveToNode    = true,
 		mineMode          = "Smart Ores (Auto Train)", -- "Smart Ores (Auto Train)" | "Target Ores Only" | "All Gathering"
+		routeMode         = "Ore Circuit (Recommended)", -- "Ore Circuit (Recommended)" | "Dynamic Scan"
 		priorityMode      = "High-Value Ores", -- "High-Value Ores" | "Best Mining XP" | "Nearest Node"
 		autoSmeltMode     = "Off",             -- "Off" | "Craft Steel Pickaxe" | "Smelt Ores -> Ingots" | "Smelt Profitable Only"
 		forgeTriggerCnt   = 15,                -- Minimum primary ore/ingot stack (10..100) before Auto Forge triggers
@@ -713,13 +714,22 @@ local S = {
 	},
 
 	esp = {
+		enabled           = true,              -- Master ESP switch (one-click ON/OFF without losing selected categories)
 		mobs              = false,
 		bosses            = false,
 		players           = false,
+		tameables         = false,             -- Tameable familiars & mounts (highlights Friendly rolls)
 		ores              = false,             -- Dedicated Ore ESP (Red Iron Ore, Iron Ore, Silver, Coal, Crystal)
 		trees             = false,             -- Dedicated Tree ESP (Pine, Oak, Birch, Acacia, Elder, Ancient)
-		gathering         = false,
-		drops             = false,
+		herbs             = false,             -- Alchemy herbs (Marigold, Aloe, Mistbell, Moonleaf, Heartroot, etc.)
+		chests            = false,             -- Loot chests (Wooden, Iron, Gilded)
+		gathering         = false,             -- Other uncategorized GatherNodes
+		drops             = false,             -- GroundItems & RareDrops
+		deathBags         = false,             -- Player DeathBags
+		npcs              = false,             -- Friendly/neutral Smiths & Bazaar Brokers on current floor
+		bossDoors         = false,             -- BossDoors & Labyrinth entrances
+		pillStyle         = true,              -- Clean translucent dark pill cards with colored accent strip
+		compactMode       = false,             -- Shorter labels without secondary price/req suffixes
 		boxes             = true,
 		names             = true,
 		distance          = true,

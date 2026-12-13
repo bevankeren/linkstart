@@ -100,7 +100,53 @@ do (function()
 	local toolBuyCooldownUntil = 0
 	local lastPatrolIdx = 0
 	local patrolVisitedAt = {}
+	local circuitIdx = nil
+	local circuitFloor = nil
 	local bazaarBusy = false
+
+	-- Curated hardcoded ore cluster circuits (floor-verified flat ground, zero cliff/aggro overlap).
+	-- Floor 1 verified live on place=126607615038559 (PlaceVersion 4304): full lap ~5m matches 300s Iron/Coal respawn.
+	local FLOOR_ORE_CIRCUITS = {
+		[1] = {
+			{ name = "Town Quarry",       pos = Vector3.new(-90, 3, -50),   radius = 105 },
+			{ name = "South-West Meadow", pos = Vector3.new(-347, 4, 196),  radius = 120 },
+			{ name = "Herbalist West",    pos = Vector3.new(-355, 4, 35),   radius = 135 },
+			{ name = "Horunka Trail",     pos = Vector3.new(-325, 5, -215), radius = 145 },
+			{ name = "Boar Fields South", pos = Vector3.new(343, 5, -116),  radius = 140 },
+			{ name = "East Plains",       pos = Vector3.new(430, 7, 30),    radius = 135 },
+			{ name = "Far East Flats",    pos = Vector3.new(595, 5, 25),    radius = 135 },
+			{ name = "South-East Basin",  pos = Vector3.new(295, 5, 175),   radius = 125 },
+		},
+	}
+
+	local function getActiveOreCircuit()
+		if tostring(S.gather.routeMode or "Ore Circuit (Recommended)") ~= "Ore Circuit (Recommended)" then
+			return nil, nil
+		end
+		if tostring(S.gather.mineMode or "Smart Ores (Auto Train)") == "All Gathering" then
+			return nil, nil
+		end
+		local fl = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
+		local c = FLOOR_ORE_CIRCUITS[fl]
+		if type(c) == "table" and #c > 0 then
+			return c, fl
+		end
+		return nil, fl
+	end
+
+	local function pickNearestCircuitIdx(circuit, refPos)
+		if not (circuit and #circuit > 0 and refPos) then return 1 end
+		local bestIdx, bestD = 1, math.huge
+		for i, wp in ipairs(circuit) do
+			local dx, dz = wp.pos.X - refPos.X, wp.pos.Z - refPos.Z
+			local d = math.sqrt(dx * dx + dz * dz)
+			if d < bestD then
+				bestD = d
+				bestIdx = i
+			end
+		end
+		return bestIdx
+	end
 	local lastAutoBazaarAt = 0
 	local lastAutoSmeltAt = 0
 	local bazaarFullCooldownUntil = 0
@@ -918,7 +964,7 @@ do (function()
 		return S.gather.selectedOres[spec.key] == true
 	end
 
-	local function pickBestGatherNode()
+	local function pickBestGatherNode(anchorPosOpt, anchorRadiusOpt)
 		local hrp = getHRP()
 		if not hrp then return nil end
 		local now = os.clock()
@@ -930,6 +976,7 @@ do (function()
 		local mineOnly = (mMode ~= "All Gathering")
 		local allowTrain = (mMode ~= "Target Ores Only")
 		local avoidDanger = (S.gather.avoidDanger ~= false)
+		local clusterMode = (anchorPosOpt ~= nil and type(anchorRadiusOpt) == "number")
 
 		local allNodes = CollectionService:GetTagged("GatherNode")
 		local snapMobs, snapZones = buildThreatSnapshot()
@@ -967,25 +1014,36 @@ do (function()
 						if typeOk and profOk then
 							local pv = node:GetPivot().Position
 							local d = (pv - hrp.Position).Magnitude
-							if d <= maxR then
+							local inScope = (d <= maxR)
+							if clusterMode then
+								local dAnchor = flatDist(pv, anchorPosOpt)
+								inScope = (dAnchor <= anchorRadiusOpt) and (math.abs(pv.Y - anchorPosOpt.Y) <= 32)
+							end
+							if inScope then
 								local dInfo = assessPosDanger(pv, snapMobs, snapZones)
 								dangerEspCache[node] = { tag = dInfo.unsafe and (dInfo.reason or "DANGER") or nil, updatedAt = now }
 								if avoidDanger and dInfo.unsafe then
 									skippedUnsafe = skippedUnsafe + 1
 								else
-									local localBonus = (d <= 220 and 160 or 0) + (pv.Y >= 50 and 90 or 0)
 									local sc
-									if prio == "Nearest Node" then
-										sc = -d + dInfo.penalty + (pv.Y >= 50 and 60 or 0)
-									elseif prio == "Best Mining XP" then
-										local gain = (spec and spec.gain) or (kind and tonumber(kind.gain)) or 1
-										local hits = math.max((spec and spec.hits) or (kind and tonumber(kind.hits)) or 4, 1)
-										local valBonus = spec and (spec.tier * 40) or 0
-										sc = (gain / hits) * 520 + valBonus - d * 0.9 + localBonus + dInfo.penalty
-									else -- "High-Value Ores"
+									if clusterMode then
+										-- Inside a circuit cluster: sweep nearest veins first with mild tier tie-breaker
 										local tier = spec and spec.tier or 2
-										local bonus = (spec and spec.tier >= 3) and 120 or 0
-										sc = (tier * 280) + bonus - d + localBonus + dInfo.penalty
+										local tie = (prio == "Nearest Node") and 0 or ((tier - 1) * 18)
+										sc = -d + tie + dInfo.penalty
+									else
+										local localBonus = (d <= 120 and 360 or (d <= 220 and 160 or 0)) + (pv.Y >= 50 and 90 or 0)
+										if prio == "Nearest Node" then
+											sc = -d + dInfo.penalty + (pv.Y >= 50 and 60 or 0)
+										elseif prio == "Best Mining XP" then
+											local gain = (spec and spec.gain) or (kind and tonumber(kind.gain)) or 1
+											local hits = math.max((spec and spec.hits) or (kind and tonumber(kind.hits)) or 4, 1)
+											local valBonus = spec and (spec.tier * 30) or 0
+											sc = (gain / hits) * 420 + valBonus - d * 0.9 + localBonus + dInfo.penalty
+										else -- "High-Value Ores"
+											local tier = spec and spec.tier or 2
+											sc = (tier * 110) - d + localBonus + dInfo.penalty
+										end
 									end
 									if sc > bestScore then
 										bestScore = sc
@@ -1018,38 +1076,50 @@ do (function()
 		return nil, 7, nil, needHigherMining, skippedUnsafe
 	end
 
-	local function computeRockStandCFrame(node, reach, hrpPos)
+	local function computeRockStandCFrame(node, reach, hrpPos, angleOffsetOpt)
 		local pv = node:GetPivot().Position
 		local bbCF, bbSize = node:GetBoundingBox()
 		local dir = Vector3.new(hrpPos.X - pv.X, 0, hrpPos.Z - pv.Z)
-		local unit = (dir.Magnitude > 0.1) and dir.Unit or Vector3.new(0, 0, 1)
+		local baseAng = (dir.Magnitude > 0.1) and math.atan2(dir.Z, dir.X) or 0
+		local sh = type(ClientCtx.getStandHeight) == "function" and ClientCtx.getStandHeight(getChar()) or 2.8
 
 		local parts = {}
 		for _, d in ipairs(node:GetDescendants()) do
 			if d:IsA("BasePart") then parts[#parts + 1] = d end
 		end
-		local standOff = math.clamp(math.min(bbSize.X, bbSize.Z) * 0.5 + 3.2, 2.8, math.max(3.2, reach - 1.0))
-		if #parts > 0 then
-			local rp = RaycastParams.new()
-			rp.FilterType = Enum.RaycastFilterType.Include
-			rp.FilterDescendantsInstances = parts
-			local probeDist = math.max(16, reach + 6)
-			local res = Workspace:Raycast(pv + Vector3.new(0, 1.7, 0) + unit * probeDist, -unit * probeDist, rp)
-			if res then
-				local surfR = Vector2.new(res.Position.X - pv.X, res.Position.Z - pv.Z).Magnitude
-				standOff = math.clamp(surfR + 3.2, 2.5, math.max(3.2, reach - 0.8))
-			end
-		end
+		local baseStandOff = math.clamp(math.min(bbSize.X, bbSize.Z) * 0.5 + 2.8, 2.5, math.max(3.0, reach - 1.1))
+		local angles = angleOffsetOpt and { angleOffsetOpt } or { 0, 0.85, -0.85, 1.7, -1.7, 3.14 }
 
-		local standPos = Vector3.new(pv.X + unit.X * standOff, pv.Y, pv.Z + unit.Z * standOff)
-		if type(ClientCtx.findGroundY) == "function" then
-			local gy = ClientCtx.findGroundY(standPos.X, standPos.Z, math.max(hrpPos.Y, bbCF.Position.Y) + 4)
-			if gy then
-				local sh = type(ClientCtx.getStandHeight) == "function" and ClientCtx.getStandHeight(getChar()) or 2.8
-				standPos = Vector3.new(standPos.X, gy + sh, standPos.Z)
+		local bestCF, bestScore = nil, -math.huge
+		for idx, off in ipairs(angles) do
+			local ang = baseAng + off
+			local unit = Vector3.new(math.cos(ang), 0, math.sin(ang))
+			local standOff = baseStandOff
+			if #parts > 0 then
+				local rp = RaycastParams.new()
+				rp.FilterType = Enum.RaycastFilterType.Include
+				rp.FilterDescendantsInstances = parts
+				local probeDist = math.max(16, reach + 6)
+				local res = Workspace:Raycast(pv + Vector3.new(0, 1.7, 0) + unit * probeDist, -unit * probeDist, rp)
+				if res then
+					local surfR = Vector2.new(res.Position.X - pv.X, res.Position.Z - pv.Z).Magnitude
+					standOff = math.clamp(surfR + 2.7, 2.4, math.max(3.0, reach - 0.9))
+				end
+			end
+			local sx, sz = pv.X + unit.X * standOff, pv.Z + unit.Z * standOff
+			local gy = type(ClientCtx.findGroundY) == "function" and ClientCtx.findGroundY(sx, sz, math.max(hrpPos.Y, bbCF.Position.Y) + 5) or nil
+			local sy = gy and (gy + sh) or (pv.Y + sh)
+			local yGap = math.abs(sy - (pv.Y + sh))
+			local sc = -yGap * 12 - (idx - 1) * 4 - (gy and 0 or 50)
+			if sc > bestScore then
+				bestScore = sc
+				bestCF = CFrame.lookAt(Vector3.new(sx, sy, sz), Vector3.new(pv.X, sy, pv.Z))
+			end
+			if gy and yGap <= 3.0 and idx == 1 then
+				break
 			end
 		end
-		return CFrame.lookAt(standPos, Vector3.new(pv.X, standPos.Y, pv.Z))
+		return bestCF or CFrame.lookAt(Vector3.new(pv.X + math.cos(baseAng) * baseStandOff, pv.Y + sh, pv.Z + math.sin(baseAng) * baseStandOff), pv)
 	end
 
 	local function buildOrePatrolSpots(targetHigherLv)
@@ -2381,6 +2451,7 @@ do (function()
 			if not S.gather.enabled then
 				GS.status = "Idle"
 				GS.targetLabel = "-"
+				circuitIdx = nil
 			end
 			task.wait(0.35)
 			return
@@ -2446,32 +2517,89 @@ do (function()
 			end
 		end
 
-		local node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode()
-		if not node then
-			local spot = getNextOrePatrolSpot(needHigherLv)
-			if spot and S.gather.autoMoveToNode then
-				local hrpP = getHRP()
-				local distSpot = hrpP and math.floor((spot - hrpP.Position).Magnitude) or 0
-				GS.status = ("Patrol Safe Spot (%dm)"):format(distSpot)
-				GS.targetLabel = "Streaming..."
-				moveToCFrame(CFrame.new(spot), nil, function()
-					if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
-					local thr = isPlayerUnderMobThreat()
-					if thr then return true end
-					local streamed = pickBestGatherNode()
-					return streamed ~= nil
-				end)
-				task.wait(0.25)
+		local node, nodeReach, spec, needHigherLv, skippedUnsafe
+		local circuit, curFl = getActiveOreCircuit()
+		if circuit then
+			local hrpC = getHRP()
+			if circuitFloor ~= curFl or circuitIdx == nil or circuitIdx < 1 or circuitIdx > #circuit then
+				circuitFloor = curFl
+				circuitIdx = pickNearestCircuitIdx(circuit, hrpC and hrpC.Position)
+			end
+			local wp = circuit[circuitIdx]
+			-- First look for ready safe veins inside the active cluster waypoint
+			node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode(wp.pos, wp.radius)
+			if not node then
+				local distToWp = hrpC and flatDist(hrpC.Position, wp.pos) or 0
+				if distToWp > 35 and S.gather.autoMoveToNode then
+					-- Not yet at cluster center (veins may still be streaming in): glide directly to waypoint
+					GS.status = ("Circuit [%d/%d] -> %s (%dm)"):format(circuitIdx, #circuit, wp.name, math.floor(distToWp))
+					GS.targetLabel = wp.name
+					moveToCFrame(CFrame.new(wp.pos), nil, function()
+						if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
+						if S.gather.avoidDanger ~= false and isPlayerUnderMobThreat() then return true end
+						local hNow = getHRP()
+						if hNow and flatDist(hNow.Position, wp.pos) <= wp.radius then
+							local streamed = pickBestGatherNode(wp.pos, wp.radius)
+							if streamed ~= nil then return true end
+						end
+						return false
+					end)
+					task.wait(0.18)
+					-- Re-scan once arrived so we mine immediately without skipping this cluster
+					node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode(wp.pos, wp.radius)
+				end
+				if not node then
+					-- Cluster is clear: immediately advance to next hardcoded waypoint in the loop
+					circuitIdx = (circuitIdx % #circuit) + 1
+					local nextWp = circuit[circuitIdx]
+					local hrpN = getHRP()
+					local dNext = hrpN and math.floor(flatDist(hrpN.Position, nextWp.pos)) or 0
+					GS.status = ("Circuit [%d/%d] -> %s (%dm)"):format(circuitIdx, #circuit, nextWp.name, dNext)
+					GS.targetLabel = nextWp.name
+					if S.gather.autoMoveToNode then
+						moveToCFrame(CFrame.new(nextWp.pos), nil, function()
+							if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
+							if S.gather.avoidDanger ~= false and isPlayerUnderMobThreat() then return true end
+							local hNow = getHRP()
+							if hNow and flatDist(hNow.Position, nextWp.pos) <= nextWp.radius then
+								local streamed = pickBestGatherNode(nextWp.pos, nextWp.radius)
+								if streamed ~= nil then return true end
+							end
+							return false
+						end)
+					end
+					task.wait(0.2)
+					return
+				end
+			end
+		else
+			node, nodeReach, spec, needHigherLv, skippedUnsafe = pickBestGatherNode()
+			if not node then
+				local spot = getNextOrePatrolSpot(needHigherLv)
+				if spot and S.gather.autoMoveToNode then
+					local hrpP = getHRP()
+					local distSpot = hrpP and math.floor((spot - hrpP.Position).Magnitude) or 0
+					GS.status = ("Patrol Safe Spot (%dm)"):format(distSpot)
+					GS.targetLabel = "Streaming..."
+					moveToCFrame(CFrame.new(spot), nil, function()
+						if (not S.gather.enabled) or isGuardPaused() or not isLocalAlive() then return true end
+						local thr = isPlayerUnderMobThreat()
+						if thr then return true end
+						local streamed = pickBestGatherNode()
+						return streamed ~= nil
+					end)
+					task.wait(0.25)
+					return
+				end
+				if (skippedUnsafe or 0) > 0 then
+					GS.status = ("Only Dangerous Veins (%d Skipped)"):format(skippedUnsafe)
+				else
+					GS.status = needHigherLv and ("Need Mining Lv." .. tostring(needHigherLv)) or "No Safe Nodes"
+				end
+				GS.targetLabel = "-"
+				task.wait(0.8)
 				return
 			end
-			if (skippedUnsafe or 0) > 0 then
-				GS.status = ("Only Dangerous Veins (%d Skipped)"):format(skippedUnsafe)
-			else
-				GS.status = needHigherLv and ("Need Mining Lv." .. tostring(needHigherLv)) or "No Safe Nodes"
-			end
-			GS.targetLabel = "-"
-			task.wait(0.8)
-			return
 		end
 
 		local needSkill = (spec and "Mining") or tostring((resolveNodeKind(node) and resolveNodeKind(node).skill) or node:GetAttribute("Skill") or "Mining")
@@ -2512,6 +2640,17 @@ do (function()
 
 		hrp = getHRP()
 		ch = getChar()
+		-- Anti-stuck micro-nudge: if glide stopped just outside reach (e.g. clipped rock edge), try one alternate side
+		if hrp and ch and S.gather.autoMoveToNode and node.Parent and node:GetAttribute("Depleted") ~= true
+			and (flatDist(pv, hrp.Position) > (nodeReach + 0.5) or math.abs(hrp.Position.Y - pv.Y) > 13.5)
+			and flatDist(pv, hrp.Position) <= (nodeReach + 12) then
+			local altCF = computeRockStandCFrame(node, nodeReach, hrp.Position, 1.35)
+			moveToCFrame(altCF, nil, function()
+				return (not S.gather.enabled) or isGuardPaused() or (not node.Parent) or (node:GetAttribute("Depleted") == true)
+			end)
+			hrp = getHRP()
+			ch = getChar()
+		end
 		if hrp and ch and flatDist(pv, hrp.Position) <= (nodeReach + 0.5) and math.abs(hrp.Position.Y - pv.Y) <= 13.5 then
 			ensureGatherMountReady(needSkill)
 			ch = getChar()
@@ -2852,6 +2991,17 @@ do (function()
 
 		hrp = getHRP()
 		ch = getChar()
+		-- Anti-stuck micro-nudge: if glide stopped just outside reach (e.g. clipped rock edge), try one alternate side
+		if hrp and ch and S.gather.autoMoveToNode and node.Parent and node:GetAttribute("Depleted") ~= true
+			and (flatDist(pv, hrp.Position) > (nodeReach + 0.5) or math.abs(hrp.Position.Y - pv.Y) > 13.5)
+			and flatDist(pv, hrp.Position) <= (nodeReach + 12) then
+			local altCF = computeRockStandCFrame(node, nodeReach, hrp.Position, 1.35)
+			moveToCFrame(altCF, nil, function()
+				return (not S.gather.enabled) or isGuardPaused() or (not node.Parent) or (node:GetAttribute("Depleted") == true)
+			end)
+			hrp = getHRP()
+			ch = getChar()
+		end
 		if hrp and ch and flatDist(pv, hrp.Position) <= (nodeReach + 0.5) and math.abs(hrp.Position.Y - pv.Y) <= 13.5 then
 			ensureGatherMountReady("Lumbering")
 			ch = getChar()

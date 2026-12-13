@@ -36,9 +36,11 @@ do (function()
 		S.parry.pingComp          = true
 		S.parry.predictVel        = true
 		S.parry.hitboxCheck       = true
+		S.quest.enabled           = false
 		S.quest.autoAccept        = true
 		S.quest.autoTurnIn        = true
 		S.quest.autoDialogue      = false
+		S.aim.enabled             = false
 		S.gather.autoStrike       = true
 		S.gather.perfectBiasMs    = 0
 		S.gather.autoMoveToNode   = true
@@ -192,7 +194,7 @@ do (function()
 			end
 		end
 
-		-- Clean multi-dropdown bound to a map table of string keys
+		-- Clean multi-dropdown bound to a map table of string keys (AllowNull = true so all items can be deselected cleanly)
 		local function bindMulti(box, id, text, tbl, key, keysOrder, tooltip, extra)
 			local values, defaults = {}, {}
 			for _, k in ipairs(keysOrder) do
@@ -201,11 +203,12 @@ do (function()
 			end
 			local ready = false
 			local info = {
-				Text = text, Values = values, Default = defaults, Multi = true, Tooltip = tooltip,
+				Text = text, Values = values, Default = defaults, Multi = true, AllowNull = true, Tooltip = tooltip,
 				Callback = function(selected)
-					if not ready or type(selected) ~= "table" then return end
+					if not ready then return end
+					local sel = type(selected) == "table" and selected or {}
 					for _, k in ipairs(keysOrder) do
-						tbl[key][k] = (selected[k] == true)
+						tbl[key][k] = (sel[k] == true)
 					end
 				end,
 			}
@@ -217,7 +220,7 @@ do (function()
 			return opt
 		end
 
-		-- Human-labeled multi-dropdown bound to boolean fields: { { "Label", "fieldKey" }, ... }
+		-- Human-labeled multi-dropdown bound to boolean fields: { { "Label", "fieldKey" }, ... } (AllowNull = true so all flags can be turned off)
 		local function bindFlags(box, id, text, targetTbl, specs, tooltip, extra)
 			local values, defaults = {}, {}
 			for _, sp in ipairs(specs) do
@@ -227,11 +230,12 @@ do (function()
 			end
 			local ready = false
 			local info = {
-				Text = text, Values = values, Default = defaults, Multi = true, Tooltip = tooltip,
+				Text = text, Values = values, Default = defaults, Multi = true, AllowNull = true, Tooltip = tooltip,
 				Callback = function(selected)
-					if not ready or type(selected) ~= "table" then return end
+					if not ready then return end
+					local sel = type(selected) == "table" and selected or {}
 					for _, sp in ipairs(specs) do
-						targetTbl[sp[2]] = (selected[sp[1]] == true)
+						targetTbl[sp[2]] = (sel[sp[1]] == true)
 					end
 				end,
 			}
@@ -268,8 +272,8 @@ do (function()
 		-- ====================================================================
 		-- ICON RAIL MODULES (CONTEXTUAL SUB-TABS PER MODULE)
 		-- ====================================================================
-		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, auto parry & aim" })
-		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Quests, gathering, fishing, taming & travel" })
+		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, floor boss & auto parry" })
+		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })
 		local modPlayer   = Window:AddTab({ Name = "Player",   Icon = "user",     Description = "Character, safety guards & ESP visuals" })
 		local modSettings = Window:AddTab({ Name = "Settings", Icon = "settings", Description = "Interface, low-power, themes & configs" })
 
@@ -622,77 +626,18 @@ do (function()
 			end })
 		end
 
-		-- ====================================================================
-		-- 3. COMBAT -> AIM
-		-- ====================================================================
-		do
-			local tab = modCombat:AddSubTab("Aim", "crosshair", "Target lock & camera assist")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Lock & Targeting", IconName = "target",     Description = "Target filter, lock mode & smoothing" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "FOV & Overlays",   IconName = "circle-dot", Description = "Screen FOV radius & lock indicators" })
-
-			local tgAim = gbL:AddToggle("AimEnabled", { Text = "Aim Lock", Default = S.aim.enabled, Callback = function(v) S.aim.enabled = v end })
-			tgAim:AddKeyPicker("AimKey", { Default = "RightAlt", Mode = "Toggle", SyncToggleState = true, Text = "Aim Lock" })
-			gbL:AddDropdown("AimTargetMode", { Text = "Target", Default = S.aim.targetMode, Values = { "Mobs", "Players", "Both" }, Callback = function(v) S.aim.targetMode = v end })
-			gbL:AddDropdown("AimMode", { Text = "Mode", Default = S.aim.aimMode, Values = { "Camera + Face", "Face Target", "Camera Lock" }, Callback = function(v) S.aim.aimMode = v end })
-			gbL:AddSlider("AimSmooth", {
-				Text = "Smoothness", Default = S.aim.smoothness, Min = 0.05, Max = 1, Rounding = 2,
-				FormatDisplayValue = function(_, val) return string.format("%d%%", math.floor(val * 100 + 0.5)) end,
-				Callback = function(v) S.aim.smoothness = v end,
-			})
-			gbL:AddSlider("AimMaxDist", { Text = "Max Distance", Default = S.aim.maxDist, Min = 30, Max = 300, Rounding = 0, Suffix = "m", Callback = function(v) S.aim.maxDist = v end })
-
-			gbR:AddSlider("AimFov", { Text = "FOV Radius", Default = S.aim.fov, Min = 40, Max = 600, Rounding = 0, Suffix = "px", Callback = function(v) S.aim.fov = v end })
-			bindFlags(gbR, "AimOverlays", "Overlays", S.aim, {
-				{ "FOV Circle", "showFov" },
-				{ "Target Reticle", "showReticle" },
-				{ "Tracer", "showTracer" },
-			})
-		end
-
-		-- ====================================================================
-		-- 4. WORLD -> QUESTS (ACCEPT / DIALOGUE / TURN-IN BUILT IN)
-		-- ====================================================================
-		do
-			local tab = modWorld:AddSubTab("Quests", "scroll", "Auto quest runner & objectives")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Quest", IconName = "scroll-text", Description = "Auto-accept, objective clear & turn-in" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Progress",   IconName = "list-checks", Description = "Active quest tracker & current step" })
-
-			local questNames = type(ClientCtx.getQuestDropdownNames) == "function" and ClientCtx.getQuestDropdownNames() or { "Auto (Best Available)" }
-
-			local tgQuest = gbL:AddToggle("QuestEnabled", {
-				Text = "Auto Quest", Default = S.quest.enabled,
-				Tooltip = "Auto-accepts, advances dialogue, completes objectives & turns in automatically",
-				Callback = function(v)
-					S.quest.enabled = v
-					if v and S.level.enabled and ClientCtx.Toggles.LevelEnabled then
-						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
-					end
-					if not v then
-						if ClientCtx.QuestRunner and not S.level.enabled then ClientCtx.QuestRunner.desiredQuestId = nil end
-						ClientCtx.cancelMove()
-					end
-				end,
-			})
-			ClientCtx.Toggles.QuestEnabled = tgQuest
-			tgQuest:AddKeyPicker("QuestKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Auto Quest" })
-
-			gbL:AddDropdown("QuestSelect", {
-				Text = "Target Quest", Default = S.quest.selectedQuest or "Auto (Best Available)",
-				Values = questNames, Searchable = true, MaxVisibleDropdownItems = 6,
-				Callback = function(v) S.quest.selectedQuest = v end,
-			})
-			gbL:AddToggle("QuestPreferKill", { Text = "Prefer Kill Quests", Default = S.quest.preferKillQuests, Callback = function(v) S.quest.preferKillQuests = v end })
-
-			ui.lblQuestStatus = gbR:AddLabel("Status: Idle | Active: 0 | Ready: 0", true)
-			ui.lblQuestStep   = gbR:AddLabel("Quest: None | Step: -", true)
-		end
-
 		local syncingOreEsp = false
 		local function setOreEspEnabled(val)
 			if syncingOreEsp then return end
 			syncingOreEsp = true
 			S.esp.ores = val and true or false
 			local T = Library and Library.Toggles
+			if S.esp.ores and S.esp.enabled == false then
+				S.esp.enabled = true
+				if T and T.EspMaster and T.EspMaster.Value ~= true then
+					pcall(T.EspMaster.SetValue, T.EspMaster, true)
+				end
+			end
 			if T then
 				if T.EspOres and T.EspOres.Value ~= S.esp.ores then
 					pcall(T.EspOres.SetValue, T.EspOres, S.esp.ores)
@@ -710,6 +655,12 @@ do (function()
 			syncingTreeEsp = true
 			S.esp.trees = val and true or false
 			local T = Library and Library.Toggles
+			if S.esp.trees and S.esp.enabled == false then
+				S.esp.enabled = true
+				if T and T.EspMaster and T.EspMaster.Value ~= true then
+					pcall(T.EspMaster.SetValue, T.EspMaster, true)
+				end
+			end
 			if T then
 				if T.EspTrees and T.EspTrees.Value ~= S.esp.trees then
 					pcall(T.EspTrees.SetValue, T.EspTrees, S.esp.trees)
@@ -762,6 +713,12 @@ do (function()
 				Values = { "Smart Ores (Auto Train)", "Target Ores Only", "All Gathering" },
 				Tooltip = "Smart Ores mines Stone/Coal until Mining Lv unlocks target ores; Target Ores skips training; All Gathering adds wood/herbs/chests",
 				Callback = function(v) S.gather.mineMode = v end,
+			})
+			gbL:AddDropdown("MineRouteMode", {
+				Text = "Route Mode", Default = S.gather.routeMode or "Ore Circuit (Recommended)",
+				Values = { "Ore Circuit (Recommended)", "Dynamic Scan" },
+				Tooltip = "Ore Circuit sweeps curated Floor 1 ore clusters in a respawn-timed loop (zero random searching); Dynamic Scan free-roams",
+				Callback = function(v) S.gather.routeMode = v end,
 			})
 			local depSkills = gbL:AddDependencyBox()
 			depSkills:SetupDependencies({ { ddMineMode, "All Gathering" } })
@@ -1203,8 +1160,8 @@ do (function()
 			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
 			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Risky = true, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
 			local tgPot = gbL:AddToggle("CharAutoPot", {
-				Text = "Auto Heal (Food + Potion)", Default = S.player.autoPotion,
-				Tooltip = "Eats cooked fish/food (0 toxicity) when out of combat, uses Healing Potions in combat (spares Grilled Carp & Cardinal Heart)",
+				Text = "Auto Heal (Heal Potions Only)", Default = S.player.autoPotion,
+				Tooltip = "Drinks HP-healing potions/tonics only (never touches Double EXP/Drop, buff potions, draughts, or buff food); uses Healing Crystal at <=25% HP",
 				Callback = function(v) S.player.autoPotion = v end,
 			})
 			local depPot = gbL:AddDependencyBox()
@@ -1250,48 +1207,83 @@ do (function()
 		end
 
 		-- ====================================================================
-		-- 9. PLAYER -> VISUALS
+		-- 9. PLAYER -> VISUALS (REWORKED ESP V2 + RADAR)
 		-- ====================================================================
 		do
-			local tab = modPlayer:AddSubTab("Visuals", "eye", "ESP & 2D minimap radar")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "World ESP", IconName = "eye",   Description = "Entity filters, boxes, labels & chams" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Radar HUD", IconName = "radar", Description = "Top-down entity minimap overlay" })
+			local tab = modPlayer:AddSubTab("Visuals", "eye", "Modern pill ESP, resource highlights & 2D radar")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "World ESP",          IconName = "eye",   Description = "Master toggle, combat, resources & world markers" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Appearance & Radar", IconName = "radar", Description = "Visual style, distance, quick reset & minimap" })
 
-			bindFlags(gbL, "EspTargets", "Show ESP", S.esp, {
-				{ "Mobs", "mobs" },
-				{ "Bosses", "bosses" },
-				{ "Players", "players" },
-				{ "Other Gather Nodes", "gathering" },
-				{ "Ground Drops", "drops" },
+			local tgEspMaster = gbL:AddToggle("EspMaster", {
+				Text = "ESP Enabled", Default = S.esp.enabled ~= false,
+				Tooltip = "Master switch for all ESP overlays & 3D Chams (preserves your selected categories)",
+				Callback = function(v) S.esp.enabled = v end,
 			})
+			tgEspMaster:AddKeyPicker("EspKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "ESP" })
+
+			local ddCombatEsp = bindFlags(gbL, "EspCombatTargets", "Combat & Players", S.esp, {
+				{ "Mobs", "mobs" },
+				{ "Bosses & Minibosses", "bosses" },
+				{ "Players", "players" },
+				{ "Tameables (Familiars/Mounts)", "tameables" },
+			}, "Deselect all to turn off combat categories")
+
+			local ddWorldEsp = bindFlags(gbL, "EspWorldTargets", "World & Loot", S.esp, {
+				{ "Herbs & Alchemy", "herbs" },
+				{ "Loot Chests", "chests" },
+				{ "Ground & Rare Drops", "drops" },
+				{ "Death Bags", "deathBags" },
+				{ "Smith & Bazaar NPCs", "npcs" },
+				{ "Boss Doors", "bossDoors" },
+				{ "Other Gather Nodes", "gathering" },
+			}, "Deselect all to turn off world categories")
+
+			gbL:AddDivider("Ore & Tree ESP")
 			local tgOreEsp = gbL:AddToggle("EspOres", {
-				Text = "Ore ESP (Red Iron & Iron)", Default = S.esp.ores,
-				Tooltip = "Highlights veins with 3D Chams, live Bazaar prices & danger zone warnings",
+				Text = "Ore ESP (Veins & Prices)", Default = S.esp.ores,
+				Tooltip = "Highlights veins with 3D Chams, live Bazaar prices & danger tags (synced with Mining tab)",
 				Callback = function(v) setOreEspEnabled(v) end,
 			})
 			local depOreEsp = gbL:AddDependencyBox()
 			depOreEsp:SetupDependencies({ { tgOreEsp, true } })
-			bindMulti(depOreEsp, "EspOreTargets", "Ore Types", S.esp, "oreTargets", ClientCtx.ORE_KEYS_ORDER, "Defaults to Red Iron Ore, Iron Ore & Silver Ore")
+			bindMulti(depOreEsp, "EspOreTargets", "Ore Types", S.esp, "oreTargets", ClientCtx.ORE_KEYS_ORDER, "Select which veins Ore ESP highlights")
 
 			local tgTreeEsp = gbL:AddToggle("EspTrees", {
 				Text = "Tree ESP (Logs & Barks)", Default = S.esp.trees,
-				Tooltip = "Highlights choppable trees with 3D Chams, live Bazaar prices & danger zone warnings",
+				Tooltip = "Highlights trees with 3D Chams, live Bazaar prices & danger tags (synced with Lumbering tab)",
 				Callback = function(v) setTreeEspEnabled(v) end,
 			})
 			local depTreeEsp = gbL:AddDependencyBox()
 			depTreeEsp:SetupDependencies({ { tgTreeEsp, true } })
-			bindMulti(depTreeEsp, "EspTreeTargets", "Tree Types", S.esp, "treeTargets", ClientCtx.WOOD_KEYS_ORDER, "Select which trees Tree ESP displays")
+			bindMulti(depTreeEsp, "EspTreeTargets", "Tree Types", S.esp, "treeTargets", ClientCtx.WOOD_KEYS_ORDER, "Select which trees Tree ESP highlights")
 
-			bindFlags(gbL, "EspStyle", "ESP Elements", S.esp, {
-				{ "2D Boxes", "boxes" },
+			bindFlags(gbR, "EspStyle", "ESP Elements", S.esp, {
+				{ "Pill Cards", "pillStyle" },
 				{ "Names", "names" },
 				{ "Distance", "distance" },
 				{ "Health Bar", "healthBar" },
-				{ "Tracers", "tracers" },
+				{ "2D Boxes", "boxes" },
 				{ "3D Chams", "chams" },
+				{ "Tracers", "tracers" },
+				{ "Compact Labels", "compactMode" },
+			}, "Customize ESP look — Pill Cards adds crisp dark backdrop + embedded HP bar")
+			gbR:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
+			gbR:AddButton({
+				Text = "Clear All ESP Categories",
+				Tooltip = "Unchecks all ESP categories at once (keeps your Ore/Tree type filters)",
+				Func = function()
+					for _, k in ipairs({ "mobs", "bosses", "players", "tameables", "herbs", "chests", "drops", "deathBags", "npcs", "bossDoors", "gathering" }) do
+						S.esp[k] = false
+					end
+					if ddCombatEsp and type(ddCombatEsp.SetValue) == "function" then pcall(ddCombatEsp.SetValue, ddCombatEsp, {}) end
+					if ddWorldEsp and type(ddWorldEsp.SetValue) == "function" then pcall(ddWorldEsp.SetValue, ddWorldEsp, {}) end
+					setOreEspEnabled(false)
+					setTreeEspEnabled(false)
+					notify("ESP", "All ESP categories cleared.", 2)
+				end,
 			})
-			gbL:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
 
+			gbR:AddDivider("2D Minimap Radar")
 			local tgRadar = gbR:AddToggle("EspRadar", { Text = "2D Minimap Radar", Default = S.esp.radar, Callback = function(v) S.esp.radar = v end })
 			local depRadar = gbR:AddDependencyBox()
 			depRadar:SetupDependencies({ { tgRadar, true } })
@@ -1639,10 +1631,6 @@ do (function()
 						setLbl(ui.lblAccount, ("Level: %s | Trait: %s | Weapon: %s"):format(lv, trait, wp))
 						setLbl(ui.lblStats, ("Race: %s | SP: %s | Col: %s | Ping: %dms"):format(race, sp, col, pingMs))
 						setLbl(ui.lblCatalog, ("Catalog: %d Anims | %d MobAtks | %d Clips"):format(PE.catalogCount, PE.mobAtkCount, PE.mobClipCount))
-					elseif activeName == "Quests" and ClientCtx.QuestRunner then
-						local q = ClientCtx.QuestRunner
-						setLbl(ui.lblQuestStatus, ("Status: %s | Active: %d | Ready: %d"):format(q.status, q.activeCount, q.readyCount))
-						setLbl(ui.lblQuestStep, ("Quest: %s | Step: %s"):format(q.currentQuest or "None", (q.currentStep ~= "" and q.currentStep) or "-"))
 					elseif activeName == "Mining & Market" then
 						local function fmtCol(n)
 							local s = tostring(math.floor(tonumber(n) or 0))
