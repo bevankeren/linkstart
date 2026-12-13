@@ -6134,6 +6134,13 @@ do (function()
 		return flat.Magnitude > 0.05 and flat.Unit or Vector3.new(1, 0, 0)
 	end
 
+	-- Floor 1 only. NPCCharge has no move ID (MobClient:8067-8088).
+	local function floorOneChargeActor(id)
+		return game and game.PlaceId == 126607615038559 and (
+			id == "IllfangTheKoboldLord" or id == "AlphaDireWolf" or id == "GrizzlyBear"
+			or id == "ForestStag" or id == "MountainRam" or id == "FrenzyBoar" or id == "RazorbackBoar")
+	end
+
 	-- Floor 3: Nerius jabs are offset circles (MobData:10739-10799).
 	-- Keep the zone for hit testing, but face the attacker, not the fist.
 	local function neriusF3(actor)
@@ -7223,6 +7230,9 @@ do (function()
 
 			-- Cancel any superseded non-detached windup/combo hits from this attacker (e.g. SwordTempest/VenomTempest reprisal!)
 			cancelWindupThreats(handle)
+			if activeCharges[handle] and floorOneChargeActor(mobId) then
+				activeCharges[handle] = nil
+			end
 
 			-- Skip feints and non-damaging roars/summons (call, stalks without lifeRings, damage=0)
 			if S.parry.skipFeints and atk and atk.feint then
@@ -7410,12 +7420,17 @@ do (function()
 				local wdT    = (type(atk.withdraw) == "table") and ((tonumber(atk.withdraw.spring) or 0) + (tonumber(atk.withdraw.flight) or 0) + (tonumber(atk.withdraw.skidTime) or 0)) or 0
 				local airTime = wdT + firstT + hopT + perchT + diveT
 				local rad = math.max((atk.radius or 20) * relScale, 14)
+				local targetRadius = atk.atTarget and math.max(rad, 45) or rad
+				if mobId == "IllfangTheKoboldLord" and floorOneChargeActor(mobId) and atk.radius then
+					-- atTarget selects the landing point, not Skyfall's radius.
+					targetRadius = atk.radius * relScale
+				end
 				enqueueThreat({
 					phase = atk and atk.phase,
 					attacker    = handle,
 					source      = moveLabel,
 					geoSource   = "MOBDATA_RICOCHET",
-					geo         = { shape = "circle", range = atk.atTarget and math.max(rad, 45) or rad, offset = 0, ignoreY = true },
+					geo         = { shape = "circle", range = targetRadius, offset = 0, ignoreY = true },
 					hitAt       = now + totalWindup + airTime,
 					forceDodge  = (not isDeathblow) and isUnparryable,
 					preferDodge = (not isDeathblow) and isPreferDodge,
@@ -7755,6 +7770,16 @@ do (function()
 			local existing = activeCharges[handle]
 			if existing then
 				syncChargeStart(existing, now, dur)
+				if existing.source == "LungeThrust" and floorOneChargeActor(handle:GetAttribute("MobId"))
+					and type(args[2]) == "number" then
+					for _, q in ipairs(queue) do
+						if q.attacker == handle and not q.handled and q.geoSource == "MOBDATA_CHARGE_SWING"
+							and q.source == "LungeThrust:Swing" then
+							q.hitAt = now + dur
+							break
+						end
+					end
+				end
 			else
 				local fExt = getMobBodyExtents(handle)
 				local mobId = typeof(handle) == "Instance" and handle:GetAttribute("MobId") or nil
@@ -7762,15 +7787,38 @@ do (function()
 				local atk = (type(mobId) == "string" and type(PE.getMobAttack) == "function")
 					and (PE.getMobAttack(mobId, "Charge", isFP) or PE.getMobAttack(mobId, "HornCharge", isFP))
 					or ((type(mobId) == "string" and PE.mobAttackDb[mobId]) and (PE.mobAttackDb[mobId].Charge or PE.mobAttackDb[mobId].HornCharge) or nil)
+				local resolved
+				if not atk and floorOneChargeActor(mobId) and type(args[2]) == "number" then
+					-- Only infer an unambiguous real charge in this phase, never its feint.
+					for _, candidate in pairs(PE.getMobAttackMap(mobId, isFP) or {}) do
+						if candidate.phase == (isFP and "finalPhase" or "base") and candidate.kind == "charge"
+							and not candidate.feint and math.abs(candidate.duration - dur) < 0.000001 then
+							if resolved then
+								resolved = nil
+								break
+							end
+							resolved = candidate
+						end
+					end
+					atk = resolved
+				end
 				local scale = (typeof(handle) == "Instance" and tonumber(handle:GetAttribute("Scale"))) or 1
 				local defScale = (atk and tonumber(atk.defScale) and atk.defScale > 0) and atk.defScale or 1
 				local relScale = scale / defScale
 				local wid = ((atk and tonumber(atk.width)) or 8) * relScale
 				local spd = (atk and tonumber(atk.speed) and atk.speed > 0) and atk.speed or 42
 				activeCharges[handle] = {
-					handle = handle, source = "Charge", width = wid, speed = spd, frontExt = fExt,
+					handle = handle, source = resolved and resolved.id or "Charge", phase = resolved and resolved.phase, width = wid, speed = spd, frontExt = fExt,
 					startsAt = now, endsAt = now + dur + 0.1, unblockable = false, unparryable = false, preferDodge = false, hitFired = false,
 				}
+				if resolved and resolved.id == "LungeThrust" and resolved.swing then
+					enqueueThreat({
+						attacker = handle, source = "LungeThrust:Swing", phase = resolved.phase,
+						geoSource = "MOBDATA_CHARGE_SWING", hitAt = now + dur,
+						geo = { shape = "lane", range = resolved.swing.range * relScale + fExt,
+							width = resolved.swing.width * relScale, offset = 0, ignoreY = true },
+					})
+				end
 			end
 			return
 		end
@@ -9278,6 +9326,10 @@ do (function()
 						unblockable    = ch.unblockable == true,
 						unparryable    = ch.unparryable == true,
 					})
+					-- enqueueThreat does not copy the live trace. Keep it only for Floor 1.
+					if queued and floorOneChargeActor(handle:GetAttribute("MobId")) then
+						queued.chargeRec, queued.chargeOnCourse = ch, true
+					end
 					ch.pendingThreat = queued
 					ch.hitFired = queued ~= nil
 				end
