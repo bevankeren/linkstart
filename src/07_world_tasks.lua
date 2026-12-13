@@ -954,7 +954,7 @@ do (function()
 						local typeOk = true
 						if spec then
 							if trainMode then
-								typeOk = (nodeId == "Stone" or nodeId == "CoalVein" or nodeId == "IronVein" or nodeId == "CrystalVein")
+								typeOk = (nodeId == "Stone" or nodeId == "CoalVein" or nodeId == "IronVein" or nodeId == "CrystalVein" or nodeId == "MistCrystalVein" or nodeId == "SilverVein")
 							else
 								typeOk = isTargetOreWanted(spec)
 								if typeOk and not profOk then
@@ -1075,7 +1075,7 @@ do (function()
 		if sel["Coal Seam"] or GS.training then
 			wantedAttrs[#wantedAttrs + 1] = "collect_Coal"
 		end
-		if sel["Crystal Vein"] then
+		if sel["Crystal Vein"] or sel["Mist Crystal"] then
 			wantedAttrs[#wantedAttrs + 1] = "collect_LesserCrystalFragment"
 		end
 		if #wantedAttrs == 0 or (#list == 0 and targetHigherLv) then
