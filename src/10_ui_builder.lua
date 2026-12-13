@@ -368,7 +368,7 @@ do (function()
 
 			local tgLevel = gbL:AddToggle("LevelEnabled", {
 				Text = "Auto Leveling", Default = S.level.enabled,
-				Tooltip = "Built-in: Daily Board auto-claim/take, safe HP retreat (<25%), auto heal potion, quests & level-matched XP mobs",
+				Tooltip = "Built-in: Auto Parry always ON, independent Behind/Orbit/Front positioning, Daily Board, safe HP retreat, auto heal & XP/min quests",
 				Callback = function(v)
 					S.level.enabled = v
 					if v then
@@ -377,6 +377,13 @@ do (function()
 						end
 						if S.quest.enabled and ClientCtx.Toggles.QuestEnabled then
 							pcall(ClientCtx.Toggles.QuestEnabled.SetValue, ClientCtx.Toggles.QuestEnabled, false)
+						end
+						-- Auto Parry ALWAYS ON whenever Auto Leveling is enabled
+						S.parry.enabled = true
+						S.parry.recording = true
+						S.parry.logSkips = true
+						if ClientCtx.Toggles.ParryEnabled then
+							pcall(ClientCtx.Toggles.ParryEnabled.SetValue, ClientCtx.Toggles.ParryEnabled, true)
 						end
 						if type(ClientCtx.resetLevelSession) == "function" then
 							ClientCtx.resetLevelSession()
@@ -397,6 +404,21 @@ do (function()
 				Text = "Mode", Default = S.level.mode,
 				Values = { "Smart (Quests + Mobs)", "Mobs Only" },
 				Callback = function(v) S.level.mode = v end,
+			})
+			gbL:AddDropdown("LevelPosMode", {
+				Text = "Position (Leveling)", Default = S.level.positionMode or "Behind",
+				Values = { "Behind", "Orbit", "Front" },
+				Tooltip = "Independent from Auto Farm position mode (default: Behind)",
+				Callback = function(v) S.level.positionMode = v end,
+			})
+			gbL:AddSlider("LevelDist", {
+				Text = "Distance (Leveling)", Default = S.level.attackDist or 2.5, Min = 0.5, Max = 14, Rounding = 1, Suffix = "m",
+				Tooltip = "Independent combat attach distance for Auto Leveling",
+				Callback = function(v) S.level.attackDist = v end,
+			})
+			gbL:AddSlider("LevelAttachSpd", {
+				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 55, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s",
+				Callback = function(v) S.level.attachSpeed = v end,
 			})
 			gbL:AddSlider("LevelTarget", {
 				Text = "Target Level", Default = S.level.targetLevel, Min = 0, Max = 40, Rounding = 0,
@@ -551,8 +573,22 @@ do (function()
 
 			local tgParry = gbL:AddToggle("ParryEnabled", {
 				Text = "Auto Parry", Default = S.parry.enabled,
-				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp, all anims & always-on v5 telemetry",
+				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp, all anims & always-on v5 telemetry (forced ON during Auto Leveling)",
 				Callback = function(v)
+					if (not v) and S.level and S.level.enabled then
+						S.parry.enabled = true
+						S.parry.recording = true
+						S.parry.logSkips = true
+						if ClientCtx.Toggles.ParryEnabled then
+							task.defer(function()
+								if S.level and S.level.enabled and ClientCtx.Toggles.ParryEnabled then
+									pcall(ClientCtx.Toggles.ParryEnabled.SetValue, ClientCtx.Toggles.ParryEnabled, true)
+								end
+							end)
+						end
+						notify("Auto Parry", "Auto Parry stays ON while Auto Leveling is active.", 2.5)
+						return
+					end
 					local wasEnabled = S.parry.enabled
 					S.parry.enabled = v
 					if v then

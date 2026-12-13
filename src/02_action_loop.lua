@@ -31,6 +31,7 @@ do (function()
 	local getStandHeight    = ClientCtx.getStandHeight
 	local setRootCFrame     = ClientCtx.setRootCFrame
 	local setFlatFacing     = ClientCtx.setFlatFacing
+	local cancelMove        = ClientCtx.cancelMove
 	local moveToCFrame      = ClientCtx.moveToCFrame
 	local isMoveActive      = ClientCtx.isMoveActive
 
@@ -54,6 +55,12 @@ do (function()
 		swingsTotal       = 0,
 		hitsLanded        = 0,
 		refusedCount      = 0,
+		farmBlacklist     = {},
+		farmStuckMob      = nil,
+		farmStuckSince    = 0,
+		farmStuckHp       = 0,
+		farmGroundFailAt  = 0,
+		lastGroundOk      = true,
 	}
 	ClientCtx.Combat = Combat
 
@@ -127,12 +134,33 @@ do (function()
 		return 2.5
 	end
 
-	local function pickFarmTarget(ignoreRange)
+	local function isFarmMobBlacklisted(mob, now)
+		if not mob then return true end
+		local exp = Combat.farmBlacklist[mob]
+		if exp and now < exp then return true end
+		if exp then Combat.farmBlacklist[mob] = nil end
+		return false
+	end
+
+	local function matchesFarmFilter(h, pos, zoneCF)
+		local mId = getMobId(h) or ""
+		local mName = getMobDisplayName(h)
+		if S.farm.mode == "Selected Mob" then
+			local sel = S.farm.selectedMobs or {}
+			return sel[mId] == true or sel[mName] == true
+		elseif S.farm.mode == "Spawn Zone" and zoneCF then
+			return (pos - zoneCF.Position).Magnitude <= 160
+		end
+		return true
+	end
+
+	local function pickFarmTarget(ignoreRange, includeLurking)
 		local hrp = getHRP()
 		if not hrp then return nil end
+		local now = os.clock()
 		local myPos = hrp.Position
 		local maxR = ignoreRange and nil or (tonumber(S.farm.maxRange) or 180)
-		local mobs = getAllMobs(maxR)
+		local mobs = getAllMobs(maxR, includeLurking == true)
 
 		local zoneCF = (S.farm.mode == "Spawn Zone") and getSpawnZoneCFrame(S.farm.selectedZone) or nil
 		local mobPositions = {}
@@ -143,39 +171,34 @@ do (function()
 		local best, bestScore = nil, math.huge
 
 		for _, h in ipairs(mobs) do
-			if isInertMob(h) or (S.farm.skipShelled and h:GetAttribute("Shelled") == true) then
-				-- Skip inert obstacles (e.g. NeriusVineWall) and shelled crabs/mobs when requested
+			if isInertMob(h) or isFarmMobBlacklisted(h, now)
+				or (S.farm.skipShelled and h:GetAttribute("Shelled") == true)
+				or ((not isBossModel(h)) and isMobWarded(h)) then
+				-- Skip inert obstacles, blacklisted stuck mobs, shelled crabs, or warded non-bosses
 			else
 				local pos = mobPositions[h]
-				if pos then
+				if pos and matchesFarmFilter(h, pos, zoneCF) then
 					local dPlayer = (pos - myPos).Magnitude
-					local mId = getMobId(h) or ""
-					local mName = getMobDisplayName(h)
-					local okMode = true
-					if S.farm.mode == "Selected Mob" then
-						local sel = S.farm.selectedMobs or {}
-						okMode = sel[mId] == true or sel[mName] == true
-					elseif S.farm.mode == "Spawn Zone" and zoneCF then
-						okMode = (pos - zoneCF.Position).Magnitude <= 160
-					end
-					if okMode then
-						local isBoss = isBossModel(h)
-						local crowd = 0
-						if not isBoss then
-							for om, opos in pairs(mobPositions) do
-								if om ~= h and (opos - pos).Magnitude <= 45 then
-									crowd = crowd + 1
-								end
+					local isBoss = isBossModel(h)
+					local crowd = 0
+					if not isBoss then
+						for om, opos in pairs(mobPositions) do
+							if om ~= h and (opos - pos).Magnitude <= 24 then
+								crowd = crowd + 1
 							end
 						end
-						local score = dPlayer + crowd * 100
-						if S.farm.mode == "Boss Priority" and isBoss then
-							score = dPlayer * 0.25
-						end
-						if score < bestScore then
-							best = h
-							bestScore = score
-						end
+					end
+					-- Gentle capped crowd tie-breaker so nearby mobs inside radius ALWAYS beat distant edge mobs
+					local score = dPlayer + math.min(crowd * 18, 45)
+					if h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true then
+						score = score + 30
+					end
+					if S.farm.mode == "Boss Priority" and isBoss then
+						score = dPlayer * 0.25
+					end
+					if score < bestScore then
+						best = h
+						bestScore = score
 					end
 				end
 			end
@@ -273,23 +296,25 @@ do (function()
 	local _awayAt = 0
 	local _awayDir = nil
 
-	local function computeFarmTargetCF(mob, dt)
+	local function computeFarmTargetCF(mob, dt, posOpts)
 		local cf = getMobCF(mob)
 		if not cf then return nil end
 		local rawReach = getMobReach(mob)
 		-- Direct Boss Distance (0-8m from boss center) inside Boss Room when targeting a giant boss; standard reach+dist for normal mobs
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
 		local isGiantBoss = inBoss and (rawReach > 5.0 or isBossModel(mob))
+		local userDist = math.max(tonumber(posOpts and posOpts.attackDist) or tonumber(S.farm.attackDist) or 2.0, 0.5)
 		local dist
 		if isGiantBoss then
 			dist = math.clamp(tonumber(S.boss and S.boss.bossDist) or 5.5, 0, 8)
 		else
 			local attachReach = (rawReach > 5.0) and (rawReach * 0.85) or (rawReach + 0.45)
-			local userDist = math.max(tonumber(S.farm.attackDist) or 2.0, 0.5)
 			dist = attachReach + userDist
 		end
-		local mode = S.farm.positionMode or "Front"
-		if mode == "Above" then mode = "Front" end -- Grounded-only for anti-cheat safety
+		local mode = (posOpts and posOpts.positionMode) or S.farm.positionMode or "Front"
+		if mode == "Above" then mode = "Behind" end -- Grounded-only for anti-cheat safety
+		local orbitSpd = tonumber(posOpts and posOpts.orbitSpeed) or tonumber(S.farm.orbitSpeed) or 2.6
+		local packAvoid = (posOpts and posOpts.packAvoid == true)
 
 		-- Horizontal velocity feedforward (tighter in Boss Room so Behind locks 1:1 to boss facing without overshooting)
 		local mVel = getMobHorizVel(mob)
@@ -305,13 +330,13 @@ do (function()
 
 		local pos
 		if mode == "Orbit" then
-			Combat.orbitAngle = (Combat.orbitAngle + (tonumber(S.farm.orbitSpeed) or 2.6) * dt) % (math.pi * 2)
+			Combat.orbitAngle = (Combat.orbitAngle + orbitSpd * dt) % (math.pi * 2)
 			pos = basePos + Vector3.new(math.cos(Combat.orbitAngle) * dist, 0, math.sin(Combat.orbitAngle) * dist)
 		else
-			-- 1v1 Pack-Safe Positioning during Auto Leveling: if other mobs lurk within 34 studs, stand on the outer edge away from them
-			-- Cached for 0.22s per target (and uses MobState.handles() fast path) to avoid per-frame getAllMobs allocations
+			-- Pack-safe flank adjustment during Auto Leveling: respects chosen mode!
+			-- When mode == "Behind", strictly clamps awayDir to the REAR hemisphere so we NEVER walk into the mob's face!
 			local awayDir = nil
-			if S.level and S.level.enabled then
+			if packAvoid and mode == "Behind" then
 				local now = os.clock()
 				if mob ~= _awayMob or (now - _awayAt) >= 0.22 then
 					_awayMob = mob
@@ -327,7 +352,7 @@ do (function()
 						end
 					end
 					if not mobList then
-						mobList = getAllMobs(90, false)
+						mobList = getAllMobs(70, false)
 					end
 					for _, om in ipairs(mobList) do
 						if om ~= mob and isMobAlive(om, false) then
@@ -335,7 +360,7 @@ do (function()
 							if ocf then
 								local dVec = Vector3.new(ocf.Position.X - basePos.X, 0, ocf.Position.Z - basePos.Z)
 								local od = dVec.Magnitude
-								if od > 0.5 and od <= 34 then
+								if od > 0.5 and od <= 26 then
 									neighborSum = neighborSum + dVec.Unit * (1 / math.max(od, 4))
 									nCnt = nCnt + 1
 								end
@@ -344,14 +369,10 @@ do (function()
 					end
 					if nCnt > 0 and neighborSum.Magnitude > 0.01 then
 						local candAway = (-neighborSum).Unit
-						-- Never rotate into the frontal shell arc of front-shelled mobs (e.g. RedSpottedBeetle 120° shell)
-						local mId = getMobId(mob)
-						local md = LS.shared("MobData")
-						local mDef = (type(md) == "table" and mId) and md[mId] or nil
-						local hasFrontShell = type(mDef) == "table" and type(mDef.shell) == "table" and mDef.shell.front == true
-						if hasFrontShell and flatLook.Magnitude > 0.05 then
+						-- Clamp strictly to the rear hemisphere behind the mob (-fwdUnit ± flank), NEVER into the mob's front arc!
+						if flatLook.Magnitude > 0.05 then
 							local fwdUnit = flatLook.Unit
-							if candAway:Dot(fwdUnit) > -0.15 then
+							if candAway:Dot(fwdUnit) > -0.30 then
 								local side = candAway - fwdUnit * candAway:Dot(fwdUnit)
 								if side.Magnitude > 0.05 then
 									candAway = (-fwdUnit * 0.85 + side.Unit * 0.52).Unit
@@ -689,9 +710,15 @@ do (function()
 	-- Keeps Combat noclip owner active while attached so Behind/Orbit never snags on ruin pillars, rocks, or fences.
 	local lastCombatAttachAt = 0
 	local _bossFloorY = nil
-	local function engageTargetStep(target, dt, isActiveFn, allowLurking)
+	local function engageTargetStep(target, dt, isActiveFn, allowLurking, posOpts)
 		local now = os.clock()
 		lastCombatAttachAt = now
+		Combat.lastGroundOk = true
+		local effPosMode = (posOpts and posOpts.positionMode) or S.farm.positionMode or "Front"
+		if effPosMode == "Above" then effPosMode = "Behind" end
+		local effAttackDist = math.max(tonumber(posOpts and posOpts.attackDist) or tonumber(S.farm.attackDist) or 2.0, 0.5)
+		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 55, 14, 80)
+
 		local pe = ClientCtx.PE
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
 		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
@@ -739,13 +766,13 @@ do (function()
 		end
 
 		setNoclipOwner("Combat", true)
-		local desiredCF = computeFarmTargetCF(target, dt)
+		local desiredCF = computeFarmTargetCF(target, dt, posOpts)
 		if hrp and ch and desiredCF then
 			local flatToGoal = Vector3.new(desiredCF.Position.X - hrp.Position.X, 0, desiredCF.Position.Z - hrp.Position.Z)
 			local horizDist = flatToGoal.Magnitude
 			local mobR = getMobReach(target)
 			-- Inside flat Boss Rooms, stick directly at 24 st/s instead of triggering slow overworld moveToCFrame pathfinding on boss dashes!
-			local glideThresh = inBoss and 220 or math.max(24, mobR * 2.2 + (tonumber(S.farm.attackDist) or 3.5) + 8)
+			local glideThresh = inBoss and 220 or math.max(24, mobR * 2.2 + effAttackDist + 8)
 			if horizDist > glideThresh then
 				Combat.status = "Gliding -> " .. getMobDisplayName(target)
 				moveToCFrame(desiredCF, nil, function()
@@ -764,7 +791,6 @@ do (function()
 					local liveCF = getMobCF(target)
 					local curH = getHRP()
 					if liveCF and curH then
-						-- Cancel long-range glide only when close to the ACTUAL desired Behind/Orbit point, not just mob center!
 						local dGoal = Vector3.new(desiredCF.Position.X - curH.Position.X, 0, desiredCF.Position.Z - curH.Position.Z).Magnitude
 						if dGoal <= 4.5 then
 							return true
@@ -777,9 +803,8 @@ do (function()
 				end)
 			elseif horizDist > 0.35 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				-- Keep full attachSpeed up to 75 studs (so arena chases after Rush/LeapCleave stay snappy like the 8/10 build); cap only extreme cross-room sprints (> 75 studs)
 				local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
-				local followSpd = (horizDist > 75) and safeLongSpd or math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80)
+				local followSpd = (horizDist > 75) and safeLongSpd or effAttachSpd
 				local ms = ClientCtx.MovementStatus
 				if ms and type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) < 6 then
 					followSpd = math.min(followSpd, math.max(22, ms.speedCap))
@@ -788,9 +813,8 @@ do (function()
 				local step = math.min(horizDist, followSpd * dt, attachStepMax)
 				local nextX, nextZ
 				local mcf = getMobCF(target)
-				-- Polar-arc steering around giant boss/mob body when in Behind mode so we whip around the flank instead of colliding straight into the front belly!
 				local usedArc = false
-				if mcf and (S.farm.positionMode == "Behind") then
+				if mcf and (effPosMode == "Behind") then
 					local curOff = Vector3.new(hrp.Position.X - mcf.Position.X, 0, hrp.Position.Z - mcf.Position.Z)
 					local tgtOff = Vector3.new(desiredCF.Position.X - mcf.Position.X, 0, desiredCF.Position.Z - mcf.Position.Z)
 					local curR = curOff.Magnitude
@@ -800,7 +824,6 @@ do (function()
 						local tgtAng = math.atan2(tgtOff.Z, tgtOff.X)
 						local diff = ((tgtAng - curAng + math.pi) % (math.pi * 2)) - math.pi
 						if math.abs(diff) > 0.42 then
-							-- Arc cleanly around perimeter at safe flank radius so boss body collision never blocks or pushes us back in front!
 							local flankR = math.max(tgtR, (inBoss and mobR > 5.0) and (mobR * 0.65) or tgtR)
 							local effR = curR + math.clamp(flankR - curR, -step * 0.65, step * 0.65)
 							local angStep = step / math.max(effR, 2.5)
@@ -818,19 +841,16 @@ do (function()
 				end
 				local gy = findGroundY(nextX, nextZ, hrp.Position.Y)
 				if inBoss then
-					-- Inside flat Boss Rooms, NEVER lock to floating airborne Y or flip to angle 0 (Front); snap to verified Boss Room floor Y!
 					local floorRef = refFloorY or (hrp.Position.Y - standH)
 					if gy == nil or math.abs(gy - floorRef) > 4.5 then
 						gy = floorRef
 					end
 				elseif gy == nil or (gy + standH - hrp.Position.Y) > 7 then
-					-- Never let attachBehind clip through a hollow mountain wall or step over void (gy == nil)!
 					local foundSafe = false
 					if mcf then
-						local dist = math.max(getMobReach(target) + (tonumber(S.farm.attackDist) or 3.5), 2.5)
+						local dist = math.max(getMobReach(target) + effAttackDist, 2.5)
 						local fwd = mcf.LookVector
 						local baseAng = math.atan2(fwd.Z, fwd.X)
-						-- Try right flank, left flank, front-right, front-left, front over verified solid ground
 						for _, off in ipairs({ 1.57, -1.57, 0.78, -0.78, 0 }) do
 							local ang = baseAng + off
 							local ax = mcf.Position.X + math.cos(ang) * dist
@@ -853,7 +873,7 @@ do (function()
 						end
 					end
 					if not foundSafe then
-						-- Stay safely on current solid ground & face the mob rather than clipping into void/mountain
+						Combat.lastGroundOk = false
 						if mcf then setFlatFacing(ch, mcf.Position) end
 						gy = nil
 					end
@@ -899,7 +919,8 @@ do (function()
 		task.wait(0.25)
 	end)
 
-	-- Main Auto Farm loop
+	-- Reworked Auto Farm loop: instant post-kill re-acquisition, strict target validation, lurking fallback inside radius & stuck-mob guard
+	local farmAllowLurkingTarget = false
 	spawnLoop("AutoFarm", function()
 		local now = os.clock()
 		local dt = math.clamp(now - Combat.lastLoopT, 0.01, 0.25)
@@ -907,34 +928,89 @@ do (function()
 
 		if not S.farm.enabled or isGuardPaused() or not isLocalAlive() then
 			Combat.currentTarget = nil
+			Combat.farmStuckMob = nil
+			Combat.farmGroundFailAt = 0
+			farmAllowLurkingTarget = false
 			Combat.targetName = "None"
 			Combat.status = isGuardPaused() and "Guard Paused" or "Idle"
 			task.wait(0.15)
 			return
 		end
 
+		local hrp = getHRP()
+		local zoneCF = (S.farm.mode == "Spawn Zone") and getSpawnZoneCFrame(S.farm.selectedZone) or nil
 		local target = Combat.currentTarget
+
+		-- Validate current target every frame (never get stuck on dead, shelled, warded, blacklisted, or filter-mismatched mobs)
+		local targetValid = false
+		if target and target.Parent and isMobAlive(target, farmAllowLurkingTarget)
+			and (not isInertMob(target))
+			and (not isFarmMobBlacklisted(target, now))
+			and not (S.farm.skipShelled and target:GetAttribute("Shelled") == true)
+			and (isBossModel(target) or not isMobWarded(target)) then
+			local tcf = getMobCF(target)
+			if tcf and matchesFarmFilter(target, tcf.Position, zoneCF) then
+				targetValid = true
+				-- If chasing a distant target (>45m), immediately switch if a fresh mob is much closer inside Scan Range
+				if hrp then
+					local curD = (tcf.Position - hrp.Position).Magnitude
+					if curD > 45 then
+						local closer = pickFarmTarget(false, false)
+						if closer and closer ~= target then
+							local ccf = getMobCF(closer)
+							if ccf and (ccf.Position - hrp.Position).Magnitude < (curD * 0.55) then
+								target = closer
+								Combat.currentTarget = closer
+								farmAllowLurkingTarget = false
+								if type(cancelMove) == "function" then cancelMove() end
+							end
+						end
+					end
+				end
+			end
+		end
+
 		-- If fighting a Boss (e.g. Illfang or Warded Nerius) and adds/stalks spawn nearby, clear adds first!
-		if target and isMobAlive(target) and isBossModel(target) then
+		if targetValid and target and isBossModel(target) then
 			local addMob = findNearbyBossAdd(75, target)
 			if addMob then
 				target = addMob
 				Combat.currentTarget = addMob
+				farmAllowLurkingTarget = false
 			end
 		end
-		if not target or not isMobAlive(target) or isInertMob(target) then
-			-- 1) Prefer nearby boss adds if inside a Boss Room (BossFight attribute or X > 4000)
-			local curHrp = getHRP()
-			if curHrp and (LocalPlayer:GetAttribute("BossFight") ~= nil or curHrp.Position.X > 4000) then
+
+		if not targetValid then
+			-- Cancel any stale glide from the previous (dead/dropped) mob so isMoveActive() never stalls next acquisition
+			if Combat.currentTarget ~= nil then
+				Combat.currentTarget = nil
+				Combat.farmStuckMob = nil
+				Combat.farmGroundFailAt = 0
+				if type(cancelMove) == "function" then cancelMove() end
+			end
+			target = nil
+			farmAllowLurkingTarget = false
+
+			-- 1) Prefer nearby boss adds if inside a Boss Room
+			if hrp and (LocalPlayer:GetAttribute("BossFight") ~= nil or hrp.Position.X > 4000) then
 				target = findNearbyBossAdd(75)
 			end
-			-- 2) Prefer mobs inside Scan Range
+			-- 2) Scan non-lurking mobs strictly inside Scan Range first
 			if not target then
-				target = pickFarmTarget(false)
+				target = pickFarmTarget(false, false)
 			end
-			-- 3) If none in range, search ALL live mobs on the floor & glide to them
+			-- 3) Also check lurking/burrowed mobs inside Scan Range so mobs right next to player are never ignored
 			if not target then
-				target = pickFarmTarget(true)
+				target = pickFarmTarget(false, true)
+				if target then farmAllowLurkingTarget = true end
+			end
+			-- 4) Only if ZERO mobs exist inside Scan Range, search floor-wide (non-lurking, then lurking)
+			if not target then
+				target = pickFarmTarget(true, false)
+			end
+			if not target then
+				target = pickFarmTarget(true, true)
+				if target then farmAllowLurkingTarget = true end
 			end
 			Combat.currentTarget = target
 		end
@@ -942,24 +1018,70 @@ do (function()
 		if not target then
 			Combat.targetName = "None"
 			Combat.status = "Searching"
-			-- Even if no mob is alive right now, always glide to the mob's spawn zone to wait for respawn
 			if S.farm.useSmoothGlide then
 				local zcf, zName = getFallbackFarmCFrame()
-				local hrp = getHRP()
 				if zcf and hrp and (hrp.Position - zcf.Position).Magnitude > 28 and not isMoveActive() then
 					Combat.status = "Gliding -> " .. tostring(zName or "Spawn Zone")
 					moveToCFrame(zcf + Vector3.new(0, 3.5, 0), nil, function()
-						return (not S.farm.enabled) or isGuardPaused() or (pickFarmTarget(false) ~= nil) or (pickFarmTarget(true) ~= nil)
+						return (not S.farm.enabled) or isGuardPaused()
+							or (pickFarmTarget(false, false) ~= nil)
+							or (pickFarmTarget(false, true) ~= nil)
 					end)
 				end
 			end
-			task.wait(0.25)
+			task.wait(0.2)
 			return
+		end
+
+		-- Stuck / unreachable guard for AutoFarm (blacklists mob if undamaged for 8s at close range or wall/cliff blocked for 2.2s)
+		local curHp = (type(ClientCtx.getMobHP) == "function" and ClientCtx.getMobHP(target)) or 0
+		local mcf = getMobCF(target)
+		local distToMob = (hrp and mcf) and (mcf.Position - hrp.Position).Magnitude or math.huge
+		local pe = ClientCtx.PE
+		local isDefending = pe and type(pe.defendingUntil) == "number" and now < pe.defendingUntil
+		if Combat.farmStuckMob ~= target then
+			Combat.farmStuckMob = target
+			Combat.farmStuckSince = now
+			Combat.farmStuckHp = curHp
+			Combat.farmGroundFailAt = 0
+		else
+			if curHp < (Combat.farmStuckHp - 0.1) or distToMob > 28 or isMoveActive() or isDefending then
+				Combat.farmStuckSince = now
+				Combat.farmStuckHp = curHp
+			elseif (now - Combat.farmStuckSince) >= 8.0 then
+				Combat.farmBlacklist[target] = now + 15
+				Combat.currentTarget = nil
+				Combat.farmStuckMob = nil
+				Combat.farmGroundFailAt = 0
+				if type(cancelMove) == "function" then cancelMove() end
+				RunService.Heartbeat:Wait()
+				return
+			end
 		end
 
 		Combat.targetName = getMobDisplayName(target)
 		Combat.status = "Engaging"
-		engageTargetStep(target, dt, function() return S.farm.enabled == true end)
+		engageTargetStep(target, dt, function() return S.farm.enabled == true end, farmAllowLurkingTarget, {
+			positionMode = S.farm.positionMode,
+			attackDist   = S.farm.attackDist,
+			orbitSpeed   = S.farm.orbitSpeed,
+			attachSpeed  = S.farm.attachSpeed,
+			packAvoid    = false,
+		})
+
+		if not Combat.lastGroundOk then
+			if Combat.farmGroundFailAt <= 0 then
+				Combat.farmGroundFailAt = now
+			elseif (now - Combat.farmGroundFailAt) >= 2.2 then
+				Combat.farmBlacklist[target] = now + 15
+				Combat.currentTarget = nil
+				Combat.farmStuckMob = nil
+				Combat.farmGroundFailAt = 0
+				if type(cancelMove) == "function" then cancelMove() end
+			end
+		else
+			Combat.farmGroundFailAt = 0
+		end
 
 		RunService.Heartbeat:Wait()
 	end)

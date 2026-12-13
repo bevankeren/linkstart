@@ -1254,10 +1254,10 @@ do (function()
 					local pos = mobPositions[h]
 					if pos and isPosWithinArea(pos, areaCenter, areaRadius) then
 						local d = (pos - hrp.Position).Magnitude
-						-- Count nearby non-target mobs within 48 studs (covers 32-36 stud Floor 2 packs + aggro) to favor isolated 1v1 targets!
+						-- Count nearby non-target mobs within 28 studs (gentle capped penalty so nearby level-matched mobs ALWAYS beat distant 300m camps!)
 						local crowd = 0
 						for om, opos in pairs(mobPositions) do
-							if om ~= h and (opos - pos).Magnitude <= 48 then
+							if om ~= h and (opos - pos).Magnitude <= 28 then
 								crowd = crowd + 1
 							end
 						end
@@ -1266,11 +1266,12 @@ do (function()
 						local hpPct = (maxHp > 0 and hp > 0) and math.clamp(hp / maxHp, 0, 1) or 1
 						local isLurk = (h:GetAttribute("Lurking") == true or h:GetAttribute("Burrowed") == true)
 						local liveLvl = getLiveMobLevel(h, mInfo)
+						local myLvlNow = getPlayerLevel()
 						local overLvlPen = (maxLvl and liveLvl > maxLvl) and (500 + (liveLvl - maxLvl) * 150) or 0
-						-- Already-damaged mob nearby keeps priority; otherwise heavily penalize packs (+120 per neighbor) so we pick isolated 1v1 mobs
+						local aboveMePen = (liveLvl > myLvlNow and (not maxLvl or liveLvl <= maxLvl)) and ((liveLvl - myLvlNow) * 35) or 0
 						local damagedBonus = (d <= 30 and hpPct < 0.92) and -80 or 0
-						local crowdPenalty = (d <= 25 and hpPct < 0.92) and (crowd * 25) or (crowd * 120)
-						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0) + crowdPenalty + damagedBonus + overLvlPen
+						local crowdPenalty = (d <= 25 and hpPct < 0.92) and math.min(crowd * 12, 30) or math.min(crowd * 28, 70)
+						local score = d + (d <= 45 and (hpPct * 35) or 0) + (isLurk and 60 or 0) + crowdPenalty + damagedBonus + overLvlPen + aboveMePen
 						if score < bestScore then best = h; bestScore = score end
 					end
 				end
@@ -1303,7 +1304,13 @@ do (function()
 			end
 		end
 		if ClientCtx.Combat and type(ClientCtx.Combat.engageTargetStep) == "function" then
-			ClientCtx.Combat.engageTargetStep(mob, dt, function() return S.level.enabled == true end, allowLurking)
+			ClientCtx.Combat.engageTargetStep(mob, dt, function() return S.level.enabled == true end, allowLurking, {
+				positionMode = S.level.positionMode or "Behind",
+				attackDist   = S.level.attackDist or 2.5,
+				orbitSpeed   = S.level.orbitSpeed or 2.6,
+				attachSpeed  = S.level.attachSpeed or 55,
+				packAvoid    = true,
+			})
 		end
 		return true
 	end
@@ -3849,6 +3856,16 @@ do (function()
 
 		if LV.startTime <= 0 then
 			resetLevelSession()
+		end
+
+		-- Auto Parry ALWAYS ON whenever Auto Leveling is active (prevents eating hits & constant retreating)
+		if S.parry and not S.parry.enabled then
+			S.parry.enabled = true
+			S.parry.recording = true
+			S.parry.logSkips = true
+			if ClientCtx.Toggles and ClientCtx.Toggles.ParryEnabled then
+				pcall(ClientCtx.Toggles.ParryEnabled.SetValue, ClientCtx.Toggles.ParryEnabled, true)
+			end
 		end
 
 		local myLevel = getPlayerLevel()

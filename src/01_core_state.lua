@@ -539,6 +539,10 @@ local S = {
 	level = {
 		enabled           = false,
 		mode              = "Smart (Quests + Mobs)", -- "Smart (Quests + Mobs)" | "Mobs Only"
+		positionMode      = "Behind",                -- Independent from S.farm.positionMode ("Behind" | "Orbit" | "Front")
+		attackDist        = 2.5,                     -- Independent combat attach distance for Auto Leveling
+		attachSpeed       = 55,                      -- Independent combat attach speed for Auto Leveling
+		orbitSpeed        = 2.6,                     -- Independent orbit speed when positionMode == "Orbit"
 		targetLevel       = 0,                       -- 0 = current release cap
 		maxMobDelta       = 1,                       -- Max mob level above player level
 		includeBosses     = false,
