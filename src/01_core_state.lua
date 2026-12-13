@@ -772,6 +772,17 @@ local S = {
 		glideSpeed        = 24,
 	},
 
+	chat = {
+		enabled           = false,             -- Show draggable floating Universal Chat Logger overlay
+		captureAlways     = true,              -- Keep recording chat in background even while HUD is hidden
+		showSystem        = false,             -- Include RBXSystem / NPC system messages
+		showDistance      = true,              -- Show sender distance in studs when character is streamed
+		showTimestamps    = true,              -- Show [HH:MM:SS] timestamp prefix
+		unlockNativeChat  = false,             -- Optionally re-enable Roblox built-in ChatWindowConfiguration
+		consoleMirror     = false,             -- Mirror captured messages to executor console
+		maxEntries        = 250,               -- Ring-buffer cap
+	},
+
 	perf = {
 		lowPower          = false,             -- Master Multi-Account Low-Power saver
 		disable3d         = true,              -- RunService:Set3dRenderingEnabled(false) when active (~85% less GPU)

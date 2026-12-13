@@ -772,6 +772,17 @@ local S = {
 		glideSpeed        = 24,
 	},
 
+	chat = {
+		enabled           = false,             -- Show draggable floating Universal Chat Logger overlay
+		captureAlways     = true,              -- Keep recording chat in background even while HUD is hidden
+		showSystem        = false,             -- Include RBXSystem / NPC system messages
+		showDistance      = true,              -- Show sender distance in studs when character is streamed
+		showTimestamps    = true,              -- Show [HH:MM:SS] timestamp prefix
+		unlockNativeChat  = false,             -- Optionally re-enable Roblox built-in ChatWindowConfiguration
+		consoleMirror     = false,             -- Mirror captured messages to executor console
+		maxEntries        = 250,               -- Ring-buffer cap
+	},
+
 	perf = {
 		lowPower          = false,             -- Master Multi-Account Low-Power saver
 		disable3d         = true,              -- RunService:Set3dRenderingEnabled(false) when active (~85% less GPU)
@@ -20340,6 +20351,9 @@ do
 	local TeleportService   = game:GetService("TeleportService")
 	local Workspace         = game:GetService("Workspace")
 	local CoreGui           = game:GetService("CoreGui")
+	local UserInputService  = game:GetService("UserInputService")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local TextChatService   = game:GetService("TextChatService")
 	local LocalPlayer       = Players.LocalPlayer
 
 	local S, LS             = ClientCtx.S, ClientCtx.LS
@@ -20665,6 +20679,683 @@ do
 		end
 		task.wait(0.08)
 	end)
+
+	-- ========================================================================
+	-- 3B. UNIVERSAL CHAT LOGGER (TextChatService + Legacy Chatted + Floating HUD)
+	-- ========================================================================
+	-- Reads incoming messages via non-invasive signals (NEVER overwrites TextChatService.OnIncomingMessage).
+	do
+		local regConn = ClientCtx.regConn
+		local CL = {
+			entries = {},
+			seq = 0,
+			seenIds = {},
+			seenRecent = {},
+			filterText = "",
+			channelFilter = "All", -- "All" | "Players" | "System"
+			minimized = false,
+			nativeOrigEnabled = nil,
+		}
+		ClientCtx.ChatLogger = CL
+
+		local function escapeRich(str)
+			local s = tostring(str or "")
+			s = s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+			return s
+		end
+
+		local function stripRich(str)
+			local s = tostring(str or "")
+			s = s:gsub("</?[fbisu][^>]*>", ""):gsub("</?stroke[^>]*>", ""):gsub("<br%s*/?>", " ")
+			return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+		end
+
+		local function normalizeChannelName(rawName, isSystem)
+			local n = tostring(rawName or "")
+			if n == "RBXGeneral" or n == "All" or n == "" then
+				return isSystem and "System" or "General"
+			elseif n == "RBXSystem" then
+				return "System"
+			elseif n:sub(1, 10) == "RBXWhisper" then
+				return "Whisper"
+			elseif n:sub(1, 7) == "RBXTeam" then
+				return "Team"
+			end
+			return n
+		end
+
+		local function isStaffUser(pl)
+			if not pl then return false end
+			local okA, admins = pcall(function() return LS and LS.shared and LS.shared("Admins") end)
+			if okA and type(admins) == "table" then
+				if admins[pl.UserId] or admins[pl.Name] then return true end
+			end
+			local okG, gm = pcall(function() return pl:GetAttribute("GameMaster") or pl:GetAttribute("CmdrModerator") end)
+			if okG and gm == true then return true end
+			return false
+		end
+
+		local function resolveSenderDist(pl)
+			if not (pl and pl ~= LocalPlayer) then return nil end
+			local myH = getHRP()
+			local ch = pl.Character
+			local pH = ch and ch:FindFirstChild("HumanoidRootPart")
+			if myH and pH then
+				return math.floor((pH.Position - myH.Position).Magnitude + 0.5)
+			end
+			return nil
+		end
+
+		local function formatEntryPlain(e)
+			local parts = {}
+			if S.chat.showTimestamps ~= false then
+				parts[#parts + 1] = "[" .. tostring(e.ts or "00:00:00") .. "]"
+			end
+			parts[#parts + 1] = "[" .. tostring(e.channel or "General") .. "]"
+			local who = tostring(e.sender or "Unknown")
+			if e.displayName and e.displayName ~= "" and e.displayName ~= who then
+				who = e.displayName .. " (@" .. who .. ")"
+			end
+			if e.isStaff then who = "[STAFF] " .. who end
+			if S.chat.showDistance ~= false and type(e.dist) == "number" then
+				who = who .. " (" .. tostring(e.dist) .. "m)"
+			end
+			return table.concat(parts, " ") .. " " .. who .. ": " .. tostring(e.text or "")
+		end
+
+		local function formatEntryRich(e)
+			local segs = {}
+			if S.chat.showTimestamps ~= false then
+				segs[#segs + 1] = '<font color="#7A8194">[' .. escapeRich(e.ts) .. ']</font>'
+			end
+			local chCol = "#8EA4C8"
+			if e.channel == "System" then chCol = "#F59E0B"
+			elseif e.channel == "Whisper" then chCol = "#E879F9"
+			elseif e.channel == "Team" then chCol = "#34D399"
+			elseif e.channel == "Legacy" then chCol = "#94A3B8"
+			end
+			segs[#segs + 1] = '<font color="' .. chCol .. '">[' .. escapeRich(e.channel) .. ']</font>'
+
+			local nameCol = "#60A5FA"
+			if e.isSystem then nameCol = "#FBBF24"
+			elseif e.isStaff then nameCol = "#F87171"
+			elseif e.isLocal then nameCol = "#4ADE80"
+			end
+			local who = escapeRich(e.sender)
+			if e.displayName and e.displayName ~= "" and e.displayName ~= e.sender then
+				who = escapeRich(e.displayName) .. ' <font color="#8B93A7">(@' .. escapeRich(e.sender) .. ')</font>'
+			end
+			if e.isStaff then
+				who = '<font color="#EF4444"><b>[STAFF]</b></font> ' .. who
+			end
+			local distTag = ""
+			if S.chat.showDistance ~= false and type(e.dist) == "number" then
+				distTag = ' <font color="#6B7280">(' .. tostring(e.dist) .. 'm)</font>'
+			end
+			segs[#segs + 1] = '<font color="' .. nameCol .. '"><b>' .. who .. '</b></font>' .. distTag .. ':'
+			local msgCol = e.isSystem and "#FDE68A" or "#E5E7EB"
+			segs[#segs + 1] = '<font color="' .. msgCol .. '">' .. escapeRich(e.text) .. '</font>'
+			return table.concat(segs, " ")
+		end
+
+		local chatGui, chatFrame, chatScroll, chatTitleLbl, chatFilterBtn, chatSearchBox, chatBody = nil, nil, nil, nil, nil, nil, nil
+		local rowPool = {}
+
+		local function entryMatchesFilter(e)
+			if e.isSystem and not S.chat.showSystem and CL.channelFilter ~= "System" then
+				return false
+			end
+			if CL.channelFilter == "Players" and e.isSystem then
+				return false
+			elseif CL.channelFilter == "System" and not e.isSystem then
+				return false
+			end
+			local q = (CL.filterText or ""):lower()
+			if q ~= "" then
+				local hay = (tostring(e.sender) .. " " .. tostring(e.displayName or "") .. " " .. tostring(e.channel) .. " " .. tostring(e.text)):lower()
+				if not hay:find(q, 1, true) then
+					return false
+				end
+			end
+			return true
+		end
+
+		local function refreshChatHud(forceScrollBottom)
+			if not (chatGui and chatGui.Parent and chatScroll) then return end
+			local atBottom = forceScrollBottom == true
+			if not atBottom then
+				local maxY = math.max(0, chatScroll.AbsoluteCanvasSize.Y - chatScroll.AbsoluteWindowSize.Y)
+				atBottom = (maxY <= 8) or ((maxY - chatScroll.CanvasPosition.Y) <= 44)
+			end
+			local shown = 0
+			for _, e in ipairs(CL.entries) do
+				if entryMatchesFilter(e) then
+					shown = shown + 1
+					local btn = rowPool[shown]
+					if not btn then
+						btn = Instance.new("TextButton")
+						btn.Name = "Row" .. tostring(shown)
+						btn.BackgroundTransparency = 1
+						btn.BorderSizePixel = 0
+						btn.Size = UDim2.new(1, -6, 0, 0)
+						btn.AutomaticSize = Enum.AutomaticSize.Y
+						btn.Font = Enum.Font.Gotham
+						btn.TextSize = 12
+						btn.RichText = true
+						btn.TextWrapped = true
+						btn.TextXAlignment = Enum.TextXAlignment.Left
+						btn.TextYAlignment = Enum.TextYAlignment.Top
+						btn.TextColor3 = Color3.fromRGB(229, 231, 235)
+						btn.AutoButtonColor = false
+						btn.Parent = chatScroll
+						btn.MouseButton1Click:Connect(function()
+							local raw = btn:GetAttribute("PlainLine")
+							if type(raw) == "string" and raw ~= "" and type(setclipboard) == "function" then
+								pcall(setclipboard, raw)
+								notify("Chat Logger", "Copied message to clipboard.", 2)
+							end
+						end)
+						rowPool[shown] = btn
+					end
+					btn.LayoutOrder = shown
+					btn.Text = formatEntryRich(e)
+					btn:SetAttribute("PlainLine", formatEntryPlain(e))
+					btn.Visible = true
+				end
+			end
+			for i = shown + 1, #rowPool do
+				rowPool[i].Visible = false
+			end
+			if chatTitleLbl then
+				chatTitleLbl.Text = ("Chat Logger (%d)"):format(#CL.entries)
+			end
+			if atBottom then
+				task.defer(function()
+					if chatScroll and chatScroll.Parent then
+						local maxY = math.max(0, chatScroll.AbsoluteCanvasSize.Y - chatScroll.AbsoluteWindowSize.Y)
+						chatScroll.CanvasPosition = Vector2.new(0, maxY + 64)
+					end
+				end)
+			end
+		end
+
+		local function ensureChatGui()
+			if chatGui and chatGui.Parent then return chatGui end
+			local parent = nil
+			if type(gethui) == "function" then
+				local okH, hui = pcall(gethui)
+				if okH and hui then parent = hui end
+			end
+			if not parent then
+				parent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:FindFirstChild("PlayerGui")
+			end
+			if not parent then return nil end
+
+			local scheme = type(ClientCtx.getSchemeColor) == "function" and ClientCtx.getSchemeColor
+				or function(_, fb) return fb end
+
+			local sg = Instance.new("ScreenGui")
+			sg.Name = "ClientChatLoggerGui"
+			sg.ResetOnSpawn = false
+			sg.IgnoreGuiInset = true
+			sg.DisplayOrder = 103
+			pcall(function() sg:SetAttribute("FluffyOwner", "LinkStart") end)
+			sg.Parent = parent
+
+			local frame = Instance.new("Frame")
+			frame.Name = "ChatLoggerFrame"
+			frame.Size = UDim2.fromOffset(410, 270)
+			frame.Position = UDim2.new(0, 18, 1, -296)
+			frame.BackgroundColor3 = scheme("BackgroundColor", Color3.fromRGB(11, 12, 16))
+			frame.BackgroundTransparency = 0.12
+			frame.BorderSizePixel = 0
+			frame.Parent = sg
+			Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+			local fStroke = Instance.new("UIStroke", frame)
+			fStroke.Color = scheme("OutlineColor", Color3.fromRGB(44, 47, 58))
+			fStroke.Thickness = 1
+
+			local header = Instance.new("Frame")
+			header.Name = "Header"
+			header.Size = UDim2.new(1, 0, 0, 30)
+			header.BackgroundColor3 = scheme("MainColor", Color3.fromRGB(18, 20, 27))
+			header.BackgroundTransparency = 0.08
+			header.BorderSizePixel = 0
+			header.Parent = frame
+			Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
+
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.Size = UDim2.new(1, -172, 1, 0)
+			titleLbl.Position = UDim2.fromOffset(10, 0)
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.Font = Enum.Font.GothamBold
+			titleLbl.TextSize = 12
+			titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+			titleLbl.TextColor3 = Color3.fromRGB(232, 236, 245)
+			titleLbl.Text = "Chat Logger (0)"
+			titleLbl.Parent = header
+
+			local function mkHdrBtn(txt, rightOff, w, cb)
+				local b = Instance.new("TextButton")
+				b.Size = UDim2.fromOffset(w, 20)
+				b.Position = UDim2.new(1, -rightOff, 0, 5)
+				b.BackgroundColor3 = Color3.fromRGB(30, 33, 44)
+				b.BorderSizePixel = 0
+				b.Font = Enum.Font.GothamMedium
+				b.TextSize = 11
+				b.TextColor3 = Color3.fromRGB(210, 216, 228)
+				b.Text = txt
+				b.Parent = header
+				Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+				b.MouseButton1Click:Connect(cb)
+				return b
+			end
+
+			mkHdrBtn("Copy", 162, 42, function() CL.copyAll() end)
+			mkHdrBtn("Clear", 114, 42, function() CL.clear() end)
+			mkHdrBtn("_", 66, 26, function()
+				CL.minimized = not CL.minimized
+				if chatBody then chatBody.Visible = not CL.minimized end
+				frame.Size = CL.minimized and UDim2.fromOffset(410, 30) or UDim2.fromOffset(410, 270)
+			end)
+			mkHdrBtn("X", 34, 26, function()
+				CL.setVisible(false)
+				if ClientCtx.Toggles and ClientCtx.Toggles.ChatLogEnabled then
+					pcall(ClientCtx.Toggles.ChatLogEnabled.SetValue, ClientCtx.Toggles.ChatLogEnabled, false)
+				end
+			end)
+
+			-- Smooth dragging on header
+			local dragging, dragStart, startPos = false, nil, nil
+			header.InputBegan:Connect(function(inp)
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+					dragging = true
+					dragStart = inp.Position
+					startPos = frame.Position
+				end
+			end)
+			regConn(UserInputService.InputChanged:Connect(function(inp)
+				if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+					local d = inp.Position - dragStart
+					frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+				end
+			end))
+			regConn(UserInputService.InputEnded:Connect(function(inp)
+				if dragging and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+					dragging = false
+				end
+			end))
+
+			local body = Instance.new("Frame")
+			body.Name = "Body"
+			body.Size = UDim2.new(1, 0, 1, -30)
+			body.Position = UDim2.fromOffset(0, 30)
+			body.BackgroundTransparency = 1
+			body.Parent = frame
+
+			local bar = Instance.new("Frame")
+			bar.Size = UDim2.new(1, -12, 0, 24)
+			bar.Position = UDim2.fromOffset(6, 4)
+			bar.BackgroundTransparency = 1
+			bar.Parent = body
+
+			local search = Instance.new("TextBox")
+			search.Size = UDim2.new(1, -76, 1, 0)
+			search.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+			search.BorderSizePixel = 0
+			search.Font = Enum.Font.Gotham
+			search.TextSize = 11
+			search.TextXAlignment = Enum.TextXAlignment.Left
+			search.TextColor3 = Color3.fromRGB(224, 228, 238)
+			search.PlaceholderColor3 = Color3.fromRGB(110, 117, 134)
+			search.PlaceholderText = "Filter player or keyword..."
+			search.ClearTextOnFocus = false
+			search.Text = ""
+			search.Parent = bar
+			Instance.new("UICorner", search).CornerRadius = UDim.new(0, 6)
+			local pad = Instance.new("UIPadding", search)
+			pad.PaddingLeft = UDim.new(0, 8)
+			pad.PaddingRight = UDim.new(0, 6)
+			search:GetPropertyChangedSignal("Text"):Connect(function()
+				CL.filterText = search.Text or ""
+				refreshChatHud(true)
+			end)
+
+			local fBtn = Instance.new("TextButton")
+			fBtn.Size = UDim2.fromOffset(70, 24)
+			fBtn.Position = UDim2.new(1, -70, 0, 0)
+			fBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 46)
+			fBtn.BorderSizePixel = 0
+			fBtn.Font = Enum.Font.GothamMedium
+			fBtn.TextSize = 11
+			fBtn.TextColor3 = Color3.fromRGB(190, 205, 232)
+			fBtn.Text = "All"
+			fBtn.Parent = bar
+			Instance.new("UICorner", fBtn).CornerRadius = UDim.new(0, 6)
+			fBtn.MouseButton1Click:Connect(function()
+				if CL.channelFilter == "All" then
+					CL.channelFilter = "Players"
+				elseif CL.channelFilter == "Players" then
+					CL.channelFilter = "System"
+				else
+					CL.channelFilter = "All"
+				end
+				fBtn.Text = CL.channelFilter
+				refreshChatHud(true)
+			end)
+
+			local scroll = Instance.new("ScrollingFrame")
+			scroll.Name = "Messages"
+			scroll.Size = UDim2.new(1, -12, 1, -36)
+			scroll.Position = UDim2.fromOffset(6, 32)
+			scroll.BackgroundColor3 = Color3.fromRGB(15, 16, 22)
+			scroll.BackgroundTransparency = 0.3
+			scroll.BorderSizePixel = 0
+			scroll.ScrollBarThickness = 4
+			scroll.ScrollBarImageColor3 = Color3.fromRGB(90, 98, 120)
+			scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+			scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			scroll.Parent = body
+			Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 6)
+			local sPad = Instance.new("UIPadding", scroll)
+			sPad.PaddingTop = UDim.new(0, 5)
+			sPad.PaddingBottom = UDim.new(0, 5)
+			sPad.PaddingLeft = UDim.new(0, 6)
+			sPad.PaddingRight = UDim.new(0, 6)
+			local layout = Instance.new("UIListLayout", scroll)
+			layout.SortOrder = Enum.SortOrder.LayoutOrder
+			layout.Padding = UDim.new(0, 3)
+
+			chatGui = sg
+			chatFrame = frame
+			chatScroll = scroll
+			chatTitleLbl = titleLbl
+			chatFilterBtn = fBtn
+			chatSearchBox = search
+			chatBody = body
+			return sg
+		end
+
+		function CL.ingest(msgInfo)
+			if type(msgInfo) ~= "table" then return false end
+			if not (S.chat and (S.chat.enabled or S.chat.captureAlways)) then return false end
+			local text = stripRich(msgInfo.text)
+			if text == "" then return false end
+
+			local now = tonumber(msgInfo.clk) or os.clock()
+			local msgId = (type(msgInfo.messageId) == "string" and msgInfo.messageId ~= "") and msgInfo.messageId or nil
+			if msgId then
+				if CL.seenIds[msgId] then return false end
+				CL.seenIds[msgId] = now
+			end
+
+			local isSystem = msgInfo.isSystem == true
+			local sender = tostring(msgInfo.sender or (isSystem and "System" or "Unknown"))
+			local dedupeKey = sender .. "|" .. (text:gsub("%s+", " "))
+			local prevT = CL.seenRecent[dedupeKey]
+			if prevT and (now - prevT) < 1.2 then
+				return false
+			end
+			CL.seenRecent[dedupeKey] = now
+
+			-- Periodic prune of dedupe tables to keep memory bounded
+			CL.seq = CL.seq + 1
+			if CL.seq % 80 == 0 then
+				for k, t in pairs(CL.seenIds) do
+					if (now - t) > 120 then CL.seenIds[k] = nil end
+				end
+				for k, t in pairs(CL.seenRecent) do
+					if (now - t) > 15 then CL.seenRecent[k] = nil end
+				end
+			end
+
+			local entry = {
+				seq = CL.seq,
+				ts = msgInfo.ts or os.date("%H:%M:%S"),
+				channel = normalizeChannelName(msgInfo.channel, isSystem),
+				sender = sender,
+				displayName = msgInfo.displayName,
+				userId = msgInfo.userId,
+				text = text,
+				isSystem = isSystem,
+				isLocal = msgInfo.isLocal == true,
+				isStaff = msgInfo.isStaff == true,
+				dist = msgInfo.dist,
+			}
+
+			local cap = math.clamp(tonumber(S.chat.maxEntries) or 250, 50, 1000)
+			CL.entries[#CL.entries + 1] = entry
+			while #CL.entries > cap do
+				table.remove(CL.entries, 1)
+			end
+
+			if S.chat.consoleMirror and ((not isSystem) or S.chat.showSystem) then
+				pcall(print, "[ChatLog] " .. formatEntryPlain(entry))
+			end
+			if chatGui and chatGui.Parent and chatGui.Enabled then
+				refreshChatHud(false)
+			end
+			return true
+		end
+
+		function CL.setVisible(show)
+			S.chat.enabled = show == true
+			if show then
+				local sg = ensureChatGui()
+				if sg then
+					sg.Enabled = true
+					refreshChatHud(true)
+				end
+			elseif chatGui and chatGui.Parent then
+				chatGui.Enabled = false
+			end
+		end
+
+		function CL.setNativeChatUnlocked(unlock)
+			S.chat.unlockNativeChat = unlock == true
+			local ok, wc = pcall(function() return TextChatService:FindFirstChildOfClass("ChatWindowConfiguration") end)
+			if ok and wc then
+				if CL.nativeOrigEnabled == nil then
+					CL.nativeOrigEnabled = wc.Enabled
+				end
+				pcall(function()
+					wc.Enabled = unlock and true or (CL.nativeOrigEnabled == true)
+				end)
+			end
+		end
+
+		function CL.clear()
+			table.clear(CL.entries)
+			table.clear(CL.seenIds)
+			table.clear(CL.seenRecent)
+			refreshChatHud(true)
+		end
+
+		function CL.copyAll()
+			local lines = {}
+			for _, e in ipairs(CL.entries) do
+				if entryMatchesFilter(e) then
+					lines[#lines + 1] = formatEntryPlain(e)
+				end
+			end
+			if #lines == 0 then
+				notify("Chat Logger", "No messages to copy.", 2)
+				return false
+			end
+			if type(setclipboard) == "function" then
+				pcall(setclipboard, table.concat(lines, "\n"))
+				notify("Chat Logger", ("Copied %d chat lines to clipboard."):format(#lines), 2.5)
+				return true
+			end
+			notify("Chat Logger", "Clipboard unavailable in this executor.", 2.5)
+			return false
+		end
+
+		function CL.saveToFile()
+			if type(writefile) ~= "function" then
+				notify("Chat Logger", "writefile unavailable in this executor.", 2.5)
+				return false
+			end
+			local lines = {}
+			for _, e in ipairs(CL.entries) do
+				if entryMatchesFilter(e) then
+					lines[#lines + 1] = formatEntryPlain(e)
+				end
+			end
+			if #lines == 0 then
+				notify("Chat Logger", "No messages to save.", 2)
+				return false
+			end
+			local fname = ("Fluffy_ChatLog_%s.txt"):format(os.date("%Y%m%d_%H%M%S"))
+			local ok = pcall(writefile, fname, table.concat(lines, "\n"))
+			notify("Chat Logger", ok and ("Saved %d lines -> %s"):format(#lines, fname) or "Failed to write log file.", 3)
+			return ok
+		end
+
+		function CL.refresh()
+			refreshChatHud(false)
+		end
+
+		-- Hook 1: TextChatService (modern Roblox chat — Link Start uses RBXGeneral & RBXSystem)
+		local function handleTextChatMessage(msg, fallbackChannel)
+			if not isAliveEpoch() or not msg then return end
+			local status = msg.Status
+			if status ~= nil and status ~= Enum.TextChatMessageStatus.Success and status ~= Enum.TextChatMessageStatus.Sending then
+				return
+			end
+			local src = msg.TextSource
+			local chName = (msg.TextChannel and msg.TextChannel.Name) or fallbackChannel or "RBXGeneral"
+			local isSys = (src == nil) or (chName == "RBXSystem")
+			local sender, dispName, uid, isLoc, isStf, dist = "System", nil, nil, false, false, nil
+			if src then
+				uid = src.UserId
+				local pl = Players:GetPlayerByUserId(uid)
+				if pl then
+					sender = pl.Name
+					dispName = pl.DisplayName
+					isLoc = (pl == LocalPlayer)
+					isStf = isStaffUser(pl)
+					dist = resolveSenderDist(pl)
+				else
+					sender = stripRich(msg.PrefixText or ""):gsub(":%s*$", "")
+					if sender == "" then sender = "User_" .. tostring(uid) end
+				end
+			else
+				local pfx = stripRich(msg.PrefixText or ""):gsub(":%s*$", "")
+				if pfx ~= "" then sender = pfx end
+			end
+			CL.ingest({
+				messageId = msg.MessageId,
+				channel = chName,
+				sender = sender,
+				displayName = dispName,
+				userId = uid,
+				text = msg.Text,
+				isSystem = isSys,
+				isLocal = isLoc,
+				isStaff = isStf,
+				dist = dist,
+			})
+		end
+
+		pcall(function()
+			if TextChatService and TextChatService.MessageReceived then
+				regConn(TextChatService.MessageReceived:Connect(function(msg)
+					handleTextChatMessage(msg, nil)
+				end))
+			end
+			local hookedChannels = {}
+			local function hookChannel(ch)
+				if not (ch and ch:IsA("TextChannel") and not hookedChannels[ch]) then return end
+				hookedChannels[ch] = true
+				regConn(ch.MessageReceived:Connect(function(msg)
+					handleTextChatMessage(msg, ch.Name)
+				end))
+			end
+			local chFolder = TextChatService:FindFirstChild("TextChannels")
+			if chFolder then
+				for _, ch in ipairs(chFolder:GetChildren()) do hookChannel(ch) end
+				regConn(chFolder.ChildAdded:Connect(hookChannel))
+			end
+			regConn(TextChatService.ChildAdded:Connect(function(child)
+				if not isAliveEpoch() then return end
+				if child.Name == "TextChannels" then
+					for _, ch in ipairs(child:GetChildren()) do hookChannel(ch) end
+					regConn(child.ChildAdded:Connect(hookChannel))
+				elseif child:IsA("ChatWindowConfiguration") and S.chat.unlockNativeChat then
+					task.defer(function()
+						if isAliveEpoch() and S.chat.unlockNativeChat then
+							pcall(function() child.Enabled = true end)
+						end
+					end)
+				end
+			end))
+		end)
+
+		-- Hook 2: Universal legacy fallback (Player.Chatted + DefaultChatSystemChatEvents)
+		local playerChatConns = {}
+		local function hookPlayerChatted(pl)
+			if not pl or playerChatConns[pl] then return end
+			local conn = pl.Chatted:Connect(function(msgText)
+				if not isAliveEpoch() then return end
+				CL.ingest({
+					channel = "Legacy",
+					sender = pl.Name,
+					displayName = pl.DisplayName,
+					userId = pl.UserId,
+					text = msgText,
+					isSystem = false,
+					isLocal = (pl == LocalPlayer),
+					isStaff = isStaffUser(pl),
+					dist = resolveSenderDist(pl),
+				})
+			end)
+			playerChatConns[pl] = conn
+			regConn(conn)
+		end
+		for _, pl in ipairs(Players:GetPlayers()) do hookPlayerChatted(pl) end
+		regConn(Players.PlayerAdded:Connect(hookPlayerChatted))
+		regConn(Players.PlayerRemoving:Connect(function(pl)
+			local c = playerChatConns[pl]
+			if c then
+				pcall(function() c:Disconnect() end)
+				playerChatConns[pl] = nil
+			end
+		end))
+
+		pcall(function()
+			local dcs = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+			local onMsg = dcs and dcs:FindFirstChild("OnMessageDoneFiltering")
+			if onMsg and onMsg:IsA("RemoteEvent") then
+				regConn(onMsg.OnClientEvent:Connect(function(data)
+					if not isAliveEpoch() or type(data) ~= "table" then return end
+					local who = tostring(data.FromSpeaker or "Unknown")
+					local pl = Players:FindFirstChild(who)
+					CL.ingest({
+						channel = tostring(data.OriginalChannel or "Legacy"),
+						sender = who,
+						displayName = pl and pl.DisplayName or nil,
+						userId = pl and pl.UserId or nil,
+						text = data.Message,
+						isSystem = (who == "System" or who == ""),
+						isLocal = (pl == LocalPlayer),
+						isStaff = isStaffUser(pl),
+						dist = resolveSenderDist(pl),
+					})
+				end))
+			end
+		end)
+
+		regCleanup(function()
+			if CL.nativeOrigEnabled ~= nil then
+				pcall(function()
+					local wc = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+					if wc then wc.Enabled = CL.nativeOrigEnabled end
+				end)
+			end
+			if chatGui then pcall(function() chatGui:Destroy() end) end
+		end)
+	end
 
 	-- ========================================================================
 	-- 4. CLEAN UNLOAD
@@ -22060,6 +22751,58 @@ do (function()
 			local depRadar = gbR:AddDependencyBox()
 			depRadar:SetupDependencies({ { tgRadar, true } })
 			depRadar:AddSlider("EspRadarRng", { Text = "Radar Range", Default = S.esp.radarRange, Min = 60, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.radarRange = v end })
+
+			gbR:AddDivider("Universal Chat Logger")
+			local tgChat = gbR:AddToggle("ChatLogEnabled", {
+				Text = "Show Chat Logger Overlay", Default = S.chat.enabled,
+				Tooltip = "Draggable overlay logging TextChatService + legacy Chatted messages even when the game hides chat history",
+				Callback = function(v)
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.setVisible(v) end
+				end,
+			})
+			tgChat:AddKeyPicker("ChatLogKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Chat Logger" })
+			gbR:AddToggle("ChatLogCaptureBg", {
+				Text = "Capture In Background", Default = S.chat.captureAlways,
+				Tooltip = "Keep logging incoming chat while the overlay is hidden",
+				Callback = function(v) S.chat.captureAlways = v end,
+			})
+			gbR:AddToggle("ChatLogShowSystem", {
+				Text = "Show System / NPC Messages", Default = S.chat.showSystem,
+				Tooltip = "Include RBXSystem and scripted NPC chat messages in the feed",
+				Callback = function(v)
+					S.chat.showSystem = v
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.refresh() end
+				end,
+			})
+			gbR:AddToggle("ChatLogShowDist", {
+				Text = "Show Sender Distance", Default = S.chat.showDistance,
+				Tooltip = "Show live distance in studs next to each player's name",
+				Callback = function(v)
+					S.chat.showDistance = v
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.refresh() end
+				end,
+			})
+			gbR:AddToggle("ChatLogUnlockNative", {
+				Text = "Unlock Default Roblox Chat Box", Default = S.chat.unlockNativeChat,
+				Tooltip = "Also re-enables Roblox's native ChatWindowConfiguration alongside the custom logger",
+				Callback = function(v)
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.setNativeChatUnlocked(v) end
+				end,
+			})
+			gbR:AddToggle("ChatLogConsole", {
+				Text = "Mirror To Console", Default = S.chat.consoleMirror,
+				Tooltip = "Print captured chat lines to your executor console",
+				Callback = function(v) S.chat.consoleMirror = v end,
+			})
+			gbR:AddButton({ Text = "Copy Chat Log", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.copyAll() end
+			end })
+			gbR:AddButton({ Text = "Save Chat Log (.txt)", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.saveToFile() end
+			end })
+			gbR:AddButton({ Text = "Clear Chat Log", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.clear() end
+			end })
 		end
 
 		-- ====================================================================

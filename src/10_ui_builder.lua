@@ -1288,6 +1288,58 @@ do (function()
 			local depRadar = gbR:AddDependencyBox()
 			depRadar:SetupDependencies({ { tgRadar, true } })
 			depRadar:AddSlider("EspRadarRng", { Text = "Radar Range", Default = S.esp.radarRange, Min = 60, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.radarRange = v end })
+
+			gbR:AddDivider("Universal Chat Logger")
+			local tgChat = gbR:AddToggle("ChatLogEnabled", {
+				Text = "Show Chat Logger Overlay", Default = S.chat.enabled,
+				Tooltip = "Draggable overlay logging TextChatService + legacy Chatted messages even when the game hides chat history",
+				Callback = function(v)
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.setVisible(v) end
+				end,
+			})
+			tgChat:AddKeyPicker("ChatLogKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Chat Logger" })
+			gbR:AddToggle("ChatLogCaptureBg", {
+				Text = "Capture In Background", Default = S.chat.captureAlways,
+				Tooltip = "Keep logging incoming chat while the overlay is hidden",
+				Callback = function(v) S.chat.captureAlways = v end,
+			})
+			gbR:AddToggle("ChatLogShowSystem", {
+				Text = "Show System / NPC Messages", Default = S.chat.showSystem,
+				Tooltip = "Include RBXSystem and scripted NPC chat messages in the feed",
+				Callback = function(v)
+					S.chat.showSystem = v
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.refresh() end
+				end,
+			})
+			gbR:AddToggle("ChatLogShowDist", {
+				Text = "Show Sender Distance", Default = S.chat.showDistance,
+				Tooltip = "Show live distance in studs next to each player's name",
+				Callback = function(v)
+					S.chat.showDistance = v
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.refresh() end
+				end,
+			})
+			gbR:AddToggle("ChatLogUnlockNative", {
+				Text = "Unlock Default Roblox Chat Box", Default = S.chat.unlockNativeChat,
+				Tooltip = "Also re-enables Roblox's native ChatWindowConfiguration alongside the custom logger",
+				Callback = function(v)
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.setNativeChatUnlocked(v) end
+				end,
+			})
+			gbR:AddToggle("ChatLogConsole", {
+				Text = "Mirror To Console", Default = S.chat.consoleMirror,
+				Tooltip = "Print captured chat lines to your executor console",
+				Callback = function(v) S.chat.consoleMirror = v end,
+			})
+			gbR:AddButton({ Text = "Copy Chat Log", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.copyAll() end
+			end })
+			gbR:AddButton({ Text = "Save Chat Log (.txt)", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.saveToFile() end
+			end })
+			gbR:AddButton({ Text = "Clear Chat Log", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.clear() end
+			end })
 		end
 
 		-- ====================================================================
