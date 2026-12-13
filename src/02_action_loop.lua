@@ -931,8 +931,12 @@ do (function()
 			Combat.farmStuckMob = nil
 			Combat.farmGroundFailAt = 0
 			farmAllowLurkingTarget = false
-			Combat.targetName = "None"
-			Combat.status = isGuardPaused() and "Guard Paused" or "Idle"
+			-- Never overwrite Combat.status/targetName when another combat runner (Leveling/Boss/Quest) owns engagement
+			local otherCombatActive = (S.level and S.level.enabled) or (S.boss and S.boss.enabled) or (S.quest and S.quest.enabled)
+			if not otherCombatActive then
+				Combat.targetName = "None"
+				Combat.status = isGuardPaused() and "Guard Paused" or "Idle"
+			end
 			task.wait(0.15)
 			return
 		end

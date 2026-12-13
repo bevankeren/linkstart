@@ -4392,8 +4392,12 @@ do (function()
 			Combat.farmStuckMob = nil
 			Combat.farmGroundFailAt = 0
 			farmAllowLurkingTarget = false
-			Combat.targetName = "None"
-			Combat.status = isGuardPaused() and "Guard Paused" or "Idle"
+			-- Never overwrite Combat.status/targetName when another combat runner (Leveling/Boss/Quest) owns engagement
+			local otherCombatActive = (S.level and S.level.enabled) or (S.boss and S.boss.enabled) or (S.quest and S.quest.enabled)
+			if not otherCombatActive then
+				Combat.targetName = "None"
+				Combat.status = isGuardPaused() and "Guard Paused" or "Idle"
+			end
 			task.wait(0.15)
 			return
 		end
@@ -6019,7 +6023,8 @@ do (function()
 	end
 
 	local function effectivePingComp()
-		local p = getPingSec()
+		-- Use smoothed live RTT (without 4s peak-hold inflation) so high-ping servers (250-400ms) never over-lead Block(true) past the 200ms parry window
+		local p = (type(getLivePingSec) == "function") and getLivePingSec() or getPingSec()
 		PE.lastPingMs = math.round(p * 1000)
 		if not S.parry.pingComp then return 0 end
 		local weight = tonumber(S.parry.pingWeight) or 0.88
@@ -14019,7 +14024,21 @@ do (function()
 				tryUseHealPotionNow(now)
 			end
 			if hpPct <= 38 then
-				LV.retreating = true
+				-- Finish-off guard: if player still has >20% HP and the current mob right next to us is 1-hit away (<=15% HP), finish the kill instead of letting it regen to 100%
+				local finishingLowMob = false
+				if hpPct > 20 and LV.stuckMob and isMobAlive(LV.stuckMob, true) then
+					local mcfF = getMobCF(LV.stuckMob)
+					if mcfF and (mcfF.Position - hrp.Position).Magnitude <= 18 then
+						local mHpF = ClientCtx.getMobHP(LV.stuckMob)
+						local mMaxF = tonumber(LV.stuckMob:GetAttribute("MaxHealth")) or tonumber(LV.stuckMob:GetAttribute("MaxHP")) or 0
+						if mMaxF > 0 and mHpF > 0 and (mHpF / mMaxF) <= 0.15 then
+							finishingLowMob = true
+						end
+					end
+				end
+				if not finishingLowMob then
+					LV.retreating = true
+				end
 			elseif hpPct >= 75 then
 				LV.retreating = false
 			end
@@ -20637,50 +20656,75 @@ do
 			end))
 		end
 
+		-- Nearest Region (Best Ping): use Roblox's native GeoIP matchmaker (Teleport without JobId) so Roblox routes to Singapore / closest datacenter instead of a foreign low-pop JobId!
+		if mode == "nearest_region" then
+			notify("Server Hop", "Matchmaking to nearest Roblox region (best ping, e.g. Singapore)...", 4)
+			local thReg = task.spawn(function()
+				if not isAliveEpoch() then return end
+				local okT, errT = pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
+				if not okT then
+					hopInFlightUntil = os.clock() + 2
+					notify("Server Hop", "Nearest-region teleport failed: " .. tostring(errT), 4)
+				end
+			end)
+			regTask(thReg)
+			return
+		end
+
 		local lowestPingMode = (mode == "lowest_ping")
-		notify("Server Hop", lowestPingMode and "Searching same-floor lowest-player & lowest-ping server..." or "Searching for a clean low-pop public server...", 3.5)
+		notify("Server Hop", lowestPingMode and "Scanning up to 3 pages for lowest-pop public server (note: Roblox API ping is server-avg, use Nearest Region for SG ping)..." or "Searching for a clean low-pop public server...", 4)
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
 			hopCandidates = {}
-			local ok, raw = pcall(function()
-				return game:HttpGet(("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(game.PlaceId))
-			end)
-			if not isAliveEpoch() then return end
-			if ok and type(raw) == "string" then
+			local list = {}
+			local seen = {}
+			local cursor = ""
+			local maxPages = lowestPingMode and 3 or 1
+			for page = 1, maxPages do
+				if not isAliveEpoch() then return end
+				local url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s"):format(
+					game.PlaceId,
+					(cursor ~= "") and ("&cursor=" .. HttpService:UrlEncode(cursor)) or ""
+				)
+				local ok, raw = pcall(function() return game:HttpGet(url) end)
+				if not isAliveEpoch() then return end
+				if not (ok and type(raw) == "string") then break end
 				local okJ, data = pcall(HttpService.JSONDecode, HttpService, raw)
-				if okJ and type(data) == "table" and type(data.data) == "table" then
-					local list = {}
-					for _, srv in ipairs(data.data) do
-						if type(srv) == "table" and srv.id and srv.id ~= game.JobId and not hopTried[srv.id] then
-							local playing = tonumber(srv.playing) or 0
-							local maxP = tonumber(srv.maxPlayers) or 999
-							if playing > 0 and playing < (maxP - 1) then
-								list[#list + 1] = {
-									id = srv.id,
-									playing = playing,
-									ping = tonumber(srv.ping) or 999999,
-								}
-							end
+				if not (okJ and type(data) == "table" and type(data.data) == "table") then break end
+				for _, srv in ipairs(data.data) do
+					if type(srv) == "table" and srv.id and srv.id ~= game.JobId and not hopTried[srv.id] and not seen[srv.id] then
+						seen[srv.id] = true
+						local playing = tonumber(srv.playing) or 0
+						local maxP = tonumber(srv.maxPlayers) or 999
+						if playing > 0 and playing < (maxP - 1) then
+							list[#list + 1] = {
+								id = srv.id,
+								playing = playing,
+								ping = tonumber(srv.ping) or 999999,
+								fps = tonumber(srv.fps) or 0,
+							}
 						end
-					end
-					if lowestPingMode then
-						table.sort(list, function(a, b)
-							if a.playing ~= b.playing then return a.playing < b.playing end
-							return a.ping < b.ping
-						end)
-					else
-						table.sort(list, function(a, b) return a.playing < b.playing end)
-						-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
-						local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
-						for i = poolMax, 2, -1 do
-							local j = math.random(1, i)
-							list[i], list[j] = list[j], list[i]
-						end
-					end
-					for i = 1, #list do
-						hopCandidates[#hopCandidates + 1] = list[i].id
 					end
 				end
+				cursor = (type(data.nextPageCursor) == "string") and data.nextPageCursor or ""
+				if cursor == "" then break end
+			end
+			if lowestPingMode then
+				table.sort(list, function(a, b)
+					if a.playing ~= b.playing then return a.playing < b.playing end
+					return a.ping < b.ping
+				end)
+			else
+				table.sort(list, function(a, b) return a.playing < b.playing end)
+				-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
+				local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
+				for i = poolMax, 2, -1 do
+					local j = math.random(1, i)
+					list[i], list[j] = list[j], list[i]
+				end
+			end
+			for i = 1, #list do
+				hopCandidates[#hopCandidates + 1] = list[i].id
 			end
 			tryNextHopTarget()
 		end)
@@ -22781,12 +22825,19 @@ do (function()
 			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
 			gbR:AddDivider("Server")
+			ui.lblServerPing = gbR:AddLabel("Current Ping: ... ms", true)
+			gbR:AddButton({
+				Text = "Hop Best Ping (Nearest Region)",
+				DoubleClick = true,
+				Tooltip = "Uses Roblox GeoIP matchmaking (e.g. Singapore ~50-80ms) instead of foreign low-pop servers",
+				Func = function() ClientCtx.hopServer("nearest_region") end,
+			})
 			gbR:AddButton({ Text = "Server Hop", DoubleClick = true, Func = function() ClientCtx.hopServer() end })
 				:AddButton({ Text = "Rejoin Server", DoubleClick = true, Func = function() ClientCtx.rejoinServer() end })
 			gbR:AddButton({
-				Text = "Hop Low Pop + Low Ping",
+				Text = "Hop Low Pop (Public API)",
 				DoubleClick = true,
-				Tooltip = "Same floor: lowest player count, tie-broken by lowest ping",
+				Tooltip = "Lowest player count on same floor (Roblox API does not expose server country; use Best Ping button for SG)",
 				Func = function() ClientCtx.hopServer("lowest_ping") end,
 			})
 		end
@@ -23474,6 +23525,9 @@ do (function()
 						setLbl(ui.lblLevelXp, ("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
 						setLbl(ui.lblLevelRate, ("Net: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
 						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
+					elseif activeName == "Travel" and ui.lblServerPing then
+						local tag = (pingMs <= 110) and "Good (Regional)" or ((pingMs <= 200) and "Medium" or "High (Foreign - use Best Ping)")
+						setLbl(ui.lblServerPing, ("Current Ping: %dms · %s"):format(pingMs, tag))
 					end
 
 					if ui.lblBossStatus then

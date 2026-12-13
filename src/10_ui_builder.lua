@@ -1175,12 +1175,19 @@ do (function()
 			})
 			gbR:AddButton({ Text = "Stop Active Glide", Func = function() ClientCtx.cancelMove() end })
 			gbR:AddDivider("Server")
+			ui.lblServerPing = gbR:AddLabel("Current Ping: ... ms", true)
+			gbR:AddButton({
+				Text = "Hop Best Ping (Nearest Region)",
+				DoubleClick = true,
+				Tooltip = "Uses Roblox GeoIP matchmaking (e.g. Singapore ~50-80ms) instead of foreign low-pop servers",
+				Func = function() ClientCtx.hopServer("nearest_region") end,
+			})
 			gbR:AddButton({ Text = "Server Hop", DoubleClick = true, Func = function() ClientCtx.hopServer() end })
 				:AddButton({ Text = "Rejoin Server", DoubleClick = true, Func = function() ClientCtx.rejoinServer() end })
 			gbR:AddButton({
-				Text = "Hop Low Pop + Low Ping",
+				Text = "Hop Low Pop (Public API)",
 				DoubleClick = true,
-				Tooltip = "Same floor: lowest player count, tie-broken by lowest ping",
+				Tooltip = "Lowest player count on same floor (Roblox API does not expose server country; use Best Ping button for SG)",
 				Func = function() ClientCtx.hopServer("lowest_ping") end,
 			})
 		end
@@ -1868,6 +1875,9 @@ do (function()
 						setLbl(ui.lblLevelXp, ("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
 						setLbl(ui.lblLevelRate, ("Net: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
 						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
+					elseif activeName == "Travel" and ui.lblServerPing then
+						local tag = (pingMs <= 110) and "Good (Regional)" or ((pingMs <= 200) and "Medium" or "High (Foreign - use Best Ping)")
+						setLbl(ui.lblServerPing, ("Current Ping: %dms · %s"):format(pingMs, tag))
 					end
 
 					if ui.lblBossStatus then

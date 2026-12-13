@@ -3900,7 +3900,21 @@ do (function()
 				tryUseHealPotionNow(now)
 			end
 			if hpPct <= 38 then
-				LV.retreating = true
+				-- Finish-off guard: if player still has >20% HP and the current mob right next to us is 1-hit away (<=15% HP), finish the kill instead of letting it regen to 100%
+				local finishingLowMob = false
+				if hpPct > 20 and LV.stuckMob and isMobAlive(LV.stuckMob, true) then
+					local mcfF = getMobCF(LV.stuckMob)
+					if mcfF and (mcfF.Position - hrp.Position).Magnitude <= 18 then
+						local mHpF = ClientCtx.getMobHP(LV.stuckMob)
+						local mMaxF = tonumber(LV.stuckMob:GetAttribute("MaxHealth")) or tonumber(LV.stuckMob:GetAttribute("MaxHP")) or 0
+						if mMaxF > 0 and mHpF > 0 and (mHpF / mMaxF) <= 0.15 then
+							finishingLowMob = true
+						end
+					end
+				end
+				if not finishingLowMob then
+					LV.retreating = true
+				end
 			elseif hpPct >= 75 then
 				LV.retreating = false
 			end

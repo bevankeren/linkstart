@@ -346,7 +346,8 @@ do (function()
 	end
 
 	local function effectivePingComp()
-		local p = getPingSec()
+		-- Use smoothed live RTT (without 4s peak-hold inflation) so high-ping servers (250-400ms) never over-lead Block(true) past the 200ms parry window
+		local p = (type(getLivePingSec) == "function") and getLivePingSec() or getPingSec()
 		PE.lastPingMs = math.round(p * 1000)
 		if not S.parry.pingComp then return 0 end
 		local weight = tonumber(S.parry.pingWeight) or 0.88

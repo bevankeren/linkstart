@@ -150,50 +150,75 @@ do
 			end))
 		end
 
+		-- Nearest Region (Best Ping): use Roblox's native GeoIP matchmaker (Teleport without JobId) so Roblox routes to Singapore / closest datacenter instead of a foreign low-pop JobId!
+		if mode == "nearest_region" then
+			notify("Server Hop", "Matchmaking to nearest Roblox region (best ping, e.g. Singapore)...", 4)
+			local thReg = task.spawn(function()
+				if not isAliveEpoch() then return end
+				local okT, errT = pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
+				if not okT then
+					hopInFlightUntil = os.clock() + 2
+					notify("Server Hop", "Nearest-region teleport failed: " .. tostring(errT), 4)
+				end
+			end)
+			regTask(thReg)
+			return
+		end
+
 		local lowestPingMode = (mode == "lowest_ping")
-		notify("Server Hop", lowestPingMode and "Searching same-floor lowest-player & lowest-ping server..." or "Searching for a clean low-pop public server...", 3.5)
+		notify("Server Hop", lowestPingMode and "Scanning up to 3 pages for lowest-pop public server (note: Roblox API ping is server-avg, use Nearest Region for SG ping)..." or "Searching for a clean low-pop public server...", 4)
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
 			hopCandidates = {}
-			local ok, raw = pcall(function()
-				return game:HttpGet(("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100"):format(game.PlaceId))
-			end)
-			if not isAliveEpoch() then return end
-			if ok and type(raw) == "string" then
+			local list = {}
+			local seen = {}
+			local cursor = ""
+			local maxPages = lowestPingMode and 3 or 1
+			for page = 1, maxPages do
+				if not isAliveEpoch() then return end
+				local url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s"):format(
+					game.PlaceId,
+					(cursor ~= "") and ("&cursor=" .. HttpService:UrlEncode(cursor)) or ""
+				)
+				local ok, raw = pcall(function() return game:HttpGet(url) end)
+				if not isAliveEpoch() then return end
+				if not (ok and type(raw) == "string") then break end
 				local okJ, data = pcall(HttpService.JSONDecode, HttpService, raw)
-				if okJ and type(data) == "table" and type(data.data) == "table" then
-					local list = {}
-					for _, srv in ipairs(data.data) do
-						if type(srv) == "table" and srv.id and srv.id ~= game.JobId and not hopTried[srv.id] then
-							local playing = tonumber(srv.playing) or 0
-							local maxP = tonumber(srv.maxPlayers) or 999
-							if playing > 0 and playing < (maxP - 1) then
-								list[#list + 1] = {
-									id = srv.id,
-									playing = playing,
-									ping = tonumber(srv.ping) or 999999,
-								}
-							end
+				if not (okJ and type(data) == "table" and type(data.data) == "table") then break end
+				for _, srv in ipairs(data.data) do
+					if type(srv) == "table" and srv.id and srv.id ~= game.JobId and not hopTried[srv.id] and not seen[srv.id] then
+						seen[srv.id] = true
+						local playing = tonumber(srv.playing) or 0
+						local maxP = tonumber(srv.maxPlayers) or 999
+						if playing > 0 and playing < (maxP - 1) then
+							list[#list + 1] = {
+								id = srv.id,
+								playing = playing,
+								ping = tonumber(srv.ping) or 999999,
+								fps = tonumber(srv.fps) or 0,
+							}
 						end
-					end
-					if lowestPingMode then
-						table.sort(list, function(a, b)
-							if a.playing ~= b.playing then return a.playing < b.playing end
-							return a.ping < b.ping
-						end)
-					else
-						table.sort(list, function(a, b) return a.playing < b.playing end)
-						-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
-						local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
-						for i = poolMax, 2, -1 do
-							local j = math.random(1, i)
-							list[i], list[j] = list[j], list[i]
-						end
-					end
-					for i = 1, #list do
-						hopCandidates[#hopCandidates + 1] = list[i].id
 					end
 				end
+				cursor = (type(data.nextPageCursor) == "string") and data.nextPageCursor or ""
+				if cursor == "" then break end
+			end
+			if lowestPingMode then
+				table.sort(list, function(a, b)
+					if a.playing ~= b.playing then return a.playing < b.playing end
+					return a.ping < b.ping
+				end)
+			else
+				table.sort(list, function(a, b) return a.playing < b.playing end)
+				-- Pick from the lower-population half randomly so 5 accounts don't all pile into the exact same server
+				local poolMax = math.min(#list, math.max(6, math.floor(#list * 0.4)))
+				for i = poolMax, 2, -1 do
+					local j = math.random(1, i)
+					list[i], list[j] = list[j], list[i]
+				end
+			end
+			for i = 1, #list do
+				hopCandidates[#hopCandidates + 1] = list[i].id
 			end
 			tryNextHopTarget()
 		end)
