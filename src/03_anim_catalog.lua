@@ -61,6 +61,7 @@ do (function()
 			defBlock = 0, defDodge = 0, skip = 0,
 			deltaSumMs = 0, deltaCount = 0,
 		},
+		skipReasons = {},
 		onAnimPlay = nil, -- wired by 04_timing_runtime.lua
 	}
 	ClientCtx.PE = PE
@@ -111,11 +112,40 @@ do (function()
 		}
 	end
 
+	local NOISE_SKIP_NOTES = {
+		["Outside queue range"] = true,
+		["ZeroDmg"] = true,
+		["Feint"] = true,
+		["Await StormBolt"] = true,
+		["Missing or stale deadline"] = true,
+	}
+
+	local function normalizeSkipReason(note, stage)
+		local s = tostring(note or stage or "skip")
+		if s:sub(1, 9) == "Cancelled" then return "Cancelled" end
+		return s
+	end
+
 	function PE.pushLog(evType, attacker, source, info)
 		if type(info) == "string" then info = { note = info } end
 		if evType == "SKIP" then
 			PE.stats.skip = (PE.stats.skip or 0) + 1
-			if not (S.parry.logSkips or S.parry.verboseLog) then return end
+			local reason = normalizeSkipReason(info and info.note, info and info.stage)
+			PE.skipReasons = PE.skipReasons or {}
+			PE.skipReasons[reason] = (PE.skipReasons[reason] or 0) + 1
+			if not S.parry.verboseLog then
+				if not S.parry.logSkips then return end
+				local rawNote = info and info.note
+				local rawStage = info and info.stage
+				if NOISE_SKIP_NOTES[rawNote] or rawStage == "superseded" or reason == "Cancelled" then
+					return
+				end
+				if rawNote == "Outside predicted hitbox" then
+					local d = (info and tonumber(info.dist)) or (info and info.threat and tonumber(info.threat.dist))
+					local recR = tonumber(S.parry.recordRange) or 110
+					if d and d > recR then return end
+				end
+			end
 		end
 
 		PE.logSeq = PE.logSeq + 1
@@ -145,6 +175,8 @@ do (function()
 			table.insert(pending, { actor = item.attacker, t = now, seq = PE.logSeq, id = item.seq,
 				action = evType, source = item.source, hb = item.geoSource, animId = item.animId })
 		end
+		local rawDist = (info and info.dist) or (item and item.dist) or nil
+		local cleanDist = type(rawDist) == "number" and (math.floor(rawDist * 10 + 0.5) / 10) or nil
 		local rec = {
 			seq    = PE.logSeq,
 			localOk = item and item.localOk,
@@ -154,6 +186,13 @@ do (function()
 			action = info and info.action,
 			attack = info and info.attack,
 			etaMs = item and math.round((item.hitAt - now) * 1000), windowMs = item and item.windowMs, plannedAction = item and item.plannedAction,
+			pingCompMs = (info and info.pingCompMs) or (item and item.pingCompMs),
+			leadMs = (info and info.leadMs) or (item and item.leadMs),
+			facingDeg = (info and info.facingDeg) or (item and item.facingDeg),
+			damage = info and info.damage or nil,
+			unblockable = (item and item.unblockable == true) or nil,
+			unparryable = (item and item.unparryable == true) or nil,
+			deathblow = (item and item.deathblow == true) or nil,
 			frameMs = PE.frameMs,
 			stage = (info and info.stage) or (info and info.match and "outcome") or (item and "requested" or nil),
 			hitIndex = (item and item.hitIndex) or (info and info.hitIndex),
@@ -170,7 +209,7 @@ do (function()
 			src    = tostring(source or "-"),
 			animId = (info and info.animId) or (item and item.animId) or "-",
 			deltaMs= dMs,
-			dist   = info and info.dist or nil,
+			dist   = cleanDist,
 			hb     = info and info.hb or "-",
 			ping   = PE.lastPingMs,
 			note   = info and info.note or nil,
@@ -179,7 +218,8 @@ do (function()
 			rec.stallMs = PE.lastStallMs
 			rec.stallAgeMs = math.round((now - PE.lastStallAt) * 1000)
 		end
-		if S.parry.recording ~= false and PE.snapshotCombat then
+		local wantSnap = (S.parry.enabled == true) or (S.parry.recording ~= false)
+		if wantSnap and PE.snapshotCombat then
 			if item and item.beforeAction then
 				rec.state, rec.sample = item.beforeAction, "beforeAction"
 			else
@@ -212,6 +252,7 @@ do (function()
 		table.clear(PE.logs)
 		PE.logSeq = 0
 		for k in pairs(PE.stats) do PE.stats[k] = 0 end
+		if type(PE.skipReasons) == "table" then table.clear(PE.skipReasons) end
 		PE.totalBlocks, PE.perfectBlocks, PE.totalDodges, PE.perfectDodges, PE.totalMisses = 0, 0, 0, 0, 0
 		PE.logDirty = true
 		PE.hudDirty = true
@@ -219,21 +260,100 @@ do (function()
 
 	function PE.exportLogsJSON()
 		local retained = { events = {}, matches = {} }
+		local byAttacker, byMove = {}, {}
+		local hitBreakdown = {
+			total = 0, unmatched = 0, matchedDef = 0, ambiguous = 0, guardBreak = 0,
+			whileStunned = 0, whileParalysed = 0, whileSnared = 0, whileBound = 0,
+			whileRagdolled = 0, whileSheathed = 0, whilePin = 0, whileClash = 0,
+			whileSwingWait = 0, highPing = 0,
+		}
 		for _, row in ipairs(PE.logs) do
-			retained.events[row.ev] = (retained.events[row.ev] or 0) + 1
+			local ev = row.ev
+			retained.events[ev] = (retained.events[ev] or 0) + 1
 			if row.match then retained.matches[row.match] = (retained.matches[row.match] or 0) + 1 end
+			local att = tostring(row.att or "Unknown")
+			local aRec = byAttacker[att]
+			if not aRec then
+				aRec = { defBlock = 0, defDodge = 0, parry = 0, evade = 0, block = 0, hit = 0, pin = 0, clash = 0, skip = 0 }
+				byAttacker[att] = aRec
+			end
+			local mvName = tostring((row.attack and row.attack ~= "" and row.attack) or row.src or "-")
+			local mvKey = att .. ":" .. mvName
+			local mRec = byMove[mvKey]
+			if not mRec then
+				mRec = { def = 0, parry = 0, evade = 0, block = 0, hit = 0, skip = 0, deltaSumMs = 0, deltaCount = 0 }
+				byMove[mvKey] = mRec
+			end
+			if ev == "DEF_BLK" then
+				aRec.defBlock = aRec.defBlock + 1; mRec.def = mRec.def + 1
+			elseif ev == "DEF_DDG" then
+				aRec.defDodge = aRec.defDodge + 1; mRec.def = mRec.def + 1
+			elseif ev == "PARRY" or ev == "PERFECT_BLOCK" then
+				aRec.parry = aRec.parry + 1; mRec.parry = mRec.parry + 1
+			elseif ev == "EVADE" or ev == "PERFECT_DODGE" then
+				aRec.evade = aRec.evade + 1; mRec.evade = mRec.evade + 1
+			elseif ev == "BLOCK" then
+				aRec.block = aRec.block + 1; mRec.block = mRec.block + 1
+			elseif ev == "PIN" then
+				aRec.pin = aRec.pin + 1
+			elseif ev == "CLASH" then
+				aRec.clash = aRec.clash + 1
+			elseif ev == "SKIP" then
+				aRec.skip = aRec.skip + 1; mRec.skip = mRec.skip + 1
+			elseif ev == "HIT" or ev == "GUARD_BREAK" then
+				aRec.hit = aRec.hit + 1; mRec.hit = mRec.hit + 1
+				hitBreakdown.total = hitBreakdown.total + 1
+				if row.match == "estimated" then hitBreakdown.matchedDef = hitBreakdown.matchedDef + 1
+				elseif row.match == "ambiguous" then hitBreakdown.ambiguous = hitBreakdown.ambiguous + 1
+				else hitBreakdown.unmatched = hitBreakdown.unmatched + 1 end
+				if ev == "GUARD_BREAK" or row.note == "GuardBreak" then hitBreakdown.guardBreak = hitBreakdown.guardBreak + 1 end
+				if type(row.ping) == "number" and row.ping >= 100 then hitBreakdown.highPing = hitBreakdown.highPing + 1 end
+				local st = row.state
+				if type(st) == "table" then
+					if (tonumber(st.stunMs) or 0) > 0 then hitBreakdown.whileStunned = hitBreakdown.whileStunned + 1 end
+					if (tonumber(st.paralysisMs) or 0) > 0 then hitBreakdown.whileParalysed = hitBreakdown.whileParalysed + 1 end
+					if (tonumber(st.snareMs) or 0) > 0 then hitBreakdown.whileSnared = hitBreakdown.whileSnared + 1 end
+					if (tonumber(st.boundMs) or 0) > 0 then hitBreakdown.whileBound = hitBreakdown.whileBound + 1 end
+					if st.ragdolled == true then hitBreakdown.whileRagdolled = hitBreakdown.whileRagdolled + 1 end
+					if st.sheathed == true then hitBreakdown.whileSheathed = hitBreakdown.whileSheathed + 1 end
+					if st.pin == true then hitBreakdown.whilePin = hitBreakdown.whilePin + 1 end
+					if st.clash == true then hitBreakdown.whileClash = hitBreakdown.whileClash + 1 end
+					if (tonumber(st.swingWaitMs) or 0) > 0 then hitBreakdown.whileSwingWait = hitBreakdown.whileSwingWait + 1 end
+				end
+			end
+			if type(row.deltaMs) == "number" then
+				mRec.deltaSumMs = mRec.deltaSumMs + row.deltaMs
+				mRec.deltaCount = mRec.deltaCount + 1
+			end
+		end
+		for _, aRec in pairs(byAttacker) do
+			local outcomes = aRec.parry + aRec.evade + aRec.block + aRec.hit
+			if outcomes > 0 then
+				aRec.hitPct = math.floor((aRec.hit / outcomes) * 1000 + 0.5) / 10
+			end
+		end
+		for _, mRec in pairs(byMove) do
+			if mRec.deltaCount > 0 then
+				mRec.avgDeltaMs = math.floor((mRec.deltaSumMs / mRec.deltaCount) + 0.5)
+			end
 		end
 		local payload = {
 			game         = "LinkStart",
-			schemaVersion = 4, settingsAtExport = S.parry,
+			schemaVersion = 5, settingsAtExport = S.parry,
 			scriptVersion = ClientCtx.Version,
 			firstSeq = PE.logs[1] and PE.logs[1].seq,
 			lastSeq = PE.logs[#PE.logs] and PE.logs[#PE.logs].seq,
 			exportedUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 			retainedStats = retained,
-			statsBasis = "session since reset; skip includes observed but unlogged skips; dropped counts evicted rows only",
+			skipReasons = PE.skipReasons or {},
+			summary = {
+				byAttacker = byAttacker,
+				byMove = byMove,
+				hitBreakdown = hitBreakdown,
+			},
+			statsBasis = "session since reset; skip includes aggregated noise skips (skipReasons); dropped counts evicted rows only",
 			retained = #PE.logs, dropped = PE.logSeq - #PE.logs,
-			stateBasis = "local observations; swingWaitMs is a client timer, not confirmed recovery; stall threshold 100ms",
+			stateBasis = "always-on while Auto Parry is enabled; local observations including snare/hp/sp/speed; stall threshold 100ms",
 			deltaBasis = "estimated same-actor local action to outcome, max 800ms",
 			placeId      = game.PlaceId,
 			placeVersion = game.PlaceVersion,

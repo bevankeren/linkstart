@@ -481,7 +481,7 @@ local S = {
 		mode              = "Smart (Parry+Dodge)", -- "Smart (Parry+Dodge)" | "Parry Only" | "Dodge Only" | "Block Then Dodge"
 		parryEnabled      = true,
 		dodgeEnabled      = true,
-		autoCounter       = true,              -- Auto follow-up attack/skill after parry/flash counter
+		autoCounter       = false,             -- Auto follow-up attack/skill after parry/flash counter (default OFF)
 		range             = 95,
 		extraRange        = 3.5,
 		leadMs            = 10,                -- Extra timing lead in ms (dead-center in 200ms parry window)
@@ -4517,6 +4517,7 @@ do (function()
 			defBlock = 0, defDodge = 0, skip = 0,
 			deltaSumMs = 0, deltaCount = 0,
 		},
+		skipReasons = {},
 		onAnimPlay = nil, -- wired by 04_timing_runtime.lua
 	}
 	ClientCtx.PE = PE
@@ -4567,11 +4568,40 @@ do (function()
 		}
 	end
 
+	local NOISE_SKIP_NOTES = {
+		["Outside queue range"] = true,
+		["ZeroDmg"] = true,
+		["Feint"] = true,
+		["Await StormBolt"] = true,
+		["Missing or stale deadline"] = true,
+	}
+
+	local function normalizeSkipReason(note, stage)
+		local s = tostring(note or stage or "skip")
+		if s:sub(1, 9) == "Cancelled" then return "Cancelled" end
+		return s
+	end
+
 	function PE.pushLog(evType, attacker, source, info)
 		if type(info) == "string" then info = { note = info } end
 		if evType == "SKIP" then
 			PE.stats.skip = (PE.stats.skip or 0) + 1
-			if not (S.parry.logSkips or S.parry.verboseLog) then return end
+			local reason = normalizeSkipReason(info and info.note, info and info.stage)
+			PE.skipReasons = PE.skipReasons or {}
+			PE.skipReasons[reason] = (PE.skipReasons[reason] or 0) + 1
+			if not S.parry.verboseLog then
+				if not S.parry.logSkips then return end
+				local rawNote = info and info.note
+				local rawStage = info and info.stage
+				if NOISE_SKIP_NOTES[rawNote] or rawStage == "superseded" or reason == "Cancelled" then
+					return
+				end
+				if rawNote == "Outside predicted hitbox" then
+					local d = (info and tonumber(info.dist)) or (info and info.threat and tonumber(info.threat.dist))
+					local recR = tonumber(S.parry.recordRange) or 110
+					if d and d > recR then return end
+				end
+			end
 		end
 
 		PE.logSeq = PE.logSeq + 1
@@ -4601,6 +4631,8 @@ do (function()
 			table.insert(pending, { actor = item.attacker, t = now, seq = PE.logSeq, id = item.seq,
 				action = evType, source = item.source, hb = item.geoSource, animId = item.animId })
 		end
+		local rawDist = (info and info.dist) or (item and item.dist) or nil
+		local cleanDist = type(rawDist) == "number" and (math.floor(rawDist * 10 + 0.5) / 10) or nil
 		local rec = {
 			seq    = PE.logSeq,
 			localOk = item and item.localOk,
@@ -4610,6 +4642,13 @@ do (function()
 			action = info and info.action,
 			attack = info and info.attack,
 			etaMs = item and math.round((item.hitAt - now) * 1000), windowMs = item and item.windowMs, plannedAction = item and item.plannedAction,
+			pingCompMs = (info and info.pingCompMs) or (item and item.pingCompMs),
+			leadMs = (info and info.leadMs) or (item and item.leadMs),
+			facingDeg = (info and info.facingDeg) or (item and item.facingDeg),
+			damage = info and info.damage or nil,
+			unblockable = (item and item.unblockable == true) or nil,
+			unparryable = (item and item.unparryable == true) or nil,
+			deathblow = (item and item.deathblow == true) or nil,
 			frameMs = PE.frameMs,
 			stage = (info and info.stage) or (info and info.match and "outcome") or (item and "requested" or nil),
 			hitIndex = (item and item.hitIndex) or (info and info.hitIndex),
@@ -4626,7 +4665,7 @@ do (function()
 			src    = tostring(source or "-"),
 			animId = (info and info.animId) or (item and item.animId) or "-",
 			deltaMs= dMs,
-			dist   = info and info.dist or nil,
+			dist   = cleanDist,
 			hb     = info and info.hb or "-",
 			ping   = PE.lastPingMs,
 			note   = info and info.note or nil,
@@ -4635,7 +4674,8 @@ do (function()
 			rec.stallMs = PE.lastStallMs
 			rec.stallAgeMs = math.round((now - PE.lastStallAt) * 1000)
 		end
-		if S.parry.recording ~= false and PE.snapshotCombat then
+		local wantSnap = (S.parry.enabled == true) or (S.parry.recording ~= false)
+		if wantSnap and PE.snapshotCombat then
 			if item and item.beforeAction then
 				rec.state, rec.sample = item.beforeAction, "beforeAction"
 			else
@@ -4668,6 +4708,7 @@ do (function()
 		table.clear(PE.logs)
 		PE.logSeq = 0
 		for k in pairs(PE.stats) do PE.stats[k] = 0 end
+		if type(PE.skipReasons) == "table" then table.clear(PE.skipReasons) end
 		PE.totalBlocks, PE.perfectBlocks, PE.totalDodges, PE.perfectDodges, PE.totalMisses = 0, 0, 0, 0, 0
 		PE.logDirty = true
 		PE.hudDirty = true
@@ -4675,21 +4716,100 @@ do (function()
 
 	function PE.exportLogsJSON()
 		local retained = { events = {}, matches = {} }
+		local byAttacker, byMove = {}, {}
+		local hitBreakdown = {
+			total = 0, unmatched = 0, matchedDef = 0, ambiguous = 0, guardBreak = 0,
+			whileStunned = 0, whileParalysed = 0, whileSnared = 0, whileBound = 0,
+			whileRagdolled = 0, whileSheathed = 0, whilePin = 0, whileClash = 0,
+			whileSwingWait = 0, highPing = 0,
+		}
 		for _, row in ipairs(PE.logs) do
-			retained.events[row.ev] = (retained.events[row.ev] or 0) + 1
+			local ev = row.ev
+			retained.events[ev] = (retained.events[ev] or 0) + 1
 			if row.match then retained.matches[row.match] = (retained.matches[row.match] or 0) + 1 end
+			local att = tostring(row.att or "Unknown")
+			local aRec = byAttacker[att]
+			if not aRec then
+				aRec = { defBlock = 0, defDodge = 0, parry = 0, evade = 0, block = 0, hit = 0, pin = 0, clash = 0, skip = 0 }
+				byAttacker[att] = aRec
+			end
+			local mvName = tostring((row.attack and row.attack ~= "" and row.attack) or row.src or "-")
+			local mvKey = att .. ":" .. mvName
+			local mRec = byMove[mvKey]
+			if not mRec then
+				mRec = { def = 0, parry = 0, evade = 0, block = 0, hit = 0, skip = 0, deltaSumMs = 0, deltaCount = 0 }
+				byMove[mvKey] = mRec
+			end
+			if ev == "DEF_BLK" then
+				aRec.defBlock = aRec.defBlock + 1; mRec.def = mRec.def + 1
+			elseif ev == "DEF_DDG" then
+				aRec.defDodge = aRec.defDodge + 1; mRec.def = mRec.def + 1
+			elseif ev == "PARRY" or ev == "PERFECT_BLOCK" then
+				aRec.parry = aRec.parry + 1; mRec.parry = mRec.parry + 1
+			elseif ev == "EVADE" or ev == "PERFECT_DODGE" then
+				aRec.evade = aRec.evade + 1; mRec.evade = mRec.evade + 1
+			elseif ev == "BLOCK" then
+				aRec.block = aRec.block + 1; mRec.block = mRec.block + 1
+			elseif ev == "PIN" then
+				aRec.pin = aRec.pin + 1
+			elseif ev == "CLASH" then
+				aRec.clash = aRec.clash + 1
+			elseif ev == "SKIP" then
+				aRec.skip = aRec.skip + 1; mRec.skip = mRec.skip + 1
+			elseif ev == "HIT" or ev == "GUARD_BREAK" then
+				aRec.hit = aRec.hit + 1; mRec.hit = mRec.hit + 1
+				hitBreakdown.total = hitBreakdown.total + 1
+				if row.match == "estimated" then hitBreakdown.matchedDef = hitBreakdown.matchedDef + 1
+				elseif row.match == "ambiguous" then hitBreakdown.ambiguous = hitBreakdown.ambiguous + 1
+				else hitBreakdown.unmatched = hitBreakdown.unmatched + 1 end
+				if ev == "GUARD_BREAK" or row.note == "GuardBreak" then hitBreakdown.guardBreak = hitBreakdown.guardBreak + 1 end
+				if type(row.ping) == "number" and row.ping >= 100 then hitBreakdown.highPing = hitBreakdown.highPing + 1 end
+				local st = row.state
+				if type(st) == "table" then
+					if (tonumber(st.stunMs) or 0) > 0 then hitBreakdown.whileStunned = hitBreakdown.whileStunned + 1 end
+					if (tonumber(st.paralysisMs) or 0) > 0 then hitBreakdown.whileParalysed = hitBreakdown.whileParalysed + 1 end
+					if (tonumber(st.snareMs) or 0) > 0 then hitBreakdown.whileSnared = hitBreakdown.whileSnared + 1 end
+					if (tonumber(st.boundMs) or 0) > 0 then hitBreakdown.whileBound = hitBreakdown.whileBound + 1 end
+					if st.ragdolled == true then hitBreakdown.whileRagdolled = hitBreakdown.whileRagdolled + 1 end
+					if st.sheathed == true then hitBreakdown.whileSheathed = hitBreakdown.whileSheathed + 1 end
+					if st.pin == true then hitBreakdown.whilePin = hitBreakdown.whilePin + 1 end
+					if st.clash == true then hitBreakdown.whileClash = hitBreakdown.whileClash + 1 end
+					if (tonumber(st.swingWaitMs) or 0) > 0 then hitBreakdown.whileSwingWait = hitBreakdown.whileSwingWait + 1 end
+				end
+			end
+			if type(row.deltaMs) == "number" then
+				mRec.deltaSumMs = mRec.deltaSumMs + row.deltaMs
+				mRec.deltaCount = mRec.deltaCount + 1
+			end
+		end
+		for _, aRec in pairs(byAttacker) do
+			local outcomes = aRec.parry + aRec.evade + aRec.block + aRec.hit
+			if outcomes > 0 then
+				aRec.hitPct = math.floor((aRec.hit / outcomes) * 1000 + 0.5) / 10
+			end
+		end
+		for _, mRec in pairs(byMove) do
+			if mRec.deltaCount > 0 then
+				mRec.avgDeltaMs = math.floor((mRec.deltaSumMs / mRec.deltaCount) + 0.5)
+			end
 		end
 		local payload = {
 			game         = "LinkStart",
-			schemaVersion = 4, settingsAtExport = S.parry,
+			schemaVersion = 5, settingsAtExport = S.parry,
 			scriptVersion = ClientCtx.Version,
 			firstSeq = PE.logs[1] and PE.logs[1].seq,
 			lastSeq = PE.logs[#PE.logs] and PE.logs[#PE.logs].seq,
 			exportedUtc = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 			retainedStats = retained,
-			statsBasis = "session since reset; skip includes observed but unlogged skips; dropped counts evicted rows only",
+			skipReasons = PE.skipReasons or {},
+			summary = {
+				byAttacker = byAttacker,
+				byMove = byMove,
+				hitBreakdown = hitBreakdown,
+			},
+			statsBasis = "session since reset; skip includes aggregated noise skips (skipReasons); dropped counts evicted rows only",
 			retained = #PE.logs, dropped = PE.logSeq - #PE.logs,
-			stateBasis = "local observations; swingWaitMs is a client timer, not confirmed recovery; stall threshold 100ms",
+			stateBasis = "always-on while Auto Parry is enabled; local observations including snare/hp/sp/speed; stall threshold 100ms",
 			deltaBasis = "estimated same-actor local action to outcome, max 800ms",
 			placeId      = game.PlaceId,
 			placeVersion = game.PlaceVersion,
@@ -5605,6 +5725,27 @@ do (function()
 			state.stunMs = remaining(char:GetAttribute("StunnedUntil"), srv)
 			state.boundMs = remaining(char:GetAttribute("BoundUntil"), srv)
 			state.paralysisMs = remaining(char:GetAttribute("ParalysedUntil"), srv)
+			local snareMs = remaining(char:GetAttribute("SnaredUntil"), srv)
+			state.snareMs = snareMs
+			if snareMs > 0 then
+				local sf = tonumber(char:GetAttribute("SnareFactor"))
+				if sf then state.snareFactor = math.floor(sf * 100 + 0.5) / 100 end
+			end
+			local sp = tonumber(char:GetAttribute("SP") or LocalPlayer:GetAttribute("SP") or char:GetAttribute("Stamina"))
+			if sp then state.sp = math.floor(sp * 10 + 0.5) / 10 end
+			if type(getHum) == "function" then
+				local hum = getHum(char)
+				if hum and type(hum.Health) == "number" and type(hum.MaxHealth) == "number" and hum.MaxHealth > 0 then
+					state.hpPct = math.round((hum.Health / hum.MaxHealth) * 100)
+				end
+			end
+			if type(getHRP) == "function" then
+				local hrp = getHRP(char)
+				local vel = hrp and hrp.AssemblyLinearVelocity
+				if vel and type(vel.X) == "number" and type(vel.Z) == "number" then
+					state.moveSpeed = math.floor(math.sqrt(vel.X * vel.X + vel.Z * vel.Z) * 10 + 0.5) / 10
+				end
+			end
 		end
 		return state
 	end
@@ -6165,10 +6306,43 @@ do (function()
 		return true
 	end
 
+	local function measureActorGeometry(actor, fixedOriginCF)
+		if type(getHRP) ~= "function" then return nil, nil end
+		local hrp = getHRP()
+		local hrpPos = hrp and hrp.Position
+		if not hrpPos then return nil, nil end
+		local acf = fixedOriginCF or (actor and type(getActorCF) == "function" and getActorCF(actor)) or nil
+		local aPos = acf and acf.Position
+		if not aPos then return nil, nil end
+		local dx, dy, dz = aPos.X - hrpPos.X, aPos.Y - hrpPos.Y, aPos.Z - hrpPos.Z
+		local dist = math.floor(math.sqrt(dx * dx + dy * dy + dz * dz) * 10 + 0.5) / 10
+		local facingDeg = nil
+		local cf = hrp.CFrame
+		local lv = cf and cf.LookVector
+		if lv then
+			local fMag = math.sqrt(dx * dx + dz * dz)
+			local lMag = math.sqrt(lv.X * lv.X + lv.Z * lv.Z)
+			if fMag > 0.1 and lMag > 0.1 then
+				local dot = math.clamp((lv.X * dx + lv.Z * dz) / (lMag * fMag), -1, 1)
+				facingDeg = math.floor(math.deg(math.acos(dot)) + 0.5)
+			end
+		end
+		return dist, facingDeg
+	end
+
 	local function captureDefenseState(item, now, window, action)
 		item.windowMs = math.round(window * 1000)
 		item.plannedAction = action
-		if S.parry.recording ~= false then
+		item.leadMs = tonumber(S.parry.leadMs) or 10
+		if (action == "Dodge" or action == "BackstabDodge") and type(effectiveDodgePingComp) == "function" then
+			item.pingCompMs = math.round(effectiveDodgePingComp() * 1000)
+		elseif type(effectivePingComp) == "function" then
+			item.pingCompMs = math.round(effectivePingComp() * 1000)
+		end
+		local d, fDeg = measureActorGeometry(item.attacker, item.fixedOriginCF)
+		if d then item.dist = d end
+		if fDeg then item.facingDeg = fDeg end
+		if (S.parry.enabled == true) or (S.parry.recording ~= false) then
 			local ok, state = pcall(PE.snapshotCombat, now)
 			item.beforeAction = ok and state or nil
 		end
@@ -7040,6 +7214,10 @@ do (function()
 			local att = info.attacker
 			local attLabel = getMobDisplayName(att)
 			local outcome = PE.matchOutcome(att, now, res)
+			local dHit, fDeg = measureActorGeometry(att, nil)
+			if dHit then outcome.dist = dHit end
+			if fDeg then outcome.facingDeg = fDeg end
+			if tonumber(info.damage) then outcome.damage = math.floor(tonumber(info.damage) * 10 + 0.5) / 10 end
 			local lastDefendedAnimId = outcome.animId ~= "-" and outcome.animId or nil
 
 			if res == "parried" then
@@ -20689,11 +20867,16 @@ do (function()
 
 			local tgParry = gbL:AddToggle("ParryEnabled", {
 				Text = "Auto Parry", Default = S.parry.enabled,
-				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp & all anims",
+				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp, all anims & always-on v5 telemetry",
 				Callback = function(v)
 					local wasEnabled = S.parry.enabled
 					S.parry.enabled = v
-					if wasEnabled and not v then PE.clearPending() end
+					if v then
+						S.parry.recording = true
+						S.parry.logSkips = true
+					elseif wasEnabled then
+						PE.clearPending()
+					end
 				end,
 			})
 			ClientCtx.Toggles.ParryEnabled = tgParry
@@ -20743,18 +20926,19 @@ do (function()
 
 			local tgDebug = gbR:AddToggle("ParryDebugMenu", {
 				Text = "Telemetry & Logs", Default = false,
-				Tooltip = "Response alerts, telemetry HUD & JSON export",
+				Tooltip = "Telemetry v5 records automatically whenever Auto Parry is ON (remote spam filtered)",
 			})
 			local depDebug = gbR:AddDependencyBox()
 			depDebug:SetupDependencies({ { tgDebug, true } })
-			depDebug:AddToggle("ParryCombatState", { Text = "Combat state snapshots", Default = S.parry.recording, Callback = function(v) S.parry.recording = v end })
-			depDebug:AddToggle("ParryLogSkips", { Text = "Log skipped / expired threats", Default = S.parry.logSkips, Callback = function(v) S.parry.logSkips = v end })
 			bindFlags(depDebug, "ParryDebugOpts", "Display", S.parry, {
 				{ "Response Alerts", "notifyResponse" },
 				{ "Telemetry HUD", "logHud" },
 			})
 			depDebug:AddButton({ Text = "Export Logs (JSON)", Func = function()
 				notify("AP Telemetry", PE.exportStatus(), 2.5)
+			end }):AddButton({ Text = "Clear Logs", Func = function()
+				PE.clearLogs()
+				notify("AP Telemetry", "Session logs cleared.", 2)
 			end })
 		end
 

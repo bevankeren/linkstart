@@ -58,32 +58,48 @@ print("PASS: ring boundaries, offset circle, lane width")
 
 snapshot = runtime[runtime.index("function PE.snapshotCombat"):runtime.index("local function serverTimeToLocal")]
 lua.execute("""
-local PE={logs={},stats={defBlock=0},logSeq=0,lastStallAt=9.8,lastStallMs=594}
+local PE={logs={},stats={defBlock=0,skip=0},skipReasons={},logSeq=0,lastStallAt=9.8,lastStallMs=594}
 local ClientCtx={Combat={nextSwingAt=10.35}}
-local S={parry={autoCounter=true,recording=true}}
+local S={parry={autoCounter=false,recording=true,logSkips=true,recordRange=110}}
 local observed={at=9.5,kind="skill",move="test",counter=9.1}
-local LocalPlayer={GetAttribute=function(_,k) if k=="WeaponType" then return "Greatsword" end end}
+local LocalPlayer={GetAttribute=function(_,k) if k=="WeaponType" then return "Greatsword" elseif k=="SP" then return 72.5 end end}
 local Workspace={GetServerTimeNow=function() return 120 end}
-local getChar=function() return {GetAttribute=function(_,k) if k=="StunnedUntil" then return 120.15 end end} end
+local getChar=function() return {GetAttribute=function(_,k)
+    if k=="StunnedUntil" then return 120.15
+    elseif k=="SnaredUntil" then return 120.4
+    elseif k=="SnareFactor" then return 0.55 end
+end} end
+local getHum=function() return {Health=75,MaxHealth=100} end
+local getHRP=function() return {AssemblyLinearVelocity={X=3,Y=0,Z=4}} end
 local MAX_LOGS,shortName=600,tostring
 local blockingActive=false
 os.clock=function() return 10 end
 """ + snapshot + catalog[catalog.index("local pending = {}"):catalog.index("function PE.formatLogLine")] + """
 local pre=PE.snapshotCombat(10)
-assert(pre.swingWaitMs==350 and pre.stunMs==150 and pre.moveAgeMs==500)
-assert(pre.weaponType=="Greatsword" and pre.counterAttemptAgeMs==900)
+assert(pre.swingWaitMs==350 and pre.stunMs==150 and pre.snareMs==400 and pre.snareFactor==0.55 and pre.sp==72.5 and pre.hpPct==75 and pre.moveSpeed==5 and pre.moveAgeMs==500)
+assert(pre.weaponType=="Greatsword" and pre.counterAttemptAgeMs==900 and pre.autoCounter==false)
 blockingActive=true
-PE.pushLog("DEF_BLK","mob","test",{threat={hitAt=10.1,beforeAction=pre}})
-assert(PE.logs[1].state.localBlock==false and PE.logs[1].sample=="beforeAction")
+PE.pushLog("DEF_BLK","mob","test",{threat={hitAt=10.1,beforeAction=pre,dist=7.34,facingDeg=18,pingCompMs=48,leadMs=10}})
+assert(PE.logs[1].state.localBlock==false and PE.logs[1].sample=="beforeAction" and PE.logs[1].dist==7.3 and PE.logs[1].facingDeg==18 and PE.logs[1].pingCompMs==48)
 PE.pushLog("TEST","mob","test",{})
 assert(PE.logs[2].state.localBlock and PE.logs[2].stallMs==594 and PE.logs[2].stallAgeMs==200)
+-- Noise skips aggregate into skipReasons without polluting PE.logs; actionable skips stay logged
+PE.pushLog("SKIP","farMob","Bite",{stage="ingest",note="Outside queue range",dist=850})
+PE.pushLog("SKIP","mob","Roar",{note="ZeroDmg"})
+PE.pushLog("SKIP","mob","Swipe",{stage="expired",note="Defense cooldown",dist=9.2})
+assert(#PE.logs==3 and PE.stats.skip==3 and PE.skipReasons["Outside queue range"]==1 and PE.skipReasons["ZeroDmg"]==1 and PE.skipReasons["Defense cooldown"]==1)
+assert(PE.logs[3].ev=="SKIP" and PE.logs[3].note=="Defense cooldown")
 getChar=function() return nil end
 assert(PE.snapshotCombat(16).lastMove==nil)
 S.parry.recording=false
 PE.pushLog("TEST","mob","test",{})
-assert(PE.logs[3].state==nil)
+assert(PE.logs[4].state==nil)
+-- Always-on snapshots whenever Auto Parry is enabled even if recording flag was false
+S.parry.enabled=true
+PE.pushLog("TEST","mob","test",{})
+assert(type(PE.logs[5].state)=="table")
 """)
-print("PASS: v3 snapshots, timer clocks, stall context, missing character, opt-out")
+print("PASS: v5 snapshots (snare/hp/sp/speed), noise-skip filtering, always-on recording")
 
 sync = runtime[runtime.index("local function syncChargeStart"):runtime.index("local function handleCombatEvent")]
 timer = runtime[runtime.index("if isAliveEpoch() and blockSeqToken == myTok"):runtime.index("end)",runtime.index("if isAliveEpoch() and blockSeqToken == myTok"))]

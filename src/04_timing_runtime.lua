@@ -199,6 +199,27 @@ do (function()
 			state.stunMs = remaining(char:GetAttribute("StunnedUntil"), srv)
 			state.boundMs = remaining(char:GetAttribute("BoundUntil"), srv)
 			state.paralysisMs = remaining(char:GetAttribute("ParalysedUntil"), srv)
+			local snareMs = remaining(char:GetAttribute("SnaredUntil"), srv)
+			state.snareMs = snareMs
+			if snareMs > 0 then
+				local sf = tonumber(char:GetAttribute("SnareFactor"))
+				if sf then state.snareFactor = math.floor(sf * 100 + 0.5) / 100 end
+			end
+			local sp = tonumber(char:GetAttribute("SP") or LocalPlayer:GetAttribute("SP") or char:GetAttribute("Stamina"))
+			if sp then state.sp = math.floor(sp * 10 + 0.5) / 10 end
+			if type(getHum) == "function" then
+				local hum = getHum(char)
+				if hum and type(hum.Health) == "number" and type(hum.MaxHealth) == "number" and hum.MaxHealth > 0 then
+					state.hpPct = math.round((hum.Health / hum.MaxHealth) * 100)
+				end
+			end
+			if type(getHRP) == "function" then
+				local hrp = getHRP(char)
+				local vel = hrp and hrp.AssemblyLinearVelocity
+				if vel and type(vel.X) == "number" and type(vel.Z) == "number" then
+					state.moveSpeed = math.floor(math.sqrt(vel.X * vel.X + vel.Z * vel.Z) * 10 + 0.5) / 10
+				end
+			end
 		end
 		return state
 	end
@@ -759,10 +780,43 @@ do (function()
 		return true
 	end
 
+	local function measureActorGeometry(actor, fixedOriginCF)
+		if type(getHRP) ~= "function" then return nil, nil end
+		local hrp = getHRP()
+		local hrpPos = hrp and hrp.Position
+		if not hrpPos then return nil, nil end
+		local acf = fixedOriginCF or (actor and type(getActorCF) == "function" and getActorCF(actor)) or nil
+		local aPos = acf and acf.Position
+		if not aPos then return nil, nil end
+		local dx, dy, dz = aPos.X - hrpPos.X, aPos.Y - hrpPos.Y, aPos.Z - hrpPos.Z
+		local dist = math.floor(math.sqrt(dx * dx + dy * dy + dz * dz) * 10 + 0.5) / 10
+		local facingDeg = nil
+		local cf = hrp.CFrame
+		local lv = cf and cf.LookVector
+		if lv then
+			local fMag = math.sqrt(dx * dx + dz * dz)
+			local lMag = math.sqrt(lv.X * lv.X + lv.Z * lv.Z)
+			if fMag > 0.1 and lMag > 0.1 then
+				local dot = math.clamp((lv.X * dx + lv.Z * dz) / (lMag * fMag), -1, 1)
+				facingDeg = math.floor(math.deg(math.acos(dot)) + 0.5)
+			end
+		end
+		return dist, facingDeg
+	end
+
 	local function captureDefenseState(item, now, window, action)
 		item.windowMs = math.round(window * 1000)
 		item.plannedAction = action
-		if S.parry.recording ~= false then
+		item.leadMs = tonumber(S.parry.leadMs) or 10
+		if (action == "Dodge" or action == "BackstabDodge") and type(effectiveDodgePingComp) == "function" then
+			item.pingCompMs = math.round(effectiveDodgePingComp() * 1000)
+		elseif type(effectivePingComp) == "function" then
+			item.pingCompMs = math.round(effectivePingComp() * 1000)
+		end
+		local d, fDeg = measureActorGeometry(item.attacker, item.fixedOriginCF)
+		if d then item.dist = d end
+		if fDeg then item.facingDeg = fDeg end
+		if (S.parry.enabled == true) or (S.parry.recording ~= false) then
 			local ok, state = pcall(PE.snapshotCombat, now)
 			item.beforeAction = ok and state or nil
 		end
@@ -1634,6 +1688,10 @@ do (function()
 			local att = info.attacker
 			local attLabel = getMobDisplayName(att)
 			local outcome = PE.matchOutcome(att, now, res)
+			local dHit, fDeg = measureActorGeometry(att, nil)
+			if dHit then outcome.dist = dHit end
+			if fDeg then outcome.facingDeg = fDeg end
+			if tonumber(info.damage) then outcome.damage = math.floor(tonumber(info.damage) * 10 + 0.5) / 10 end
 			local lastDefendedAnimId = outcome.animId ~= "-" and outcome.animId or nil
 
 			if res == "parried" then

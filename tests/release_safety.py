@@ -260,13 +260,15 @@ assert(calls==1)
 print("PASS webhook: no fallback, no group mentions, no forced sends, no blind retry")
 
 lua.execute("""
-local PE={logs={{seq=2,ev="HIT",match="unmatched"},{seq=3,ev="PARRY",match="estimated"}},logSeq=3,stats={hit=5}}
+local PE={logs={{seq=2,ev="HIT",att="Spider",src="Thread",match="unmatched",ping=120,state={snareMs=500,stunMs=0}},{seq=3,ev="PARRY",att="Spider",src="Bite",match="estimated",deltaMs=140}},logSeq=3,stats={hit=5,skip=12},skipReasons={["Outside queue range"]=12}}
 local S={parry={}}
 local ClientCtx={Version="test"}
 local game={PlaceId=0,PlaceVersion=0}
 local HttpService={JSONEncode=function(_,p)
-    assert(p.schemaVersion==4 and p.retained==2 and p.firstSeq==2 and p.lastSeq==3 and p.dropped==1)
+    assert(p.schemaVersion==5 and p.retained==2 and p.firstSeq==2 and p.lastSeq==3 and p.dropped==1)
     assert(p.retainedStats.events.HIT==1 and p.stats.hit==5 and p.retainedStats.matches.estimated==1)
+    assert(p.skipReasons["Outside queue range"]==12 and p.summary.hitBreakdown.total==1 and p.summary.hitBreakdown.whileSnared==1 and p.summary.hitBreakdown.highPing==1)
+    assert(p.summary.byAttacker.Spider.hit==1 and p.summary.byAttacker.Spider.parry==1 and p.summary.byAttacker.Spider.hitPct==50)
     return "encoded"
 end}
 local writes=0
@@ -277,7 +279,7 @@ HttpService.JSONEncode=function() error("bad value") end
 assert(not PE.saveLogsToFile() and writes==0)
 assert(PE.exportStatus():find("encoding failed") and writes==0)
 """)
-print("PASS telemetry: retained vs session, no overwrite when encoding fails")
+print("PASS telemetry: v5 summary/skipReasons, retained vs session, no overwrite when encoding fails")
 
 # Exercise only a disposable one-file project, never overwrite the working bundle.
 shell = shutil.which("pwsh") or shutil.which("powershell")

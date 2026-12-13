@@ -547,11 +547,16 @@ do (function()
 
 			local tgParry = gbL:AddToggle("ParryEnabled", {
 				Text = "Auto Parry", Default = S.parry.enabled,
-				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp & all anims",
+				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp, all anims & always-on v5 telemetry",
 				Callback = function(v)
 					local wasEnabled = S.parry.enabled
 					S.parry.enabled = v
-					if wasEnabled and not v then PE.clearPending() end
+					if v then
+						S.parry.recording = true
+						S.parry.logSkips = true
+					elseif wasEnabled then
+						PE.clearPending()
+					end
 				end,
 			})
 			ClientCtx.Toggles.ParryEnabled = tgParry
@@ -601,18 +606,19 @@ do (function()
 
 			local tgDebug = gbR:AddToggle("ParryDebugMenu", {
 				Text = "Telemetry & Logs", Default = false,
-				Tooltip = "Response alerts, telemetry HUD & JSON export",
+				Tooltip = "Telemetry v5 records automatically whenever Auto Parry is ON (remote spam filtered)",
 			})
 			local depDebug = gbR:AddDependencyBox()
 			depDebug:SetupDependencies({ { tgDebug, true } })
-			depDebug:AddToggle("ParryCombatState", { Text = "Combat state snapshots", Default = S.parry.recording, Callback = function(v) S.parry.recording = v end })
-			depDebug:AddToggle("ParryLogSkips", { Text = "Log skipped / expired threats", Default = S.parry.logSkips, Callback = function(v) S.parry.logSkips = v end })
 			bindFlags(depDebug, "ParryDebugOpts", "Display", S.parry, {
 				{ "Response Alerts", "notifyResponse" },
 				{ "Telemetry HUD", "logHud" },
 			})
 			depDebug:AddButton({ Text = "Export Logs (JSON)", Func = function()
 				notify("AP Telemetry", PE.exportStatus(), 2.5)
+			end }):AddButton({ Text = "Clear Logs", Func = function()
+				PE.clearLogs()
+				notify("AP Telemetry", "Session logs cleared.", 2)
 			end })
 		end
 
