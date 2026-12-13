@@ -125,7 +125,7 @@ do
 	local SUPPORTED_PLACE_VERSIONS = {
 		[126607615038559] = { floor = "Floor 1", version = 4221 }, -- Verified live on Link Start [RELEASE!]
 		[79696697291467]  = { floor = "Floor 2", version = 2613 }, -- Verified live on Floor 2 [RELEASE!]
-		[95274786237968]  = { floor = "Floor 3", version = nil },  -- Unverified PlaceVersion
+		[95274786237968]  = { floor = "Floor 3", version = 2502 }, -- Verified live on Floor 3 [RELEASE!]
 		[79592993776638]  = { floor = "Floor 4", version = nil },  -- Unverified PlaceVersion
 	}
 
@@ -138,7 +138,7 @@ do
 		local targetStr, expStr, detStr, reasonStr
 		if entry == nil then
 			targetStr = ("Unknown (%s)"):format(tostring(curPlaceId))
-			expStr = "126607615038559 / 79696697291467"
+			expStr = "126607615038559 / 79696697291467 / 95274786237968"
 			detStr = "v" .. tostring(curVersion)
 			reasonStr = "Unrecognized PlaceId — hooks not verified"
 		elseif entry.version == nil then

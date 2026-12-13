@@ -1091,11 +1091,18 @@ do (function()
 				end
 			end
 		end
-		-- Fallback: safe Floor 2 East Plateau (outside Old Mine aggro) if no spots matched
+		-- Fallback: floor-verified safe ore patrol spots if QuestPlaces returned no ore keys
 		if #list == 0 then
 			local fl = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
 			if fl == 2 then
 				list[1] = Vector3.new(1059, 64, 637)
+			elseif fl == 3 then
+				-- Verified live MistCrystalVein clusters on Floor 3 (place=95274786237968, v2502)
+				list = {
+					Vector3.new(-732, 2, -730),
+					Vector3.new(-1025, 2, -803),
+					Vector3.new(-616, 2, -332),
+				}
 			end
 		end
 		return list

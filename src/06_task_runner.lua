@@ -1400,6 +1400,7 @@ do (function()
 			local vd = LS.shared("VillagerData")
 			if type(nd) ~= "table" or type(vd) ~= "table" then return nil end
 			local curFloor = getCurrentFloor()
+			local myFaction = tostring(LocalPlayer:GetAttribute("Faction") or "")
 			local hrp = getHRP()
 			local myPos = hrp and hrp.Position or Vector3.zero
 			local bestSafeId, bestSafeCF, bestSafeD = nil, nil, math.huge
@@ -1408,8 +1409,10 @@ do (function()
 			for townName, town in pairs(vd) do
 				if type(town) == "table" and type(town.villagers) == "table" then
 					local fl = tonumber(town.floor) or 1
-					if fl == curFloor then
-						local isOutlaw = tostring(townName):lower():find("outlaw", 1, true) ~= nil
+					local townFaction = type(town.faction) == "string" and town.faction or ""
+					local isHostileFaction = (myFaction ~= "" and townFaction ~= "" and townFaction ~= myFaction)
+					if fl == curFloor and not isHostileFaction then
+						local isOutlaw = (myFaction ~= "FallenElves") and (tostring(townName):lower():find("outlaw", 1, true) ~= nil)
 						for _, v in ipairs(town.villagers) do
 							local npcId = type(v) == "table" and v.id or nil
 							local npcDef = npcId and nd[npcId]

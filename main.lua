@@ -125,7 +125,7 @@ do
 	local SUPPORTED_PLACE_VERSIONS = {
 		[126607615038559] = { floor = "Floor 1", version = 4221 }, -- Verified live on Link Start [RELEASE!]
 		[79696697291467]  = { floor = "Floor 2", version = 2613 }, -- Verified live on Floor 2 [RELEASE!]
-		[95274786237968]  = { floor = "Floor 3", version = nil },  -- Unverified PlaceVersion
+		[95274786237968]  = { floor = "Floor 3", version = 2502 }, -- Verified live on Floor 3 [RELEASE!]
 		[79592993776638]  = { floor = "Floor 4", version = nil },  -- Unverified PlaceVersion
 	}
 
@@ -138,7 +138,7 @@ do
 		local targetStr, expStr, detStr, reasonStr
 		if entry == nil then
 			targetStr = ("Unknown (%s)"):format(tostring(curPlaceId))
-			expStr = "126607615038559 / 79696697291467"
+			expStr = "126607615038559 / 79696697291467 / 95274786237968"
 			detStr = "v" .. tostring(curVersion)
 			reasonStr = "Unrecognized PlaceId — hooks not verified"
 		elseif entry.version == nil then
@@ -11428,6 +11428,7 @@ do (function()
 			local vd = LS.shared("VillagerData")
 			if type(nd) ~= "table" or type(vd) ~= "table" then return nil end
 			local curFloor = getCurrentFloor()
+			local myFaction = tostring(LocalPlayer:GetAttribute("Faction") or "")
 			local hrp = getHRP()
 			local myPos = hrp and hrp.Position or Vector3.zero
 			local bestSafeId, bestSafeCF, bestSafeD = nil, nil, math.huge
@@ -11436,8 +11437,10 @@ do (function()
 			for townName, town in pairs(vd) do
 				if type(town) == "table" and type(town.villagers) == "table" then
 					local fl = tonumber(town.floor) or 1
-					if fl == curFloor then
-						local isOutlaw = tostring(townName):lower():find("outlaw", 1, true) ~= nil
+					local townFaction = type(town.faction) == "string" and town.faction or ""
+					local isHostileFaction = (myFaction ~= "" and townFaction ~= "" and townFaction ~= myFaction)
+					if fl == curFloor and not isHostileFaction then
+						local isOutlaw = (myFaction ~= "FallenElves") and (tostring(townName):lower():find("outlaw", 1, true) ~= nil)
 						for _, v in ipairs(town.villagers) do
 							local npcId = type(v) == "table" and v.id or nil
 							local npcDef = npcId and nd[npcId]
@@ -15663,11 +15666,18 @@ do (function()
 				end
 			end
 		end
-		-- Fallback: safe Floor 2 East Plateau (outside Old Mine aggro) if no spots matched
+		-- Fallback: floor-verified safe ore patrol spots if QuestPlaces returned no ore keys
 		if #list == 0 then
 			local fl = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
 			if fl == 2 then
 				list[1] = Vector3.new(1059, 64, 637)
+			elseif fl == 3 then
+				-- Verified live MistCrystalVein clusters on Floor 3 (place=95274786237968, v2502)
+				list = {
+					Vector3.new(-732, 2, -730),
+					Vector3.new(-1025, 2, -803),
+					Vector3.new(-616, 2, -332),
+				}
 			end
 		end
 		return list
