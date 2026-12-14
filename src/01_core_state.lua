@@ -470,7 +470,7 @@ local S = {
 		skillOrder        = "1,2,3,4",         -- Slot order for Priority / Sequence rotation
 		skillSlots        = { ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true, ["5"] = true },
 		autoUnsheathe     = true,
-		autoCollectDrops  = true,
+		autoCollectDrops  = false,
 		skipShelled       = true,
 		skipLurking       = true,
 		useSmoothGlide    = true,
@@ -699,6 +699,7 @@ local S = {
 		autoSprint        = false,             -- Uses CombatRequest("Sprint", true), never writes WalkSpeed!
 		autoPotion        = false,
 		potionHpPct       = 45,
+		healMode          = "Potions -> Crystals (Max Toxic)", -- "Potions -> Crystals (Max Toxic)" | "Crystals First" | "Potions Only (Crystal <=25%)" | "Crystals Only"
 		autoUnstuck       = true,
 		noclip            = false,
 		fullbright        = false,
@@ -708,14 +709,16 @@ local S = {
 	},
 
 	guard = {
-		antiDetect        = true,              -- Strict anti-tamper & ServerMove protection
-		playerProximity   = false,
-		proximityRange    = 65,
-		staffGuard        = true,              -- Uses ReplicatedStorage.Shared.Admins, GameMaster & CmdrModerator flags
-		staffAction       = "Pause",           -- "Pause" (Stop Farm) | "Hop" | "Notify"
-		webhookEnabled    = false,
-		webhookUrl        = "",
-		serverMoveBackoff = true,              -- Auto throttle glide speed if ServerMove fires
+		antiDetect             = true,         -- Strict anti-tamper & ServerMove protection
+		playerProximity        = false,
+		proximityRange         = 65,
+		proximityAction        = "Pause",      -- "Pause" | "Server Hop" | "Notify"
+		proximityIgnoreFriends = true,         -- Ignore Roblox friends & current party members
+		staffGuard             = true,         -- Uses ReplicatedStorage.Shared.Admins, GameMaster & CmdrModerator flags
+		staffAction            = "Pause",      -- "Pause" (Stop Farm) | "Hop" | "Notify"
+		webhookEnabled         = false,
+		webhookUrl             = "",
+		serverMoveBackoff      = true,         -- Auto throttle glide speed if ServerMove fires
 	},
 
 	esp = {
@@ -767,6 +770,8 @@ local S = {
 		radar             = false,
 		radarRange        = 220,
 		maxDist           = 600,
+		maxEntities       = 40,                -- Cap nearest rendered mobs/nodes to keep 200+ FPS in crowded zones
+		refreshHz         = 60,                -- 30 | 60 | 120 | 0 (Uncapped)
 	},
 
 	ui = {
@@ -774,6 +779,7 @@ local S = {
 		tabLayout         = "Top",
 		notifySide        = "Right",
 		hideName          = false,
+		showIsland        = true,              -- Show minimized "Fluffy · Idle" top island pill when UI is hidden
 		glideSpeed        = 24,
 	},
 
@@ -1223,51 +1229,70 @@ local function isLocalAlive()
 	return true
 end
 
-local _recentPingPeak, _recentPingAt = 0.06, 0
-local function getPingSec()
-	local best = 0
+-- Live Roblox verified: Stats.Network.ServerStatsItem["Data Ping"] throws on live clients;
+-- LocalPlayer:GetNetworkPing() and Stats.PerformanceStats.Ping both report one-way latency (~0.5 * RTT).
+local _lastOneWayPing = 0.04
+local function getOneWayPingSec()
 	local ok, np = pcall(function() return LocalPlayer:GetNetworkPing() end)
-	if ok and type(np) == "number" and np >= 0 and np < 2 then
-		best = math.max(best, np)
+	if ok and type(np) == "number" and np > 0.002 and np < 2 then
+		_lastOneWayPing = np
+		return np
 	end
-	local ok2, statPing = pcall(function()
-		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() / 1000
+	local okP, pf = pcall(function()
+		local ps = Stats:FindFirstChild("PerformanceStats")
+		local item = ps and ps:FindFirstChild("Ping")
+		return item and (item:GetValue() / 1000) or nil
 	end)
-	if ok2 and type(statPing) == "number" and statPing >= 0 and statPing < 2 then
-		best = math.max(best, statPing)
+	if okP and type(pf) == "number" and pf > 0.002 and pf < 2 then
+		_lastOneWayPing = pf
+		return pf
 	end
+	return _lastOneWayPing
+end
+
+local function sampleRawRttSec()
+	local oneWay = getOneWayPingSec()
+	local rtt = oneWay * 2
+	-- If a Roblox build exposes Stats.Network.ServerStatsItem["Data Ping"] as true RTT (> 1.45x oneWay), prefer it directly without doubling
+	local okDP, dp = pcall(function()
+		local net = Stats:FindFirstChild("Network")
+		local ssi = net and net:FindFirstChild("ServerStatsItem")
+		local item = ssi and ssi:FindFirstChild("Data Ping")
+		return item and (item:GetValue() / 1000) or nil
+	end)
+	if okDP and type(dp) == "number" and dp > (oneWay * 1.45) and dp < 2 then
+		rtt = dp
+	end
+	return rtt
+end
+
+local _recentPingPeak, _recentPingAt = 0.08, 0
+local function getPingSec()
+	local best = sampleRawRttSec()
 	local now = os.clock()
-	if best >= _recentPingPeak or (now - _recentPingAt) > 4.0 then
-		_recentPingPeak = best > 0 and best or 0.06
+	if best >= _recentPingPeak or (now - _recentPingAt) > 2.5 then
+		_recentPingPeak = best > 0 and best or 0.08
 		_recentPingAt = now
 	elseif best > 0 then
-		-- Prevent transient 12ms Data Ping dips from under-compensating parry lead mid-fight
 		best = math.max(best, _recentPingPeak * 0.85)
 	end
-	return best > 0 and best or 0.06
+	return best > 0 and best or 0.08
 end
 
 local _livePingEma = nil
 local function getLivePingSec()
-	local raw = nil
-	local ok2, statPing = pcall(function()
-		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() / 1000
-	end)
-	if ok2 and type(statPing) == "number" and statPing > 0.005 and statPing < 2 then
-		raw = statPing
-	end
-	local ok, np = pcall(function() return LocalPlayer:GetNetworkPing() end)
-	if ok and type(np) == "number" and np > 0.005 and np < 2 then
-		-- Blend Data Ping and GetNetworkPing without 4s peak inflation so tight Dodge iFrames (0.12s cancel / 0.15s perfect) never fire 100ms early
-		raw = raw and ((raw + np) * 0.5) or np
-	end
-	if not raw then
-		return _livePingEma or 0.06
+	local raw = sampleRawRttSec()
+	if not raw or raw <= 0 then
+		return _livePingEma or 0.08
 	end
 	if not _livePingEma then
 		_livePingEma = raw
+	elseif raw >= _livePingEma then
+		-- Fast attack on ping spikes so high-ping jitter never under-leads Block(true)
+		_livePingEma = _livePingEma * 0.35 + raw * 0.65
 	else
-		_livePingEma = _livePingEma * 0.65 + raw * 0.35
+		-- Smooth decay so transient spikes drop cleanly instead of sticking for 4s
+		_livePingEma = _livePingEma * 0.85 + raw * 0.15
 	end
 	return _livePingEma
 end
@@ -2720,6 +2745,7 @@ ClientCtx.getHum            = getHum
 ClientCtx.isLocalAlive      = isLocalAlive
 ClientCtx.getPingSec        = getPingSec
 ClientCtx.getLivePingSec    = getLivePingSec
+ClientCtx.getOneWayPingSec  = getOneWayPingSec
 ClientCtx.getMobCF          = getMobCF
 ClientCtx.getModelPos       = getModelPos
 ClientCtx.resolveMobHandle  = resolveMobHandle

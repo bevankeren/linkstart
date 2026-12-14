@@ -346,21 +346,21 @@ do (function()
 	end
 
 	local function effectivePingComp()
-		-- Use smoothed live RTT (without 4s peak-hold inflation) so high-ping servers (250-400ms) never over-lead Block(true) past the 200ms parry window
+		-- getLivePingSec() returns smoothed full RTT (2x one-way GetNetworkPing or Data Ping RTT) with fast spike attack
 		local p = (type(getLivePingSec) == "function") and getLivePingSec() or getPingSec()
 		PE.lastPingMs = math.round(p * 1000)
 		if not S.parry.pingComp then return 0 end
-		local weight = tonumber(S.parry.pingWeight) or 0.88
-		return math.clamp(p * weight, 0, 0.70)
+		local weight = tonumber(S.parry.pingWeight) or 0.90
+		return math.clamp(p * weight, 0, 0.90)
 	end
 	PE.getPingCompSec = effectivePingComp
 
-	-- Smoothed RTT without 4s peak-hold so Dodge (0.12s cancel iFrames / 0.15s perfect) never fires 100ms too early after a transient ping spike
+	-- Smoothed live RTT for Dodge (0.12s cancel iFrames / 0.15s perfect)
 	local function effectiveDodgePingComp()
-		local p = getLivePingSec()
+		local p = (type(getLivePingSec) == "function") and getLivePingSec() or getPingSec()
 		if not S.parry.pingComp then return 0 end
-		local weight = tonumber(S.parry.pingWeight) or 0.88
-		return math.clamp(p * weight, 0, 0.65)
+		local weight = tonumber(S.parry.pingWeight) or 0.90
+		return math.clamp(p * weight, 0, 0.80)
 	end
 
 	-- Apply MobData at={left, ahead} offset in attacker's local space (-X = Left, -Z = Ahead)
@@ -707,6 +707,9 @@ do (function()
 
 	local function releaseBlock()
 		lastParrySuccessAt = -10
+		if type(PE._restoreAutoRotate) == "function" then
+			PE._restoreAutoRotate()
+		end
 		if not blockingActive then return end
 		blockingActive = false
 		blockSeqToken = blockSeqToken + 1
@@ -1010,8 +1013,12 @@ do (function()
 				local sameAtt = item.attacker and lastParryAttacker == item.attacker
 				local parryConfirmed = (lastParrySuccessAt >= lastParryAt) and ((item.hitAt or now) <= (lastParrySuccessAt + autoWin))
 				local sameChain = sameAtt and (now - lastParrySuccessAt) <= autoWin
-				local withinFreshParry = sameAtt and item.isMulti and ((item.hitAt or now) <= (lastParryAt + math.max(cc.parryWindow - 0.03, 0.12)))
+				-- Hold guard across rapid multi-hit chains (Maelstrom 0.25s, Tempest/Cyclone 0.24s) even while server parry confirmation is in flight
+				local chainRefAt = (lastParryHitAt > 0) and lastParryHitAt or lastParryAt
+				local chainHoldWin = (item.chainMulti == true) and autoWin or math.max(cc.parryWindow - 0.03, 0.12)
+				local withinFreshParry = sameAtt and item.isMulti and ((item.hitAt or now) <= (chainRefAt + chainHoldWin))
 				if (parryConfirmed and (sameChain or (item.isMulti and sameAtt) or item.anyFacing)) or withinFreshParry then
+					lastParryHitAt = math.max(lastParryHitAt, item.hitAt or now)
 					blockReleaseAt = math.max(blockReleaseAt, (item.hitAt or now) + 0.08)
 					PE.defendingUntil = math.max(PE.defendingUntil or 0, blockReleaseAt)
 					return true
@@ -1087,6 +1094,7 @@ do (function()
 				if acf then
 					local toAtt = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
 					if toAtt.Magnitude > 0.2 then
+						if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(hum) end
 						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toAtt.Unit)
 					end
 				end
@@ -1108,7 +1116,7 @@ do (function()
 			end
 
 			local holdSec = math.clamp((tonumber(S.parry.holdMs) or 210) / 1000, 0.14, cc.parryWindow + cc.tapBlock)
-			local pingPad = math.clamp(getPingSec() * 0.85, 0.08, 0.28)
+			local pingPad = math.clamp(((type(getLivePingSec) == "function") and getLivePingSec() or getPingSec()) * 0.50, 0.06, 0.32)
 			blockingActive = true
 			lastParryAt = now
 			lastParryHitAt = item.hitAt or now
@@ -3393,22 +3401,32 @@ do (function()
 
 		-- Helper to build accurate PvP skill hitbox (Leap 360°, Maelstrom Spin 360°, Dash reach, Area circle, Lane)
 		local function buildSkillGeo(sk, h, charge)
+			local hRng = (tonumber(h.range) or 0) > 0 and tonumber(h.range) or nil
+			local hWid = (tonumber(h.width) or 0) > 0 and tonumber(h.width) or nil
 			if sk.leapCfg then
 				local rMin = tonumber(sk.leapCfg.radius) or 10
 				local rMax = tonumber(sk.leapCfg.radiusMax) or rMin
 				local c = math.clamp(tonumber(charge) or 0, 0, 1)
 				return { shape = "circle", range = rMin + c * (rMax - rMin), offset = 0 }
 			elseif sk.spin then
-				return { shape = "circle", range = math.max(h.range or 8, (h.width or 16) * 0.5), offset = 0 }
+				-- Maelstrom (walkScale=3.125) closes distance rapidly during spin; add 3.5-stud movement pad
+				return { shape = "circle", range = math.max(hRng or 8, (hWid or 16) * 0.5) + 3.5, offset = 0 }
 			elseif h.area then
-				return { shape = "circle", range = h.area, atAhead = math.max((h.range or 8) - h.area, 0), offset = 0 }
+				return { shape = "circle", range = h.area, atAhead = math.max((hRng or 8) - h.area, 0), offset = 0 }
 			else
-				local rng = h.range or sk.range or 8
+				local rng = hRng or ((tonumber(sk.range) or 0) > 0 and tonumber(sk.range) or 8)
 				if (sk.dashReach or 0) > 0 then
 					rng = rng + math.min(sk.dashReach * 0.65, 22)
 				end
-				return { shape = "lane", range = rng, width = h.width or sk.width or 8, offset = 0 }
+				return { shape = "lane", range = rng, width = hWid or ((tonumber(sk.width) or 0) > 0 and tonumber(sk.width) or 8), offset = 0 }
 			end
+		end
+
+		local function isRapidMultiChain(hitsList, autoWin)
+			if type(hitsList) ~= "table" or #hitsList < 2 then return false end
+			local a1 = tonumber(hitsList[1] and hitsList[1].at)
+			local a2 = tonumber(hitsList[2] and hitsList[2].at)
+			return (a1 ~= nil and a2 ~= nil and (a2 - a1) > 0 and (a2 - a1) <= (autoWin or 0.45))
 		end
 
 		-- CombatClient:3830-3852,6042-6093. Follow-ups only exist when their event arrives.
@@ -3471,20 +3489,24 @@ do (function()
 						end
 					end
 				end
+				local ccConsts = getCombatConsts()
+				local rapidChain = isRapidMultiChain(hitsToUse, ccConsts.autoParry)
 				for idx, h in ipairs(hitsToUse) do
 					if h.bolt then
 						PE.pushLog("SKIP", rawActor, sk.id, { stage = "deferred", hitIndex = idx, note = "Await StormBolt" })
 					else
 						enqueueThreat({
-							attacker    = rawActor,
-							source      = sk.name,
-							geoSource   = "PVP_SKILLMOTION",
-							geo         = buildSkillGeo(sk, h, charge),
-							hitAt       = now + (tonumber(h.at) or 0.08),
-							forceDodge  = sk.unblockable,
-							unblockable = sk.unblockable,
+							attacker     = rawActor,
+							source       = sk.name,
+							geoSource    = "PVP_SKILLMOTION",
+							geo          = buildSkillGeo(sk, h, charge),
+							hitAt        = now + (tonumber(h.at) or 0.08),
+							forceDodge   = sk.unblockable,
+							unblockable  = sk.unblockable,
 							hitIndex     = idx,
-							isMulti     = idx > 1,
+							isMulti      = idx > 1,
+							chainMulti   = rapidChain and idx > 1,
+							autoParryWin = rapidChain and ccConsts.autoParry or nil,
 						})
 					end
 				end
@@ -3510,20 +3532,24 @@ do (function()
 			if subKind == "Skill" and type(moveKey) == "string" then
 				local sk = PE.skillById[moveKey]
 				if sk then
+					local ccConsts = getCombatConsts()
+					local rapidChain = isRapidMultiChain(sk.hits, ccConsts.autoParry)
 					for idx, h in ipairs(sk.hits) do
 						if h.bolt then
 							PE.pushLog("SKIP", rawActor, sk.id, { stage = "deferred", hitIndex = idx, note = "Await StormBolt" })
 						else
 							enqueueThreat({
-								attacker    = rawActor,
-								source      = sk.name,
-								geoSource   = "SKILL_WINDUP",
-								geo         = buildSkillGeo(sk, h, 0),
-								hitAt       = now + sk.windup + (h.at or 0.1),
-								forceDodge  = sk.unblockable,
-								unblockable = sk.unblockable,
+								attacker     = rawActor,
+								source       = sk.name,
+								geoSource    = "SKILL_WINDUP",
+								geo          = buildSkillGeo(sk, h, 0),
+								hitAt        = now + sk.windup + (h.at or 0.1),
+								forceDodge   = sk.unblockable,
+								unblockable  = sk.unblockable,
 								hitIndex     = idx,
-								isMulti     = idx > 1,
+								isMulti      = idx > 1,
+								chainMulti   = rapidChain and idx > 1,
+								autoParryWin = rapidChain and ccConsts.autoParry or nil,
 							})
 						end
 					end
@@ -3540,14 +3566,17 @@ do (function()
 				local mv = okC and type(comboTbl) == "table" and comboTbl[moveKey] or nil
 				if type(mv) == "table" then
 					local wu = tonumber(mv.windup) or 0.35
+					local stepPad = math.max(0, tonumber(mv.step) or 0)
 					for idx, h in ipairs(mv.hits or { { at = 0.05, range = 8.5, width = 8.5 } }) do
+						local hRng = (tonumber(h.range) or 0) > 0 and tonumber(h.range) or 8.5
+						local hWid = (tonumber(h.width) or 0) > 0 and tonumber(h.width) or 8.5
 						enqueueThreat({
 							attacker  = rawActor,
 							source    = tostring(weaponType) .. ":C" .. tostring(moveKey),
 							geoSource = "PVP_COMBO",
-							geo       = { shape = "lane", range = tonumber(h.range) or 8.5, width = tonumber(h.width) or 8.5, offset = 0 },
+							geo       = { shape = "lane", range = hRng + stepPad, width = hWid, offset = 0 },
 							hitAt     = now + wu + (tonumber(h.at) or 0.05),
-							hitIndex     = idx,
+							hitIndex  = idx,
 							isMulti   = idx > 1,
 						})
 					end
@@ -3562,11 +3591,23 @@ do (function()
 				local mv = okM and type(moveTbl) == "table" and moveTbl[moveKey] or nil
 				if type(mv) == "table" then
 					local wu = tonumber(mv.windup) or 0.35
+					local stepPad = math.max(0, tonumber(mv.step) or 0)
 					local isCharged = (type(cc.isCharged) == "function" and cc.isCharged(moveKey)) or moveKey == "Charged" or moveKey == "ChargedAlt"
+					local isLeapMove = type(mv.leap) == "table"
 					for idx, h in ipairs(mv.hits or { { at = 0.10, range = 9.5, width = 10 } }) do
-						local geo = h.area
-							and { shape = "circle", range = h.area, atAhead = math.max((h.range or 10) - h.area, 0), offset = 0 }
-							or  { shape = "lane", range = tonumber(h.range) or 9.5, width = tonumber(h.width) or 10, offset = 0 }
+						local rawRng = tonumber(h.range) or 0
+						local rawWid = tonumber(h.width) or 0
+						local geo
+						if isLeapMove and rawRng <= 0 and rawWid <= 0 then
+							-- Leap moves (e.g. Dragonslayer.Charged with range=0,width=0): use leap radius circle instead of broken 0x0 lane
+							geo = { shape = "circle", range = tonumber(mv.leap.radius) or 16, offset = 0 }
+						else
+							local hRng = rawRng > 0 and rawRng or 9.5
+							local hWid = rawWid > 0 and rawWid or 10
+							geo = h.area
+								and { shape = "circle", range = h.area, atAhead = math.max(hRng - h.area, 0), offset = 0 }
+								or  { shape = "lane", range = hRng + stepPad, width = hWid, offset = 0 }
+						end
 						enqueueThreat({
 							attacker    = rawActor,
 							source      = tostring(weaponType) .. ":" .. tostring(moveKey),
@@ -3575,7 +3616,7 @@ do (function()
 							hitAt       = now + wu + (tonumber(h.at) or 0.10),
 							deathblow   = mv.deathblow ~= nil,
 							unblockable = mv.unblockable == true,
-							hitIndex     = idx,
+							hitIndex    = idx,
 							isMulti     = idx > 1,
 						})
 					end
@@ -3940,6 +3981,7 @@ do (function()
 		end
 
 		if not S.parry.enabled or not isLocalAlive() then
+			if type(PE._restoreAutoRotate) == "function" then PE._restoreAutoRotate() end
 			if next(hitboxParts) then clearHitboxes() end
 			return
 		end
@@ -3951,14 +3993,14 @@ do (function()
 		local dodgePingComp = effectiveDodgePingComp()
 		local leadSec = (tonumber(S.parry.leadMs) or 10) / 1000
 		local cc = getCombatConsts()
-		-- Client-arrival events (Telegraph/AoE): full RTT compensation (downlink + uplink)
+		-- Client-arrival events (Telegraph/Action/SkillMotion/AoE): full RTT compensation (downlink + uplink)
 		local parryOpenWindow    = math.clamp((cc.parryWindow * 0.52) + leadSec + pingComp, 0.10, pingComp + cc.parryWindow * 0.88)
 		local parryOpenWindowAoe = math.clamp((cc.parryWindow * 0.48) + leadSec + dodgePingComp, 0.10, dodgePingComp + cc.parryWindow * 0.85)
-		-- Calibrated to 54ms target lead (dodgePerfect * 0.36) + smoothed RTT so Dodge lands inside both 0.12s cancel iFrames and 0.15s perfect window
-		local dodgeOpenWindow    = math.clamp((cc.dodgePerfect * 0.36) + leadSec + dodgePingComp, 0.06, dodgePingComp + cc.dodgeIFrames * 0.80)
-		-- Server-timestamped events (GetServerTimeNow): uplink-only compensation (pingComp * 0.50) to prevent 0.4*RTT double-comp!
+		-- Calibrated to 60ms target lead (dodgePerfect * 0.40) + live RTT so Dodge lands inside both 0.12s cancel iFrames and 0.15s perfect window
+		local dodgeOpenWindow    = math.clamp((cc.dodgePerfect * 0.40) + leadSec + dodgePingComp, 0.06, dodgePingComp + cc.dodgeIFrames * 0.80)
+		-- Server-timestamped events (GetServerTimeNow): uplink-only compensation (pingComp * 0.50 = ~one-way latency)
 		local parryOpenWindowSrv = math.clamp((cc.parryWindow * 0.52) + leadSec + pingComp * 0.50, 0.10, pingComp * 0.50 + cc.parryWindow * 0.88)
-		local dodgeOpenWindowSrv = math.clamp((cc.dodgePerfect * 0.36) + leadSec + dodgePingComp * 0.50, 0.06, dodgePingComp * 0.50 + cc.dodgeIFrames * 0.80)
+		local dodgeOpenWindowSrv = math.clamp((cc.dodgePerfect * 0.40) + leadSec + dodgePingComp * 0.50, 0.06, dodgePingComp * 0.50 + cc.dodgeIFrames * 0.80)
 
 		-- 2D XZ Swept-capsule TTC for active charging mobs (zero-lag raw handle.Value, handles tall bosses like Illfang/Asterius!)
 		for handle, ch in pairs(activeCharges) do
@@ -4104,12 +4146,16 @@ do (function()
 		-- Continuous facing lock (skipped while in Clash/Pin):
 		-- 1) While actively blocking, keep HRP facing lastParryAttacker every frame so nothing turns our back mid-parry.
 		-- 2) Before Block(true) fires, pre-face the soonest imminent parryable attacker (never pre-face jumpOnly/unparryable!).
+		local facingLockedThisFrame = false
 		if S.parry.faceAttacker and (not activeClash) and (not activePin) then
+			local humFace = getHum()
 			if blockingActive and lastParryAttacker then
 				local acfLock = getActorCF(lastParryAttacker)
 				if acfLock then
 					local toLock = Vector3.new(acfLock.Position.X - hrp.Position.X, 0, acfLock.Position.Z - hrp.Position.Z)
 					if toLock.Magnitude > 0.2 then
+						if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(humFace) end
+						facingLockedThisFrame = true
 						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toLock.Unit)
 					end
 				end
@@ -4124,6 +4170,8 @@ do (function()
 							if acfPre then
 								local toPre = Vector3.new(acfPre.Position.X - hrp.Position.X, 0, acfPre.Position.Z - hrp.Position.Z)
 								if toPre.Magnitude > 0.2 then
+									if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(humFace) end
+									facingLockedThisFrame = true
 									hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toPre.Unit)
 									PE.defendingUntil = math.max(PE.defendingUntil or 0, now + preFaceLead + 0.06)
 								end
@@ -4133,6 +4181,9 @@ do (function()
 					end
 				end
 			end
+		end
+		if not facingLockedThisFrame and not blockingActive then
+			if type(PE._restoreAutoRotate) == "function" then PE._restoreAutoRotate() end
 		end
 
 		local inputSent = false
@@ -4166,6 +4217,54 @@ do (function()
 		end
 
 		updateHitboxVisuals(now, parryOpenWindow)
+	end))
+
+	-- Temporarily pause Humanoid.AutoRotate while blocking/pre-facing so pressing S (backing up) without ShiftLock
+	-- cannot flip HRP.LookVector 180° away from the attacker during Roblox's physics step (CombatClient.Predict dot > 0).
+	local autoRotateHum = nil
+	local autoRotateOrig = nil
+	local function restoreAutoRotate()
+		if autoRotateHum then
+			local h, orig = autoRotateHum, autoRotateOrig
+			autoRotateHum, autoRotateOrig = nil, nil
+			if h.Parent and orig ~= nil then
+				pcall(function() h.AutoRotate = orig end)
+			end
+		end
+	end
+	local function lockAutoRotate(hum)
+		if not hum or not hum.Parent then return end
+		if autoRotateHum and autoRotateHum ~= hum then
+			restoreAutoRotate()
+		end
+		if not autoRotateHum then
+			autoRotateHum = hum
+			autoRotateOrig = hum.AutoRotate
+		end
+		if hum.AutoRotate ~= false then
+			pcall(function() hum.AutoRotate = false end)
+		end
+	end
+	PE._lockAutoRotate = lockAutoRotate
+	PE._restoreAutoRotate = restoreAutoRotate
+	regCleanup(restoreAutoRotate)
+
+	-- Reinforce flat attacker-facing on Stepped while blocking so S-key locomotion cannot twist HRP away before server replication
+	regConn(RunService.Stepped:Connect(function()
+		if not isAliveEpoch() or not blockingActive or not S.parry.enabled or not S.parry.faceAttacker then return end
+		if activeClash or activePin or not lastParryAttacker then return end
+		local ch = getChar()
+		local hrp = getHRP(ch)
+		local hum = getHum(ch)
+		if not (hrp and hum and hum.Health > 0) then return end
+		local acfLock = getActorCF(lastParryAttacker)
+		if acfLock then
+			local toLock = Vector3.new(acfLock.Position.X - hrp.Position.X, 0, acfLock.Position.Z - hrp.Position.Z)
+			if toLock.Magnitude > 0.2 then
+				lockAutoRotate(hum)
+				hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toLock.Unit)
+			end
+		end
 	end))
 
 	-- Expose soonest incoming threat ETA so Auto Farm / Auto Leveling holds swings instead of locking out Block/Parry

@@ -10,6 +10,7 @@ do (function()
 	local CollectionService = game:GetService("CollectionService")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local UserInputService  = game:GetService("UserInputService")
+	local TextService       = game:GetService("TextService")
 	local CoreGui           = game:GetService("CoreGui")
 	local LocalPlayer       = Players.LocalPlayer
 
@@ -431,10 +432,40 @@ do (function()
 		watchPlayerForStaff(pl)
 	end))
 
+	local friendCache = {} -- [userId] = { isFriend = bool, at = os.clock() }
+	local function isFriendlyPlayer(pl)
+		if not pl or pl == LocalPlayer then return true end
+		local ps = LS.ps("PartyState")
+		if type(ps) == "table" and type(ps.members) == "table" then
+			for _, m in ipairs(ps.members) do
+				if m == pl or (type(m) == "table" and (m.player == pl or m.userId == pl.UserId)) then
+					return true
+				end
+			end
+		end
+		local uid = tonumber(pl.UserId)
+		if uid and uid > 0 then
+			local now = os.clock()
+			local rec = friendCache[uid]
+			if not rec or (now - rec.at) > 120 then
+				local okF, isF = pcall(LocalPlayer.IsFriendsWith, LocalPlayer, uid)
+				rec = { isFriend = (okF and isF == true), at = now }
+				friendCache[uid] = rec
+			end
+			if rec.isFriend then return true end
+		end
+		return false
+	end
+
+	local lastProxAlertAt = -20
+	local lastProxHopAt = -20
 	spawnLoop("SafetyGuards", function()
 		local combat = ClientCtx.Combat
 		local hrp = getHRP()
-		local staffPl, staffReason, nearPlayer = nil, nil, nil
+		local staffPl, staffReason = nil, nil
+		local nearPlayer, nearPlayerDist = nil, math.huge
+		local proxRange = tonumber(S.guard.proximityRange) or 65
+		local ignoreFriends = (S.guard.proximityIgnoreFriends ~= false)
 
 		for _, pl in ipairs(Players:GetPlayers()) do
 			if pl ~= LocalPlayer then
@@ -443,22 +474,55 @@ do (function()
 					if r then staffPl, staffReason = pl, r end
 				end
 				if S.guard.playerProximity and hrp and pl.Character then
-					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
-					if ph and (ph.Position - hrp.Position).Magnitude <= (tonumber(S.guard.proximityRange) or 65) then
-						nearPlayer = pl.Name
+					if not (ignoreFriends and isFriendlyPlayer(pl)) then
+						local ph = pl.Character:FindFirstChild("HumanoidRootPart")
+						if ph then
+							local d = (ph.Position - hrp.Position).Magnitude
+							if d <= proxRange and d < nearPlayerDist then
+								nearPlayer = pl
+								nearPlayerDist = d
+							end
+						end
 					end
 				end
 			end
 		end
 
+		local proxAct = tostring(S.guard.proximityAction or "Pause")
 		if combat then
 			local act = tostring(S.guard.staffAction or "Pause")
 			combat.staffGuardPaused = (staffPl ~= nil and (act == "Pause" or act == "Hop"))
-			combat.playerGuardPaused = (nearPlayer ~= nil)
+			combat.playerGuardPaused = (nearPlayer ~= nil and (proxAct == "Pause" or proxAct == "Server Hop"))
+			combat.playerGuardHopping = (nearPlayer ~= nil and proxAct == "Server Hop")
 		end
 
 		if staffPl then
 			triggerStaffResponse(staffPl, staffReason)
+		elseif nearPlayer then
+			local now = os.clock()
+			local pLbl = ("%s (%dm)"):format(tostring(nearPlayer.DisplayName or nearPlayer.Name), math.floor(nearPlayerDist))
+			if proxAct == "Server Hop" then
+				cancelMove()
+				if (now - lastProxAlertAt) > 10 then
+					lastProxAlertAt = now
+					notify("Player Proximity", pLbl .. " nearby -> Server Hopping!", 5)
+					if type(ClientCtx.sendWebhook) == "function" then
+						local whUrl = (tostring(S.guard.webhookUrl or "") ~= "" and S.guard.webhookUrl) or tostring(S.fish.webhookUrl or "")
+						if whUrl ~= "" then
+							ClientCtx.sendWebhook("Player Proximity Hop", ("> **%s** mendekat (**%dm** <= %dm) ke **%s** — auto Server Hop aktif."):format(
+								tostring(nearPlayer.Name), math.floor(nearPlayerDist), math.floor(proxRange), S.ui.hideName and "Hidden" or LocalPlayer.Name
+							), 16753920, { url = whUrl, username = "Fluffy · Proximity Guard" })
+						end
+					end
+				end
+				if (now - lastProxHopAt) > 12 and type(ClientCtx.hopServer) == "function" then
+					lastProxHopAt = now
+					ClientCtx.hopServer()
+				end
+			elseif proxAct == "Notify" and (now - lastProxAlertAt) > 10 then
+				lastProxAlertAt = now
+				notify("Player Proximity", pLbl .. " within " .. math.floor(proxRange) .. "m", 3.5)
+			end
 		end
 
 		task.wait(0.45)
@@ -499,9 +563,9 @@ do (function()
 
 	local lastHealConsumableUntil = 0
 
-	-- Strict HP-heal-only consumable selector:
-	-- Only drinks verified liquid HP-regen potions/tonics (def.liquid ~= nil and def.regen > 0, no buff/food/cure/Tainted*)
-	-- and emergency Healing Crystals (def.crystalHeal > 0) at <= 25% HP. Never consumes Double EXP/Drop, Defense/Strength/Swiftness, Draughts, or buff food.
+	-- Strict HP-heal-only consumable selector with Toxicity-aware Crystal support:
+	-- Only uses verified HP-regen potions/tonics (def.liquid ~= nil and def.regen > 0, no buff/food/cure/Tainted*)
+	-- and Healing Crystals (def.crystal ~= nil and def.crystalHeal > 0; NEVER consumes LifeCrystal/Cardinal Heart!).
 	function ClientCtx.useBestHealConsumable(hpPct)
 		local inv = LS.ps("InventoryState")
 		local idata = LS.shared("ItemData")
@@ -514,6 +578,18 @@ do (function()
 		local now = os.clock()
 		local pct = tonumber(hpPct) or 100
 		local inCombat = isPlayerInCombat()
+		local inAntiCrystal = (LocalPlayer:GetAttribute("AntiCrystalSince") ~= nil)
+		local ch = getChar()
+		local curTox = tonumber(LocalPlayer:GetAttribute("Toxicity") or (ch and ch:GetAttribute("Toxicity"))) or 0
+		local maxTox = tonumber(idata and idata.MaxToxicity) or 100
+		local ss = LS.shared("StatSkills")
+		if type(ss) == "table" and type(ss.maxToxicity) == "function" then
+			local okMT, mt = pcall(ss.maxToxicity, LocalPlayer, maxTox)
+			if okMT and type(mt) == "number" and mt > 0 then
+				maxTox = mt
+			end
+		end
+
 		local bestPot, bestPotDef, bestPotRegen = nil, nil, -1
 		local bestCrystal, bestCrystalDef, bestCrystalHeal = nil, nil, -1
 
@@ -544,39 +620,78 @@ do (function()
 			end
 		end
 
-		-- Emergency instant Healing Crystal bypasses HoT cooldown at <=25% HP
-		if pct <= 25 and bestCrystal then
+		local potTox = bestPotDef and (tonumber(bestPotDef.toxicity) or 20) or 20
+		local potBlockedByToxic = (bestPot ~= nil) and (curTox >= maxTox or (curTox + potTox) > maxTox)
+		local canUseCrystal = (bestCrystal ~= nil) and (not inAntiCrystal)
+		local canUsePot = (bestPot ~= nil) and (not potBlockedByToxic)
+
+		local function useCrystalNow()
 			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", bestCrystal.uid)
 			lastHealConsumableUntil = now + 2.5
 			return true, bestCrystal.id
 		end
 
-		-- Respect active HoT regenTime (e.g. 8s for HealingPotion) so we never spam-burn multiple potions back-to-back
-		if now < lastHealConsumableUntil then
-			return false, nil
-		end
-		-- Don't start a 1.5s potion drink animation right before an incoming parry window (non-emergency HP > 25%)
-		local pe = ClientCtx.PE
-		if inCombat and pct > 25 and pe and S.parry and S.parry.enabled then
-			if type(pe.getSoonestIncomingEta) == "function" then
-				if pe.getSoonestIncomingEta(0.85) ~= nil then
-					return false, nil
-				end
-			elseif type(pe.nextIncomingThreatEta) == "function" then
-				local nextEta = pe.nextIncomingThreatEta()
-				if type(nextEta) == "number" and nextEta <= 0.85 then
-					return false, nil
+		local function canStartDrinkNow()
+			if now < lastHealConsumableUntil then return false end
+			-- Don't start a 1.5s potion drink animation right before an incoming parry window (non-emergency HP > 25%)
+			local pe = ClientCtx.PE
+			if inCombat and pct > 25 and pe and S.parry and S.parry.enabled then
+				if type(pe.getSoonestIncomingEta) == "function" then
+					if pe.getSoonestIncomingEta(0.85) ~= nil then return false end
+				elseif type(pe.nextIncomingThreatEta) == "function" then
+					local nextEta = pe.nextIncomingThreatEta()
+					if type(nextEta) == "number" and nextEta <= 0.85 then return false end
 				end
 			end
+			return true
 		end
 
-		if bestPot then
+		local function usePotNow()
+			if not canStartDrinkNow() then return false, nil end
 			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", bestPot.uid)
 			local rTime = tonumber(bestPotDef and bestPotDef.regenTime) or 8.0
 			lastHealConsumableUntil = now + math.max(3.0, rTime + 0.5)
 			return true, bestPot.id
 		end
-		return false, nil
+
+		local mode = tostring(S.player.healMode or "Potions -> Crystals (Max Toxic)")
+
+		if mode == "Crystals Only" then
+			if canUseCrystal and (pct <= 25 or now >= lastHealConsumableUntil) then
+				return useCrystalNow()
+			end
+			return false, nil
+		elseif mode == "Crystals First" then
+			if canUseCrystal and (pct <= 25 or now >= lastHealConsumableUntil) then
+				return useCrystalNow()
+			end
+			if canUsePot then
+				return usePotNow()
+			end
+			return false, nil
+		elseif mode == "Potions Only (Crystal <=25%)" then
+			if pct <= 25 and canUseCrystal then
+				return useCrystalNow()
+			end
+			if canUsePot then
+				return usePotNow()
+			end
+			return false, nil
+		else
+			-- Default: "Potions -> Crystals (Max Toxic)"
+			-- Emergency instant Healing Crystal bypasses HoT cooldown at <=25% HP
+			if pct <= 25 and canUseCrystal then
+				return useCrystalNow()
+			end
+			if canUsePot then
+				return usePotNow()
+			end
+			-- Toxicity maxed (or out of potions): seamlessly fall back to Healing Crystals!
+			if canUseCrystal and now >= lastHealConsumableUntil then
+				return useCrystalNow()
+			end
+			return false, nil
+		end
 	end
 
 	-- ========================================================================
@@ -729,13 +844,29 @@ do (function()
 	end))
 
 	-- ========================================================================
-	-- 4. ELDFORGE-STYLE 60-FPS NATIVE SCREENGUI 2D ESP + 3D HIGHLIGHT CHAMS
+	-- 4. OPTIMIZED NATIVE SCREENGUI 2D ESP + 3D HIGHLIGHT CHAMS (ZERO AutomaticSize LOOP!)
 	-- ========================================================================
-	local CoreGui = game:GetService("CoreGui")
 	local espGui = nil
-	local espPool = {}  -- [key] = { box, boxStroke, name, hpBg, hpFill, tracer, active, lastSeen }
-	local chamPool = {} -- [model] = Highlight
+	local espPool = {}   -- [key] = { ..., last* dirty-check cache }
+	local chamPool = {}  -- [model] = Highlight
+	local chamCols = {}  -- [model] = Color3 (dirty-check FillColor)
 	local MAX_CHAMS = 28 -- Stay safely under Roblox's ~31 simultaneous Highlight ceiling
+
+	local textWidthCache = {}
+	local textWidthCount = 0
+	local function measurePillWidth(txt)
+		local cached = textWidthCache[txt]
+		if cached then return cached end
+		local ok, sz = pcall(TextService.GetTextSize, TextService, txt, 12, Enum.Font.GothamSemibold, Vector2.new(400, 20))
+		local w = math.clamp(math.ceil((ok and sz and sz.X or (#txt * 6.5)) + 18), 48, 320)
+		if textWidthCount >= 256 then
+			table.clear(textWidthCache)
+			textWidthCount = 0
+		end
+		textWidthCache[txt] = w
+		textWidthCount = textWidthCount + 1
+		return w
+	end
 
 	local function getEspGui()
 		if espGui and espGui.Parent then return espGui end
@@ -775,14 +906,14 @@ do (function()
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Parent = box
 
-		-- Modern translucent dark pill card with left category accent & embedded bottom HP bar
+		-- Explicit pixel-sized dark pill card (NO AutomaticSize.X -> fixes full-screen HP bar stretch bug & eliminates C++ layout passes!)
 		local pill = Instance.new("Frame")
 		pill.BackgroundColor3 = Color3.fromRGB(14, 17, 24)
 		pill.BackgroundTransparency = 0.22
 		pill.BorderSizePixel = 0
 		pill.AnchorPoint = Vector2.new(0.5, 1)
-		pill.AutomaticSize = Enum.AutomaticSize.X
-		pill.Size = UDim2.fromOffset(0, 21)
+		pill.ClipsDescendants = true
+		pill.Size = UDim2.fromOffset(96, 21)
 		pill.Visible = false
 		pill.Parent = parent
 		local pillCorner = Instance.new("UICorner")
@@ -811,19 +942,16 @@ do (function()
 		pillText.TextStrokeTransparency = 0.65
 		pillText.TextStrokeColor3 = Color3.new(0, 0, 0)
 		pillText.TextXAlignment = Enum.TextXAlignment.Left
-		pillText.AutomaticSize = Enum.AutomaticSize.X
-		pillText.Size = UDim2.fromOffset(0, 19)
+		pillText.TextTruncate = Enum.TextTruncate.AtEnd
+		pillText.Size = UDim2.fromOffset(86, 18)
 		pillText.Position = UDim2.fromOffset(7, 0)
 		pillText.Parent = pill
-		local pillPad = Instance.new("UIPadding")
-		pillPad.PaddingRight = UDim.new(0, 7)
-		pillPad.Parent = pill
 
 		local pillHpBg = Instance.new("Frame")
 		pillHpBg.BackgroundColor3 = Color3.fromRGB(25, 29, 38)
 		pillHpBg.BorderSizePixel = 0
 		pillHpBg.Position = UDim2.new(0, 3, 1, -3)
-		pillHpBg.Size = UDim2.new(1, -3, 0, 3)
+		pillHpBg.Size = UDim2.fromOffset(90, 3)
 		pillHpBg.Visible = false
 		pillHpBg.Parent = pill
 		local pillHpFill = Instance.new("Frame")
@@ -832,7 +960,7 @@ do (function()
 		pillHpFill.Size = UDim2.fromScale(1, 1)
 		pillHpFill.Parent = pillHpBg
 
-		-- Fallback plain floating text when Pill Labels style is turned off
+		-- Fallback plain floating text when Pill Cards style is turned off
 		local name = Instance.new("TextLabel")
 		name.BackgroundTransparency = 1
 		name.BorderSizePixel = 0
@@ -880,6 +1008,13 @@ do (function()
 			hpFill     = hpFill,
 			tracer     = tracer,
 			active     = false,
+			-- Dirty-check cache (skips redundant GuiObject property writes)
+			lastBoxVis    = false,
+			lastPillVis   = false,
+			lastNameVis   = false,
+			lastPillHpVis = false,
+			lastHpVis     = false,
+			lastTracerVis = false,
 		}
 		espPool[key] = slot
 		return slot
@@ -892,17 +1027,22 @@ do (function()
 		end
 	end
 
+	local function hideSlot(slot)
+		if slot.lastBoxVis then slot.box.Visible = false; slot.lastBoxVis = false end
+		if slot.lastPillVis then slot.pill.Visible = false; slot.lastPillVis = false end
+		if slot.lastNameVis then slot.name.Visible = false; slot.lastNameVis = false end
+		if slot.lastHpVis then slot.hpBg.Visible = false; slot.lastHpVis = false end
+		if slot.lastTracerVis then slot.tracer.Visible = false; slot.lastTracerVis = false end
+	end
+
 	local function hideAllESP()
 		for _, slot in pairs(espPool) do
-			if slot.box then slot.box.Visible = false end
-			if slot.pill then slot.pill.Visible = false end
-			if slot.name then slot.name.Visible = false end
-			if slot.hpBg then slot.hpBg.Visible = false end
-			if slot.tracer then slot.tracer.Visible = false end
+			hideSlot(slot)
 		end
 		for m, hl in pairs(chamPool) do
 			pcall(function() hl:Destroy() end)
 			chamPool[m] = nil
+			chamCols[m] = nil
 		end
 	end
 
@@ -911,6 +1051,7 @@ do (function()
 		pcall(function() RunService:UnbindFromRenderStep(BIND_ESP) end)
 		for _, slot in pairs(espPool) do destroySlot(slot) end
 		table.clear(espPool)
+		table.clear(textWidthCache)
 		hideAllESP()
 		if espGui then pcall(function() espGui:Destroy() end); espGui = nil end
 	end)
@@ -918,17 +1059,19 @@ do (function()
 	local activeChams = {}
 	local activeChamCount = 0
 
-	local function drawEntitySlot(key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox)
-		local cam = Workspace.CurrentCamera
+	local function drawEntitySlot(cam, key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox, maxD)
 		if not cam or not worldPos then return end
-		local maxD = tonumber(S.esp.maxDist) or 600
 		if dist > maxD then return end
 
 		if modelForCham and (S.esp.chams or forceCham) then
-			if chamPool[modelForCham] and chamPool[modelForCham].Parent then
+			local existing = chamPool[modelForCham]
+			if existing and existing.Parent then
 				activeChams[modelForCham] = true
 				activeChamCount = activeChamCount + 1
-				chamPool[modelForCham].FillColor = col
+				if chamCols[modelForCham] ~= col then
+					existing.FillColor = col
+					chamCols[modelForCham] = col
+				end
 			elseif activeChamCount < MAX_CHAMS then
 				local hl = Instance.new("Highlight")
 				hl.Name = "FluffyHighlight"
@@ -939,6 +1082,7 @@ do (function()
 				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 				hl.Parent = modelForCham
 				chamPool[modelForCham] = hl
+				chamCols[modelForCham] = col
 				activeChams[modelForCham] = true
 				activeChamCount = activeChamCount + 1
 			end
@@ -949,84 +1093,170 @@ do (function()
 		local slot = getOrAllocSlot(key)
 		if not slot then return end
 		slot.active = true
-		slot.lastSeen = frameNow or os.clock()
+		slot.lastSeen = frameNow
 
-		local scaleH = math.clamp(1600 / math.max(sp.Z, 4), 16, 110)
-		local boxW = scaleH * 0.65
-		local leftX = sp.X - boxW * 0.5
-		local topY = sp.Y - scaleH * 0.4
+		local spX = math.floor(sp.X + 0.5)
+		local spY = math.floor(sp.Y + 0.5)
+		local scaleH = math.floor(math.clamp(1600 / math.max(sp.Z, 4), 16, 110) + 0.5)
+		local boxW = math.floor(scaleH * 0.65 + 0.5)
+		local leftX = math.floor(spX - boxW * 0.5 + 0.5)
+		local topY = math.floor(spY - scaleH * 0.4 + 0.5)
 		local showBox = (S.esp.boxes == true) and (not hideBox)
 
-		if slot.box then
-			if showBox then
+		if showBox then
+			if slot.lastBoxW ~= boxW or slot.lastBoxH ~= scaleH then
 				slot.box.Size = UDim2.fromOffset(boxW, scaleH)
-				slot.box.Position = UDim2.fromOffset(leftX, topY)
-				if slot.boxStroke then slot.boxStroke.Color = col end
-				slot.box.Visible = true
-			else
-				slot.box.Visible = false
+				slot.lastBoxW, slot.lastBoxH = boxW, scaleH
 			end
+			if slot.lastBoxX ~= leftX or slot.lastBoxY ~= topY then
+				slot.box.Position = UDim2.fromOffset(leftX, topY)
+				slot.lastBoxX, slot.lastBoxY = leftX, topY
+			end
+			if slot.lastBoxCol ~= col then
+				slot.boxStroke.Color = col
+				slot.lastBoxCol = col
+			end
+			if not slot.lastBoxVis then
+				slot.box.Visible = true
+				slot.lastBoxVis = true
+			end
+		elseif slot.lastBoxVis then
+			slot.box.Visible = false
+			slot.lastBoxVis = false
 		end
 
-		local dTxt = S.esp.distance and (" · " .. math.floor(dist) .. "m") or ""
-		local fullText = labelText .. dTxt
-		local anchorY = showBox and (topY - 4) or (sp.Y - 6)
+		local distInt = math.floor(dist)
+		local fullText = S.esp.distance and (labelText .. " · " .. distInt .. "m") or labelText
+		local anchorY = showBox and (topY - 4) or (spY - 6)
 		local usePill = (S.esp.pillStyle ~= false)
 
 		if S.esp.names then
-			if usePill and slot.pill and slot.pillText then
-				slot.pillText.Text = fullText
-				slot.pillStroke.Color = col
-				slot.accent.BackgroundColor3 = col
-				slot.pill.Position = UDim2.fromOffset(sp.X, anchorY)
-				if hpFrac and S.esp.healthBar and slot.pillHpBg and slot.pillHpFill then
-					local f = math.clamp(hpFrac, 0, 1)
-					slot.pillHpFill.Size = UDim2.fromScale(f, 1)
-					slot.pillHpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
-					slot.pillHpBg.Visible = true
-				elseif slot.pillHpBg then
-					slot.pillHpBg.Visible = false
+			if usePill then
+				if slot.lastText ~= fullText then
+					slot.pillText.Text = fullText
+					slot.lastText = fullText
+					local w = measurePillWidth(fullText)
+					if slot.lastPillW ~= w then
+						slot.pill.Size = UDim2.fromOffset(w, 21)
+						slot.pillText.Size = UDim2.fromOffset(w - 10, 18)
+						slot.pillHpBg.Size = UDim2.fromOffset(w - 6, 3)
+						slot.lastPillW = w
+					end
 				end
-				slot.pill.Visible = true
-				if slot.name then slot.name.Visible = false end
-			elseif slot.name then
-				slot.name.Text = fullText
-				slot.name.TextColor3 = col
-				slot.name.Position = UDim2.fromOffset(sp.X, anchorY)
-				slot.name.Visible = true
-				if slot.pill then slot.pill.Visible = false end
+				if slot.lastPillCol ~= col then
+					slot.pillStroke.Color = col
+					slot.accent.BackgroundColor3 = col
+					slot.lastPillCol = col
+				end
+				if slot.lastPillX ~= spX or slot.lastPillY ~= anchorY then
+					slot.pill.Position = UDim2.fromOffset(spX, anchorY)
+					slot.lastPillX, slot.lastPillY = spX, anchorY
+				end
+				if hpFrac and S.esp.healthBar then
+					local f = math.floor(math.clamp(hpFrac, 0, 1) * 100 + 0.5) / 100
+					if slot.lastPillHpF ~= f then
+						slot.pillHpFill.Size = UDim2.fromScale(f, 1)
+						slot.pillHpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
+						slot.lastPillHpF = f
+					end
+					if not slot.lastPillHpVis then
+						slot.pillHpBg.Visible = true
+						slot.lastPillHpVis = true
+					end
+				elseif slot.lastPillHpVis then
+					slot.pillHpBg.Visible = false
+					slot.lastPillHpVis = false
+				end
+				if not slot.lastPillVis then
+					slot.pill.Visible = true
+					slot.lastPillVis = true
+				end
+				if slot.lastNameVis then
+					slot.name.Visible = false
+					slot.lastNameVis = false
+				end
+			else
+				if slot.lastNameText ~= fullText then
+					slot.name.Text = fullText
+					slot.lastNameText = fullText
+				end
+				if slot.lastNameCol ~= col then
+					slot.name.TextColor3 = col
+					slot.lastNameCol = col
+				end
+				if slot.lastNameX ~= spX or slot.lastNameY ~= anchorY then
+					slot.name.Position = UDim2.fromOffset(spX, anchorY)
+					slot.lastNameX, slot.lastNameY = spX, anchorY
+				end
+				if not slot.lastNameVis then
+					slot.name.Visible = true
+					slot.lastNameVis = true
+				end
+				if slot.lastPillVis then
+					slot.pill.Visible = false
+					slot.lastPillVis = false
+				end
 			end
 		else
-			if slot.pill then slot.pill.Visible = false end
-			if slot.name then slot.name.Visible = false end
+			if slot.lastPillVis then slot.pill.Visible = false; slot.lastPillVis = false end
+			if slot.lastNameVis then slot.name.Visible = false; slot.lastNameVis = false end
 		end
 
-		if slot.hpBg and slot.hpFill then
-			if hpFrac and S.esp.healthBar and showBox then
-				local f = math.clamp(hpFrac, 0, 1)
-				slot.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
+		if hpFrac and S.esp.healthBar and showBox then
+			local f = math.floor(math.clamp(hpFrac, 0, 1) * 100 + 0.5) / 100
+			local hx = leftX - 6
+			if slot.lastHpX ~= hx or slot.lastHpY ~= topY then
+				slot.hpBg.Position = UDim2.fromOffset(hx, topY)
+				slot.lastHpX, slot.lastHpY = hx, topY
+			end
+			if slot.lastHpH ~= scaleH then
 				slot.hpBg.Size = UDim2.fromOffset(3, scaleH)
+				slot.lastHpH = scaleH
+			end
+			if slot.lastHpF ~= f then
 				slot.hpFill.Size = UDim2.fromScale(1, f)
 				slot.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
-				slot.hpBg.Visible = true
-			else
-				slot.hpBg.Visible = false
+				slot.lastHpF = f
 			end
+			if not slot.lastHpVis then
+				slot.hpBg.Visible = true
+				slot.lastHpVis = true
+			end
+		elseif slot.lastHpVis then
+			slot.hpBg.Visible = false
+			slot.lastHpVis = false
 		end
 
-		if slot.tracer then
-			if S.esp.tracers then
-				local fx, fy = cam.ViewportSize.X * 0.5, cam.ViewportSize.Y - 12
-				local dx, dy = sp.X - fx, sp.Y - fy
-				local len = math.sqrt(dx * dx + dy * dy)
-				slot.tracer.Position = UDim2.fromOffset((fx + sp.X) * 0.5, (fy + sp.Y) * 0.5)
-				slot.tracer.Size = UDim2.fromOffset(len, 1.2)
-				slot.tracer.Rotation = math.deg(math.atan2(dy, dx))
-				slot.tracer.BackgroundColor3 = col
-				slot.tracer.Visible = true
-			else
-				slot.tracer.Visible = false
+		if S.esp.tracers then
+			local fx, fy = cam.ViewportSize.X * 0.5, cam.ViewportSize.Y - 12
+			local dx, dy = spX - fx, spY - fy
+			local len = math.floor(math.sqrt(dx * dx + dy * dy) + 0.5)
+			local mx = math.floor((fx + spX) * 0.5 + 0.5)
+			local my = math.floor((fy + spY) * 0.5 + 0.5)
+			local rot = math.floor(math.deg(math.atan2(dy, dx)) * 10 + 0.5) / 10
+			if slot.lastTrX ~= mx or slot.lastTrY ~= my then
+				slot.tracer.Position = UDim2.fromOffset(mx, my)
+				slot.lastTrX, slot.lastTrY = mx, my
 			end
+			if slot.lastTrLen ~= len then
+				slot.tracer.Size = UDim2.fromOffset(len, 1.2)
+				slot.lastTrLen = len
+			end
+			if slot.lastTrRot ~= rot then
+				slot.tracer.Rotation = rot
+				slot.lastTrRot = rot
+			end
+			if slot.lastTrCol ~= col then
+				slot.tracer.BackgroundColor3 = col
+				slot.lastTrCol = col
+			end
+			if not slot.lastTracerVis then
+				slot.tracer.Visible = true
+				slot.lastTracerVis = true
+			end
+		elseif slot.lastTracerVis then
+			slot.tracer.Visible = false
+			slot.lastTracerVis = false
 		end
 	end
 
@@ -1112,88 +1342,99 @@ do (function()
 		return cachedBossDoors
 	end
 
+	-- Decoupled ~5Hz entity snapshot cache (avoids scanning workspace, attributes & strings 240x/sec!)
+	local espSnapshot = {}
+	local lastSnapshotAt = 0
+	local lastSnapshotSig = ""
 	local espHidden = true
 	local lastEspPrune = 0
-	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
-		if not isAliveEpoch() then return end
-		local anyOn = (S.esp.enabled ~= false) and (
-			S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.tameables
-			or S.esp.ores or S.esp.trees or S.esp.herbs or S.esp.chests or S.esp.gathering
-			or S.esp.drops or S.esp.deathBags or S.esp.npcs or S.esp.bossDoors
-		)
-		if not anyOn then
-			if not espHidden then
-				hideAllESP()
-				espHidden = true
-			end
-			return
-		end
-		espHidden = false
-		local frameNow = os.clock()
-		table.clear(activeChams)
-		activeChamCount = 0
-		for _, slot in pairs(espPool) do
-			slot.active = false
-		end
+	local lastEspRenderAt = 0
 
-		local hrp = getHRP()
-		local cam = Workspace.CurrentCamera
-		local refPos = (hrp and hrp.Position) or (cam and cam.CFrame.Position) or Vector3.zero
-		local maxD = tonumber(S.esp.maxDist) or 600
-		local compact = (S.esp.compactMode == true)
+	local function computeEspSig()
+		local e = S.esp
+		return table.concat({
+			e.mobs and "1" or "0", e.bosses and "1" or "0", e.players and "1" or "0", e.tameables and "1" or "0",
+			e.ores and "1" or "0", e.trees and "1" or "0", e.herbs and "1" or "0", e.chests and "1" or "0",
+			e.gathering and "1" or "0", e.drops and "1" or "0", e.deathBags and "1" or "0", e.npcs and "1" or "0",
+			e.bossDoors and "1" or "0", e.compactMode and "1" or "0", e.chams and "1" or "0",
+			tostring(tonumber(e.maxDist) or 600), tostring(tonumber(e.maxEntities) or 40),
+		})
+	end
 
-		-- 1. Bosses & Minibosses (highest cham priority, gold)
-		local mobDrawn = nil
+	local function rebuildEspSnapshot(frameNow, refPos, maxD, compact)
+		table.clear(espSnapshot)
+		local maxMobs = math.clamp(math.floor(tonumber(S.esp.maxEntities) or 40), 10, 120)
+
+		-- 1. Bosses, Tameables & Mobs (sorted nearest-first & capped to maxEntities to keep 200+ FPS!)
 		if S.esp.mobs or S.esp.bosses or S.esp.tameables then
-			mobDrawn = {}
 			local tSet = S.esp.tameables and getTameMobSet() or nil
 			local allMobs = getAllMobs(maxD)
+			local prioCands, regCands = {}, {}
 			for _, h in ipairs(allMobs) do
 				if isMobAlive(h) then
 					local cf = getMobCF(h)
 					if cf then
 						local dist = (cf.Position - refPos).Magnitude
-						local boss = isBossModel(h)
-						local mId = type(ClientCtx.getMobId) == "function" and ClientCtx.getMobId(h) or h:GetAttribute("MobId")
-						local isTame = (tSet ~= nil and type(mId) == "string" and tSet[mId] ~= nil)
-						local isFriendly = h:GetAttribute("Friendly") == true
-						local showAsBoss = boss and S.esp.bosses
-						local showAsTame = (not showAsBoss) and isTame and S.esp.tameables
-						local showAsMob = (not showAsBoss) and (not showAsTame) and (not boss) and S.esp.mobs
-						if showAsBoss or showAsTame or showAsMob then
-							mobDrawn[h] = true
-							local hp, maxHp = getMobHP(h)
-							local frac = (maxHp > 0) and (hp / maxHp) or 1
-							local lv = h:GetAttribute("Level") or h:GetAttribute("MobLevel")
-							local dName = getMobDisplayName(h)
-							local lbl, col, chamM, forceC
-							if showAsBoss then
-								local tag = (h:GetAttribute("Miniboss") == true) and "[MINI] " or "[BOSS] "
-								lbl = tag .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. dName
-								col = Color3.fromRGB(251, 191, 36)
-								chamM = h:IsA("Model") and h or nil
-								forceC = S.esp.chams
-							elseif showAsTame then
-								local tag = isFriendly and "[FRIENDLY] " or "[TAME] "
-								lbl = tag .. dName
-								col = isFriendly and Color3.fromRGB(244, 114, 182) or Color3.fromRGB(56, 189, 248)
-								chamM = (isFriendly and h:IsA("Model")) and h or nil
-								forceC = isFriendly and S.esp.chams
-							else
-								lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. dName
-								col = Color3.fromRGB(248, 113, 113)
-								chamM = nil
-								forceC = false
+						if dist <= maxD then
+							local boss = isBossModel(h)
+							local mId = type(ClientCtx.getMobId) == "function" and ClientCtx.getMobId(h) or h:GetAttribute("MobId")
+							local isTame = (tSet ~= nil and type(mId) == "string" and tSet[mId] ~= nil)
+							local showAsBoss = boss and S.esp.bosses
+							local showAsTame = (not showAsBoss) and isTame and S.esp.tameables
+							local showAsMob = (not showAsBoss) and (not showAsTame) and (not boss) and S.esp.mobs
+							if showAsBoss or showAsTame or showAsMob then
+								local entry = { h = h, dist = dist, showAsBoss = showAsBoss, showAsTame = showAsTame }
+								if showAsBoss or showAsTame then
+									prioCands[#prioCands + 1] = entry
+								else
+									regCands[#regCands + 1] = entry
+								end
 							end
-							drawEntitySlot(h, cf.Position, lbl, col, frac, chamM, dist, frameNow, forceC, false)
 						end
 					end
 				end
 			end
+			if #regCands > maxMobs then
+				table.sort(regCands, function(a, b) return a.dist < b.dist end)
+			end
+			local function appendMobEntry(c)
+				local h = c.h
+				local hp, maxHp = getMobHP(h)
+				local frac = (maxHp > 0) and (hp / maxHp) or 1
+				local lv = h:GetAttribute("Level") or h:GetAttribute("MobLevel")
+				local dName = getMobDisplayName(h)
+				local lbl, col, chamM, forceC
+				if c.showAsBoss then
+					local tag = (h:GetAttribute("Miniboss") == true) and "[MINI] " or "[BOSS] "
+					lbl = tag .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. dName
+					col = Color3.fromRGB(251, 191, 36)
+					chamM = h:IsA("Model") and h or nil
+					forceC = S.esp.chams
+				elseif c.showAsTame then
+					local isFriendly = h:GetAttribute("Friendly") == true
+					local tag = isFriendly and "[FRIENDLY] " or "[TAME] "
+					lbl = tag .. dName
+					col = isFriendly and Color3.fromRGB(244, 114, 182) or Color3.fromRGB(56, 189, 248)
+					chamM = (isFriendly and h:IsA("Model")) and h or nil
+					forceC = isFriendly and S.esp.chams
+				else
+					lbl = (lv and ("Lv." .. tostring(lv) .. " ") or "") .. dName
+					col = Color3.fromRGB(248, 113, 113)
+					chamM = nil
+					forceC = false
+				end
+				espSnapshot[#espSnapshot + 1] = {
+					kind = "mob", key = h, inst = h, label = lbl, col = col,
+					hpFrac = frac, chamM = chamM, forceC = forceC, hideBox = false,
+				}
+			end
+			for i = 1, #prioCands do appendMobEntry(prioCands[i]) end
+			for i = 1, math.min(#regCands, maxMobs) do appendMobEntry(regCands[i]) end
 		end
 
 		-- 2. Players (blue + 3D Chams + HP Bar)
 		if S.esp.players then
+			local colPlr = Color3.fromRGB(96, 165, 250)
 			for _, pl in ipairs(Players:GetPlayers()) do
 				if pl ~= LocalPlayer and pl.Character then
 					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
@@ -1204,30 +1445,34 @@ do (function()
 							local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
 							local lv = pl:GetAttribute("Level")
 							local lbl = "[PLR] " .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
-							drawEntitySlot("P_" .. pl.UserId, ph.Position, lbl, Color3.fromRGB(96, 165, 250), frac, pl.Character, dist, frameNow, false, false)
+							espSnapshot[#espSnapshot + 1] = {
+								kind = "player", key = "P_" .. pl.UserId, inst = ph, label = lbl, col = colPlr,
+								hpFrac = frac, chamM = pl.Character, forceC = false, hideBox = false,
+							}
 						end
 					end
 				end
 			end
 		end
 
-		-- 3. Death Bags (bright crimson + AlwaysOnTop Chams)
+		-- 3. Death Bags
 		if S.esp.deathBags then
 			local db = Workspace:FindFirstChild("DeathBags")
 			if db then
+				local colBag = Color3.fromRGB(244, 63, 94)
 				for _, bag in ipairs(db:GetChildren()) do
 					local pos = bag:IsA("BasePart") and bag.Position or (bag:IsA("PVInstance") and bag:GetPivot().Position)
-					if pos then
-						local dist = (pos - refPos).Magnitude
-						if dist <= maxD then
-							drawEntitySlot(bag, pos, "[DEATH BAG] " .. bag.Name, Color3.fromRGB(244, 63, 94), nil, bag:IsA("Model") and bag or nil, dist, frameNow, S.esp.chams, true)
-						end
+					if pos and (pos - refPos).Magnitude <= maxD then
+						espSnapshot[#espSnapshot + 1] = {
+							kind = "static", key = bag, pos = pos, label = "[DEATH BAG] " .. bag.Name, col = colBag,
+							chamM = bag:IsA("Model") and bag or nil, forceC = S.esp.chams, hideBox = true,
+						}
 					end
 				end
 			end
 		end
 
-		-- 4A. Dedicated Ore & Tree ESP (nearest-first sorted, color-coded per node, AlwaysOnTop Chams, live Bazaar/NPC price)
+		-- 4A. Dedicated Ore & Tree ESP
 		local gatherEspLayers = {
 			{ enabled = S.esp.ores,  prefix = "[ORE] ",  specs = ClientCtx.ORE_SPECS,  targets = S.esp.oreTargets,  showPrice = S.esp.oreShowPrice,  showChams = S.esp.oreShowChams,  limit = 32 },
 			{ enabled = S.esp.trees, prefix = "[TREE] ", specs = ClientCtx.WOOD_SPECS, targets = S.esp.treeTargets, showPrice = S.esp.treeShowPrice, showChams = S.esp.treeShowChams, limit = 28 },
@@ -1284,12 +1529,15 @@ do (function()
 					end
 					local wantCham = (S.esp.chams ~= false) and (layer.showChams ~= false)
 					local drawCol = dangerTag and Color3.fromRGB(250, 204, 21) or spec.color
-					drawEntitySlot(c.node, c.pos, (compact and "" or layer.prefix) .. spec.label .. suffix, drawCol, nil, wantCham and c.node or nil, c.dist, frameNow, wantCham, true)
+					espSnapshot[#espSnapshot + 1] = {
+						kind = "static", key = c.node, pos = c.pos, label = (compact and "" or layer.prefix) .. spec.label .. suffix,
+						col = drawCol, chamM = wantCham and c.node or nil, forceC = wantCham, hideBox = true,
+					}
 				end
 			end
 		end
 
-		-- 4B. Herbs (Alchemy), Chests (Looting) & Other Gather Nodes
+		-- 4B. Herbs, Chests & Other Gather Nodes
 		if S.esp.herbs or S.esp.chests or S.esp.gathering then
 			taggedGather = taggedGather or CollectionService:GetTagged("GatherNode")
 			local myAlch = tonumber(LocalPlayer:GetAttribute("AlchemySkill")) or 0
@@ -1315,10 +1563,14 @@ do (function()
 			end
 			if #cCands > 0 then
 				table.sort(cCands, function(a, b) return a.dist < b.dist end)
+				local colC = Color3.fromRGB(245, 158, 11)
 				for i = 1, math.min(#cCands, 20) do
 					local c = cCands[i]
 					local req = ((not compact) and c.prof > myLoot) and (" [Lv." .. c.prof .. "]") or ""
-					drawEntitySlot(c.node, c.pos, "[CHEST] " .. c.nid .. req, Color3.fromRGB(245, 158, 11), nil, S.esp.chams and c.node or nil, c.dist, frameNow, S.esp.chams, true)
+					espSnapshot[#espSnapshot + 1] = {
+						kind = "static", key = c.node, pos = c.pos, label = "[CHEST] " .. c.nid .. req,
+						col = colC, chamM = S.esp.chams and c.node or nil, forceC = S.esp.chams, hideBox = true,
+					}
 				end
 			end
 			if #hCands > 0 then
@@ -1327,55 +1579,134 @@ do (function()
 					local c = hCands[i]
 					local req = ((not compact) and c.prof > myAlch) and (" [Lv." .. c.prof .. "]") or ""
 					local col = (c.prof >= 70) and Color3.fromRGB(192, 132, 252) or Color3.fromRGB(52, 211, 153)
-					drawEntitySlot(c.node, c.pos, (compact and "" or "[HERB] ") .. c.nid .. req, col, nil, nil, c.dist, frameNow, false, true)
+					espSnapshot[#espSnapshot + 1] = {
+						kind = "static", key = c.node, pos = c.pos, label = (compact and "" or "[HERB] ") .. c.nid .. req,
+						col = col, hideBox = true,
+					}
 				end
 			end
 			if #gCands > 0 then
 				table.sort(gCands, function(a, b) return a.dist < b.dist end)
+				local colG = Color3.fromRGB(52, 211, 153)
 				for i = 1, math.min(#gCands, 25) do
 					local c = gCands[i]
-					drawEntitySlot(c.node, c.pos, c.nid, Color3.fromRGB(52, 211, 153), nil, nil, c.dist, frameNow, false, true)
+					espSnapshot[#espSnapshot + 1] = {
+						kind = "static", key = c.node, pos = c.pos, label = c.nid, col = colG, hideBox = true,
+					}
 				end
 			end
 		end
 
-		-- 5. Ground Drops & RareDrops (lime / bright gold)
+		-- 5. Ground Drops & RareDrops
 		if S.esp.drops then
+			local colRare, colDrop = Color3.fromRGB(250, 204, 21), Color3.fromRGB(190, 242, 100)
 			for _, fn in ipairs({ "GroundItems", "RareDrops" }) do
 				local f = Workspace:FindFirstChild(fn)
 				if f then
 					local isRare = (fn == "RareDrops")
 					for _, it in ipairs(f:GetChildren()) do
 						local pos = it:IsA("BasePart") and it.Position or (it:IsA("PVInstance") and it:GetPivot().Position)
-						if pos then
-							local dist = (pos - refPos).Magnitude
-							if dist <= maxD then
-								local col = isRare and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(190, 242, 100)
-								local tag = isRare and "[RARE] " or "[DROP] "
-								drawEntitySlot(it, pos, tag .. it.Name, col, nil, (isRare and S.esp.chams and it:IsA("Model")) and it or nil, dist, frameNow, isRare and S.esp.chams, true)
-							end
+						if pos and (pos - refPos).Magnitude <= maxD then
+							espSnapshot[#espSnapshot + 1] = {
+								kind = "static", key = it, pos = pos, label = (isRare and "[RARE] " or "[DROP] ") .. it.Name,
+								col = isRare and colRare or colDrop,
+								chamM = (isRare and S.esp.chams and it:IsA("Model")) and it or nil,
+								forceC = isRare and S.esp.chams, hideBox = true,
+							}
 						end
 					end
 				end
 			end
 		end
 
-		-- 6. Friendly/Neutral Smiths & Bazaar Brokers
+		-- 6. Smiths & Bazaar Brokers
 		if S.esp.npcs then
 			for _, m in ipairs(refreshNpcMarkers(frameNow)) do
-				local dist = (m.pos - refPos).Magnitude
-				if dist <= maxD then
-					drawEntitySlot("NPC_" .. m.id, m.pos, m.label, m.col, nil, nil, dist, frameNow, false, true)
+				if (m.pos - refPos).Magnitude <= maxD then
+					espSnapshot[#espSnapshot + 1] = {
+						kind = "static", key = "NPC_" .. m.id, pos = m.pos, label = m.label, col = m.col, hideBox = true,
+					}
 				end
 			end
 		end
 
-		-- 7. BossDoors / Labyrinth Markers
+		-- 7. BossDoors
 		if S.esp.bossDoors then
+			local colBD = Color3.fromRGB(253, 224, 71)
 			for _, b in ipairs(refreshBossDoorMarkers(frameNow)) do
-				local dist = (b.pos - refPos).Magnitude
+				if (b.pos - refPos).Magnitude <= maxD then
+					espSnapshot[#espSnapshot + 1] = {
+						kind = "static", key = b.inst, pos = b.pos, label = b.label, col = colBD, hideBox = true,
+					}
+				end
+			end
+		end
+	end
+
+	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
+		if not isAliveEpoch() then return end
+		local anyOn = (S.esp.enabled ~= false) and (
+			S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.tameables
+			or S.esp.ores or S.esp.trees or S.esp.herbs or S.esp.chests or S.esp.gathering
+			or S.esp.drops or S.esp.deathBags or S.esp.npcs or S.esp.bossDoors
+		)
+		if not anyOn then
+			if not espHidden then
+				hideAllESP()
+				table.clear(espSnapshot)
+				espHidden = true
+			end
+			return
+		end
+
+		local frameNow = os.clock()
+		local hz = tonumber(S.esp.refreshHz)
+		if hz == nil then hz = 60 end
+		if hz > 0 and (frameNow - lastEspRenderAt) < (1 / hz) then
+			return
+		end
+		lastEspRenderAt = frameNow
+		espHidden = false
+
+		local cam = Workspace.CurrentCamera
+		if not cam then return end
+		local hrp = getHRP()
+		local refPos = (hrp and hrp.Position) or cam.CFrame.Position
+		local maxD = tonumber(S.esp.maxDist) or 600
+		local compact = (S.esp.compactMode == true)
+
+		local sig = computeEspSig()
+		if sig ~= lastSnapshotSig or (frameNow - lastSnapshotAt) >= 0.20 then
+			lastSnapshotSig = sig
+			lastSnapshotAt = frameNow
+			rebuildEspSnapshot(frameNow, refPos, maxD, compact)
+		end
+
+		table.clear(activeChams)
+		activeChamCount = 0
+		for _, slot in pairs(espPool) do
+			slot.active = false
+		end
+
+		for i = 1, #espSnapshot do
+			local e = espSnapshot[i]
+			local pos = e.pos
+			if e.kind == "mob" then
+				local inst = e.inst
+				if inst and inst.Parent then
+					local cf = getMobCF(inst)
+					pos = cf and cf.Position or nil
+				else
+					pos = nil
+				end
+			elseif e.kind == "player" then
+				local inst = e.inst
+				pos = (inst and inst.Parent) and inst.Position or nil
+			end
+			if pos then
+				local dist = (pos - refPos).Magnitude
 				if dist <= maxD then
-					drawEntitySlot(b.inst, b.pos, b.label, Color3.fromRGB(253, 224, 71), nil, nil, dist, frameNow, false, true)
+					drawEntitySlot(cam, e.key, pos, e.label, e.col, e.hpFrac, e.chamM, dist, frameNow, e.forceC, e.hideBox, maxD)
 				end
 			end
 		end
@@ -1386,6 +1717,7 @@ do (function()
 			if (not anyChams) or (not activeChams[m]) or (not m.Parent) or (not hl.Parent) then
 				pcall(function() hl:Destroy() end)
 				chamPool[m] = nil
+				chamCols[m] = nil
 			end
 		end
 
@@ -1398,11 +1730,7 @@ do (function()
 					destroySlot(slot)
 					espPool[key] = nil
 				else
-					if slot.box then slot.box.Visible = false end
-					if slot.pill then slot.pill.Visible = false end
-					if slot.name then slot.name.Visible = false end
-					if slot.hpBg then slot.hpBg.Visible = false end
-					if slot.tracer then slot.tracer.Visible = false end
+					hideSlot(slot)
 				end
 			end
 		end

@@ -194,6 +194,74 @@ do (function()
 			end
 		end
 
+		-- Locate & control BeverlyLIB's minimized top Island pill ("Fluffy · Idle") for clean screenshots
+		local islandBtnRef = nil
+		local islandGuardHooked = false
+		local function findIslandButton()
+			if islandBtnRef and islandBtnRef.Parent then return islandBtnRef end
+			local ov = Library and Library.OverlayScreenGui
+			if not (ov and type(ov.GetChildren) == "function") then return nil end
+			for _, ch in ipairs(ov:GetChildren()) do
+				if ch:IsA("TextButton") and ch.ZIndex == 50 and ch:FindFirstChildOfClass("UICorner") then
+					for _, d in ipairs(ch:GetChildren()) do
+						if d:IsA("TextLabel") then
+							local txt = tostring(d.Text or "")
+							if txt:find("Fluffy", 1, true) or txt:find("restore", 1, true) then
+								islandBtnRef = ch
+								return ch
+							end
+						end
+					end
+				end
+			end
+			return nil
+		end
+
+		local function applyIslandVisibility(show)
+			S.ui.showIsland = (show ~= false)
+			local btn = findIslandButton()
+			if not btn then return end
+			if not islandGuardHooked then
+				islandGuardHooked = true
+				ClientCtx.regConn(btn:GetPropertyChangedSignal("Visible"):Connect(function()
+					if not isAliveEpoch() then return end
+					if S.ui.showIsland == false and btn.Visible then
+						btn.Visible = false
+					end
+				end))
+			end
+			if S.ui.showIsland == false then
+				btn.Visible = false
+			elseif Library and Library.Minimized then
+				btn.Visible = true
+			end
+		end
+		ClientCtx.applyIslandVisibility = applyIslandVisibility
+		task.defer(function()
+			if isAliveEpoch() then applyIslandVisibility(S.ui.showIsland ~= false) end
+		end)
+
+		local syncingAutoPickup = false
+		local ddFarmCombatOpts = nil
+		local function setAutoPickupEnabled(val)
+			if syncingAutoPickup then return end
+			syncingAutoPickup = true
+			S.farm.autoCollectDrops = val and true or false
+			local T = Library and Library.Toggles
+			if T and T.CharAutoPickup and T.CharAutoPickup.Value ~= S.farm.autoCollectDrops then
+				pcall(T.CharAutoPickup.SetValue, T.CharAutoPickup, S.farm.autoCollectDrops)
+			end
+			if ddFarmCombatOpts and type(ddFarmCombatOpts.Value) == "table" and type(ddFarmCombatOpts.SetValue) == "function" then
+				local cur = {}
+				for k, on in pairs(ddFarmCombatOpts.Value) do
+					if on then cur[k] = true end
+				end
+				cur["Auto Collect Drops"] = S.farm.autoCollectDrops and true or nil
+				pcall(ddFarmCombatOpts.SetValue, ddFarmCombatOpts, cur)
+			end
+			syncingAutoPickup = false
+		end
+
 		-- Clean multi-dropdown bound to a map table of string keys (AllowNull = true so all items can be deselected cleanly)
 		local function bindMulti(box, id, text, tbl, key, keysOrder, tooltip, extra)
 			local values, defaults = {}, {}
@@ -335,11 +403,16 @@ do (function()
 			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (separate from 24 st/s travel glide; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
 			gbL:AddSlider("FarmRange", { Text = "Scan Range", Default = S.farm.maxRange, Min = 40, Max = 450, Rounding = 0, Suffix = "m", Callback = function(v) S.farm.maxRange = v end })
 
-			bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
+			ddFarmCombatOpts = bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
 				{ "Auto Attack", "autoAttack" },
 				{ "Heavy Finisher", "autoHeavy" },
 				{ "Auto Collect Drops", "autoCollectDrops" },
 			}, "Unsheathe, full combo chain & smooth glide are built in")
+			if ddFarmCombatOpts and type(ddFarmCombatOpts.OnChanged) == "function" then
+				ddFarmCombatOpts:OnChanged(function()
+					setAutoPickupEnabled(S.farm.autoCollectDrops)
+				end)
+			end
 
 			local tgSkills = gbR:AddToggle("FarmAutoSkills", {
 				Text = "Auto Weapon Skills", Default = S.farm.autoSkills,
@@ -626,8 +699,9 @@ do (function()
 				Tooltip = "Local prediction only. Purple bounds show charge sweep; TTC zone is the queued candidate.",
 				Callback = function(v) S.parry.showHitboxes = v end,
 			})
+			gbL:AddLabel("Disclaimer: Backing up (S key) can cause parry/guardbreak failures — stand still, strafe, or use Shift Lock.", true)
 			gbL:AddDivider("Telemetry")
-			ui.lblParryStats = gbL:AddLabel("Parry: 0 | Dodge: 0 | Hit: 0 | Ping: 0ms", true)
+			ui.lblParryStats = gbL:AddLabel("Parry: 0 | Dodge: 0 | Hit: 0 | RTT: 0ms", true)
 
 			gbR:AddSlider("ParryRange", {
 				Text = "Detection buffer (+125 studs)", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = " studs",
@@ -636,10 +710,16 @@ do (function()
 
 			local tgAdvTiming = gbR:AddToggle("ParryAdvTiming", {
 				Text = "Advanced Timing", Default = false,
-				Tooltip = "Fine-tune parry lead, guard hold & hitbox padding",
+				Tooltip = "Fine-tune ping compensation, parry lead, guard hold & hitbox padding",
 			})
 			local depAdv = gbR:AddDependencyBox()
 			depAdv:SetupDependencies({ { tgAdvTiming, true } })
+			depAdv:AddToggle("ParryPingComp", {
+				Text = "Ping Compensation (Live RTT)", Default = S.parry.pingComp ~= false,
+				Tooltip = "Leads parry/dodge by live full RTT (2x one-way ping) so high-ping servers parry on time",
+				Callback = function(v) S.parry.pingComp = v end,
+			})
+			depAdv:AddSlider("ParryPingWeight", { Text = "Ping Comp Weight", Default = tonumber(S.parry.pingWeight) or 0.90, Min = 0.50, Max = 1.25, Rounding = 2, Suffix = "x", Callback = function(v) S.parry.pingWeight = v end })
 			depAdv:AddSlider("ParryLeadMs", { Text = "Timing Lead", Default = S.parry.leadMs, Min = 0, Max = 160, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.leadMs = v end })
 			depAdv:AddSlider("ParryHoldMs", { Text = "Guard Hold", Default = S.parry.holdMs, Min = 140, Max = 350, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.holdMs = v end })
 			depAdv:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = " studs", Callback = function(v) S.parry.extraRange = v end })
@@ -1207,14 +1287,25 @@ do (function()
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Camera & Lighting",   IconName = "sun",        Description = "Visibility, zoom unlock & field of view" })
 
 			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
+			gbL:AddToggle("CharAutoPickup", {
+				Text = "Auto Pickup Drops", Default = S.farm.autoCollectDrops == true,
+				Tooltip = "Automatically picks up nearby GroundItems, RareDrops & DeathBags (turn OFF to disable all auto-looting)",
+				Callback = function(v) setAutoPickupEnabled(v) end,
+			})
 			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Risky = true, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
 			local tgPot = gbL:AddToggle("CharAutoPot", {
-				Text = "Auto Heal (Heal Potions Only)", Default = S.player.autoPotion,
-				Tooltip = "Drinks HP-healing potions/tonics only (never touches Double EXP/Drop, buff potions, draughts, or buff food); uses Healing Crystal at <=25% HP",
+				Text = "Auto Heal", Default = S.player.autoPotion,
+				Tooltip = "Uses HP-healing potions/tonics and Healing Crystals (never touches Cardinal Heart/LifeCrystal, buffs, draughts, or Tainted items)",
 				Callback = function(v) S.player.autoPotion = v end,
 			})
 			local depPot = gbL:AddDependencyBox()
 			depPot:SetupDependencies({ { tgPot, true } })
+			depPot:AddDropdown("CharHealMode", {
+				Text = "Heal Priority", Default = S.player.healMode or "Potions -> Crystals (Max Toxic)",
+				Values = { "Potions -> Crystals (Max Toxic)", "Crystals First", "Potions Only (Crystal <=25%)", "Crystals Only" },
+				Tooltip = "Choose whether to use Healing Crystals first or automatically switch to Crystals once Toxicity is maxed (falls back to potions inside Anti-Crystal zones)",
+				Callback = function(v) S.player.healMode = v end,
+			})
 			depPot:AddSlider("CharPotHp", { Text = "HP Threshold", Default = S.player.potionHpPct, Min = 15, Max = 90, Rounding = 0, Suffix = "%", Callback = function(v) S.player.potionHpPct = v end })
 
 			bindFlags(gbR, "CharVisuals", "Environment & Zoom", S.player, {
@@ -1238,10 +1329,25 @@ do (function()
 			depStaff:SetupDependencies({ { tgStaff, true } })
 			depStaff:AddDropdown("GuardStaffAct", { Text = "On Staff Detected", Default = S.guard.staffAction, Values = { "Pause", "Hop", "Notify" }, Callback = function(v) S.guard.staffAction = v end })
 
-			local tgProx = gbL:AddToggle("GuardProx", { Text = "Player Proximity Pause", Default = S.guard.playerProximity, Callback = function(v) S.guard.playerProximity = v end })
+			local tgProx = gbL:AddToggle("GuardProx", {
+				Text = "Player Proximity Guard", Default = S.guard.playerProximity,
+				Tooltip = "Pauses automation or hops to another server when another player gets within your radius",
+				Callback = function(v) S.guard.playerProximity = v end,
+			})
 			local depProx = gbL:AddDependencyBox()
 			depProx:SetupDependencies({ { tgProx, true } })
-			depProx:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 200, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
+			depProx:AddDropdown("GuardProxAct", {
+				Text = "On Player Near", Default = S.guard.proximityAction or "Pause",
+				Values = { "Pause", "Server Hop", "Notify" },
+				Tooltip = "Server Hop uses in-game ServerList regional hop (stays concealed if fishing underground)",
+				Callback = function(v) S.guard.proximityAction = v end,
+			})
+			depProx:AddSlider("GuardProxRng", { Text = "Proximity Radius", Default = S.guard.proximityRange, Min = 20, Max = 250, Rounding = 0, Suffix = "m", Callback = function(v) S.guard.proximityRange = v end })
+			depProx:AddToggle("GuardProxIgnoreFriends", {
+				Text = "Ignore Friends & Party", Default = S.guard.proximityIgnoreFriends ~= false,
+				Tooltip = "Do not pause or server hop for your Roblox friends or current party members",
+				Callback = function(v) S.guard.proximityIgnoreFriends = v end,
+			})
 			gbL:AddDivider("Telemetry")
 			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 24 | Corrections: 0", true)
 
@@ -1317,6 +1423,19 @@ do (function()
 				{ "Compact Labels", "compactMode" },
 			}, "Customize ESP look — Pill Cards adds crisp dark backdrop + embedded HP bar")
 			gbR:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
+			local hzToLabel = { [30] = "30 Hz (Max FPS)", [60] = "60 Hz (Balanced)", [120] = "120 Hz", [0] = "Uncapped" }
+			local labelToHz = { ["30 Hz (Max FPS)"] = 30, ["60 Hz (Balanced)"] = 60, ["120 Hz"] = 120, ["Uncapped"] = 0 }
+			gbR:AddDropdown("EspRefreshHz", {
+				Text = "ESP Refresh Rate", Default = hzToLabel[tonumber(S.esp.refreshHz) or 60] or "60 Hz (Balanced)",
+				Values = { "60 Hz (Balanced)", "30 Hz (Max FPS)", "120 Hz", "Uncapped" },
+				Tooltip = "Caps ESP redraw rate to preserve 200+ FPS on high-refresh monitors",
+				Callback = function(v) S.esp.refreshHz = labelToHz[v] or 60 end,
+			})
+			gbR:AddSlider("EspMaxEntities", {
+				Text = "Max Mob ESP", Default = S.esp.maxEntities or 40, Min = 10, Max = 100, Rounding = 0,
+				Tooltip = "Renders the nearest N mobs to keep frame times smooth in crowded areas",
+				Callback = function(v) S.esp.maxEntities = v end,
+			})
 			gbR:AddButton({
 				Text = "Clear All ESP Categories",
 				Tooltip = "Unchecks all ESP categories at once (keeps your Ore/Tree type filters)",
@@ -1444,6 +1563,11 @@ do (function()
 				end,
 			})
 			gbMenu:AddToggle("HideName", { Text = "Hide Name", Default = S.ui.hideName, Callback = function(v) applyHideName(v) end })
+			gbMenu:AddToggle("ShowIslandPill", {
+				Text = "Show Minimized Island Pill", Default = S.ui.showIsland ~= false,
+				Tooltip = "Turn OFF to remove the floating 'Fluffy · Idle' pill when minimized (clean screenshots; reopen anytime with Menu Keybind)",
+				Callback = function(v) applyIslandVisibility(v) end,
+			})
 			gbMenu:AddDivider("Controls")
 			gbMenu:AddLabel("Menu Keybind"):AddKeyPicker("MenuKeybind", {
 				Default = "RightShift", NoUI = true, Text = "Menu Keybind",
@@ -1868,7 +1992,7 @@ do (function()
 							ps.fpsCap > 0 and (tostring(ps.fpsCap) .. "fps") or "Off"
 						))
 					elseif activeName == "Parry" and PE then
-						setLbl(ui.lblParryStats, ("Parry: %d | Dodge: %d | Hit: %d | Ping: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
+						setLbl(ui.lblParryStats, ("Parry: %d | Dodge: %d | Hit: %d | RTT: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
 					elseif activeName == "Leveling" and ClientCtx.Leveler then
 						local lvState = ClientCtx.Leveler
 						local lv = tostring(LocalPlayer:GetAttribute("Level") or 1)

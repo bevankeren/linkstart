@@ -3041,7 +3041,10 @@ do (function()
 
 	spawnLoop("AutoFishLoop", function()
 		if not S.fish.enabled or isGuardPaused() or not isLocalAlive() then
-			if FS.undergroundActive then
+			-- Stay concealed underground while a Player Proximity Server Hop is teleporting us out
+			local keepHiddenForHop = S.fish.enabled and isLocalAlive()
+				and ClientCtx.Combat and ClientCtx.Combat.playerGuardHopping == true
+			if FS.undergroundActive and not keepHiddenForHop then
 				releaseUndergroundFish(true)
 			end
 			if not S.fish.enabled then
