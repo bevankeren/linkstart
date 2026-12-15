@@ -144,25 +144,28 @@ do
 	end
 
 	if not versionOk then
-		local titleStr, placeVal, testedVal, curVal, bodyStr
+		local titleStr, placeVal, testedVal, curVal, bodyStr, badgeStr
 		if entry == nil then
-			titleStr  = "Unknown Game Place"
+			titleStr  = "Whoa! Unknown Place"
 			placeVal  = tostring(curPlaceId)
 			testedVal = "None"
 			curVal    = "v" .. tostring(curVersion)
-			bodyStr   = "This place isn't on our tested list yet.\nSome features might not work properly. Load at your own risk."
+			badgeStr  = "UNKNOWN!"
+			bodyStr   = "This place isn't on our tested list yet. Features might act weird or break — enter at your own risk!"
 		elseif entry.version == nil and entry.updated == nil then
-			titleStr  = "Unchecked Floor"
+			titleStr  = "Whoa! " .. entry.floor .. " Is Unchecked"
 			placeVal  = entry.floor
 			testedVal = "Unchecked"
 			curVal    = "v" .. tostring(curVersion)
-			bodyStr   = "We haven't tested this floor yet.\nSome features might act weird or break. Load at your own risk."
+			badgeStr  = "UNTESTED!"
+			bodyStr   = "Nobody has playtested this floor yet. Bugs might pop up — enter at your own risk!"
 		else
-			titleStr  = "Game Just Updated"
+			titleStr  = "Whoa! " .. entry.floor .. " Just Updated"
 			placeVal  = entry.floor
 			testedVal = entry.version ~= nil and ("v" .. tostring(entry.version)) or "Patch 3.2"
 			curVal    = "v" .. tostring(curVersion)
-			bodyStr   = "This floor got updated and hasn't been checked yet.\nSome features might act weird or break. Load at your own risk."
+			badgeStr  = "UNTESTED!"
+			bodyStr   = "The game just pushed a fresh patch and nobody has playtested it yet. Bugs might pop up — enter at your own risk!"
 		end
 
 		warn(("[Fluffy LinkStart] Version check | %s (%s) | tested %s, current %s"):format(placeVal, tostring(curPlaceId), testedVal, curVal))
@@ -175,6 +178,15 @@ do
 			guiParent = LocalPlayer:FindFirstChild("PlayerGui")
 		end
 
+		local INK   = Color3.fromRGB(17, 24, 39)
+		local CREAM = Color3.fromRGB(254, 249, 209)
+		local PAPER = Color3.fromRGB(255, 253, 244)
+		local PEACH = Color3.fromRGB(254, 198, 185)
+		local CORAL = Color3.fromRGB(251, 113, 133)
+		local MINT  = Color3.fromRGB(45, 212, 160)
+		local SLATE = Color3.fromRGB(55, 65, 81)
+		local MUTED = Color3.fromRGB(75, 85, 99)
+
 		local sg = Instance.new("ScreenGui")
 		sg.Name = "FluffyVersionWarning"
 		sg.DisplayOrder = 999
@@ -185,161 +197,228 @@ do
 
 		local scrim = Instance.new("Frame")
 		scrim.Size = UDim2.fromScale(1, 1)
-		scrim.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-		scrim.BackgroundTransparency = 0.45
+		scrim.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
+		scrim.BackgroundTransparency = 0.52
 		scrim.BorderSizePixel = 0
+		scrim.ZIndex = 1
 		scrim.Parent = sg
 
+		local cardShadow = Instance.new("Frame")
+		cardShadow.Size = UDim2.fromOffset(460, 286)
+		cardShadow.Position = UDim2.new(0.5, 7, 0.5, 7)
+		cardShadow.AnchorPoint = Vector2.new(0.5, 0.5)
+		cardShadow.BackgroundColor3 = INK
+		cardShadow.BorderSizePixel = 0
+		cardShadow.ZIndex = 2
+		cardShadow.Parent = sg
+		Instance.new("UICorner", cardShadow).CornerRadius = UDim.new(0, 12)
+
 		local card = Instance.new("Frame")
-		card.Size = UDim2.fromOffset(436, 244)
+		card.Size = UDim2.fromOffset(460, 286)
 		card.Position = UDim2.fromScale(0.5, 0.5)
 		card.AnchorPoint = Vector2.new(0.5, 0.5)
-		card.BackgroundColor3 = Color3.fromRGB(19, 21, 26)
+		card.BackgroundColor3 = CREAM
 		card.BorderSizePixel = 0
-		card.ClipsDescendants = true
+		card.ZIndex = 3
 		card.Parent = sg
-		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
 		local cardStroke = Instance.new("UIStroke", card)
-		cardStroke.Color = Color3.fromRGB(38, 41, 52)
-		cardStroke.Thickness = 1
+		cardStroke.Color = INK
+		cardStroke.Thickness = 2.5
 		cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
-		-- Flat top accent strip
-		local topBar = Instance.new("Frame")
-		topBar.Size = UDim2.new(1, 0, 0, 3)
-		topBar.Position = UDim2.fromOffset(0, 0)
-		topBar.BackgroundColor3 = Color3.fromRGB(217, 56, 72)
-		topBar.BorderSizePixel = 0
-		topBar.Parent = card
-
-		-- Eyebrow brand row
-		local dot = Instance.new("Frame")
-		dot.Size = UDim2.fromOffset(6, 6)
-		dot.Position = UDim2.fromOffset(20, 21)
-		dot.BackgroundColor3 = Color3.fromRGB(217, 56, 72)
-		dot.BorderSizePixel = 0
-		dot.Parent = card
-		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+		-- Top-left brand pill
+		local pill = Instance.new("Frame")
+		pill.Size = UDim2.fromOffset(0, 24)
+		pill.AutomaticSize = Enum.AutomaticSize.X
+		pill.Position = UDim2.fromOffset(22, 20)
+		pill.BackgroundColor3 = INK
+		pill.BorderSizePixel = 0
+		pill.ZIndex = 5
+		pill.Parent = card
+		Instance.new("UICorner", pill).CornerRadius = UDim.new(0, 6)
+		local pillPad = Instance.new("UIPadding", pill)
+		pillPad.PaddingLeft = UDim.new(0, 10)
+		pillPad.PaddingRight = UDim.new(0, 10)
 
 		local brand = Instance.new("TextLabel")
-		brand.Size = UDim2.fromOffset(180, 14)
-		brand.Position = UDim2.fromOffset(32, 17)
+		brand.Size = UDim2.new(0, 0, 1, 0)
+		brand.AutomaticSize = Enum.AutomaticSize.X
 		brand.BackgroundTransparency = 1
-		brand.Font = Enum.Font.GothamMedium
+		brand.Font = Enum.Font.GothamBold
 		brand.TextSize = 11
-		brand.TextXAlignment = Enum.TextXAlignment.Left
-		brand.TextColor3 = Color3.fromRGB(130, 136, 152)
-		brand.Text = "FLUFFY"
-		brand.Parent = card
+		brand.TextColor3 = PAPER
+		brand.Text = "FLUFFY  \xE2\x80\xA2  " .. string.upper(placeVal)
+		brand.ZIndex = 6
+		brand.Parent = pill
+
+		-- Top-right UNTESTED! badge with hard offset shadow
+		local badgeShadow = Instance.new("Frame")
+		badgeShadow.Size = UDim2.fromOffset(92, 24)
+		badgeShadow.Position = UDim2.new(1, -19, 0, 23)
+		badgeShadow.AnchorPoint = Vector2.new(1, 0)
+		badgeShadow.BackgroundColor3 = INK
+		badgeShadow.BorderSizePixel = 0
+		badgeShadow.ZIndex = 4
+		badgeShadow.Parent = card
+		Instance.new("UICorner", badgeShadow).CornerRadius = UDim.new(0, 6)
+
+		local badge = Instance.new("Frame")
+		badge.Size = UDim2.fromOffset(92, 24)
+		badge.Position = UDim2.new(1, -22, 0, 20)
+		badge.AnchorPoint = Vector2.new(1, 0)
+		badge.BackgroundColor3 = CORAL
+		badge.BorderSizePixel = 0
+		badge.ZIndex = 5
+		badge.Parent = card
+		Instance.new("UICorner", badge).CornerRadius = UDim.new(0, 6)
+		local badgeStroke = Instance.new("UIStroke", badge)
+		badgeStroke.Color = INK
+		badgeStroke.Thickness = 2
+		badgeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+		local badgeLbl = Instance.new("TextLabel")
+		badgeLbl.Size = UDim2.fromScale(1, 1)
+		badgeLbl.BackgroundTransparency = 1
+		badgeLbl.Font = Enum.Font.GothamBold
+		badgeLbl.TextSize = 11
+		badgeLbl.TextColor3 = INK
+		badgeLbl.Text = badgeStr
+		badgeLbl.ZIndex = 6
+		badgeLbl.Parent = badge
 
 		local hTitle = Instance.new("TextLabel")
-		hTitle.Size = UDim2.new(1, -40, 0, 24)
-		hTitle.Position = UDim2.fromOffset(20, 35)
+		hTitle.Size = UDim2.new(1, -44, 0, 28)
+		hTitle.Position = UDim2.fromOffset(22, 58)
 		hTitle.BackgroundTransparency = 1
 		hTitle.Font = Enum.Font.GothamBold
-		hTitle.TextSize = 18
+		hTitle.TextSize = 21
 		hTitle.TextXAlignment = Enum.TextXAlignment.Left
-		hTitle.TextColor3 = Color3.fromRGB(244, 246, 250)
+		hTitle.TextTruncate = Enum.TextTruncate.AtEnd
+		hTitle.TextColor3 = INK
 		hTitle.Text = titleStr
+		hTitle.ZIndex = 5
 		hTitle.Parent = card
 
-		-- 3-column stat boxes (PLACE | TESTED | CURRENT)
-		local statsSpec = {
-			{ lbl = "PLACE",   val = placeVal,  col = Color3.fromRGB(242, 244, 248) },
-			{ lbl = "TESTED",  val = testedVal, col = Color3.fromRGB(242, 244, 248) },
-			{ lbl = "CURRENT", val = curVal,    col = Color3.fromRGB(235, 87, 101)  },
-		}
-		for idx, st in ipairs(statsSpec) do
-			local box = Instance.new("Frame")
-			box.Size = UDim2.fromOffset(126, 54)
-			box.Position = UDim2.fromOffset(20 + (idx - 1) * 135, 70)
-			box.BackgroundColor3 = Color3.fromRGB(26, 29, 36)
-			box.BorderSizePixel = 0
-			box.Parent = card
-			Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
-			local bs = Instance.new("UIStroke", box)
-			bs.Color = Color3.fromRGB(38, 41, 52)
-			bs.Thickness = 1
-			bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-
-			local kLbl = Instance.new("TextLabel")
-			kLbl.Size = UDim2.new(1, -20, 0, 14)
-			kLbl.Position = UDim2.fromOffset(10, 9)
-			kLbl.BackgroundTransparency = 1
-			kLbl.Font = Enum.Font.GothamMedium
-			kLbl.TextSize = 10
-			kLbl.TextXAlignment = Enum.TextXAlignment.Left
-			kLbl.TextColor3 = Color3.fromRGB(130, 136, 152)
-			kLbl.Text = st.lbl
-			kLbl.Parent = box
-
-			local vLbl = Instance.new("TextLabel")
-			vLbl.Size = UDim2.new(1, -20, 0, 20)
-			vLbl.Position = UDim2.fromOffset(10, 26)
-			vLbl.BackgroundTransparency = 1
-			vLbl.Font = Enum.Font.GothamBold
-			vLbl.TextSize = 14
-			vLbl.TextXAlignment = Enum.TextXAlignment.Left
-			vLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			vLbl.TextColor3 = st.col
-			vLbl.Text = st.val
-			vLbl.Parent = box
-		end
-
 		local bodyLbl = Instance.new("TextLabel")
-		bodyLbl.Size = UDim2.new(1, -40, 0, 38)
-		bodyLbl.Position = UDim2.fromOffset(20, 137)
+		bodyLbl.Size = UDim2.new(1, -44, 0, 38)
+		bodyLbl.Position = UDim2.fromOffset(22, 92)
 		bodyLbl.BackgroundTransparency = 1
-		bodyLbl.Font = Enum.Font.Gotham
+		bodyLbl.Font = Enum.Font.GothamMedium
 		bodyLbl.TextSize = 12
-		bodyLbl.LineHeight = 1.25
+		bodyLbl.LineHeight = 1.3
 		bodyLbl.TextWrapped = true
 		bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
 		bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
-		bodyLbl.TextColor3 = Color3.fromRGB(157, 163, 180)
+		bodyLbl.TextColor3 = SLATE
 		bodyLbl.Text = bodyStr
+		bodyLbl.ZIndex = 5
 		bodyLbl.Parent = card
 
-		local sep = Instance.new("Frame")
-		sep.Size = UDim2.new(1, -40, 0, 1)
-		sep.Position = UDim2.fromOffset(20, 184)
-		sep.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
-		sep.BorderSizePixel = 0
-		sep.Parent = card
+		-- 2-column stat boxes (LAST TESTED | LIVE BUILD)
+		local statsSpec = {
+			{ lbl = "LAST TESTED", val = testedVal, bg = PAPER },
+			{ lbl = "LIVE BUILD",  val = curVal,    bg = PEACH },
+		}
+		for idx, st in ipairs(statsSpec) do
+			local bx = 22 + (idx - 1) * 214
+			local by = 144
 
-		local btnProceed = Instance.new("TextButton")
-		btnProceed.Size = UDim2.fromOffset(193, 32)
-		btnProceed.Position = UDim2.fromOffset(20, 197)
-		btnProceed.BackgroundColor3 = Color3.fromRGB(28, 31, 39)
-		btnProceed.BorderSizePixel = 0
-		btnProceed.Font = Enum.Font.GothamMedium
-		btnProceed.TextSize = 13
-		btnProceed.TextColor3 = Color3.fromRGB(220, 224, 234)
-		btnProceed.Text = "Load Anyway"
-		btnProceed.AutoButtonColor = false
-		btnProceed.Parent = card
-		Instance.new("UICorner", btnProceed).CornerRadius = UDim.new(0, 6)
-		local procStroke = Instance.new("UIStroke", btnProceed)
-		procStroke.Color = Color3.fromRGB(46, 50, 64)
-		procStroke.Thickness = 1
-		procStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		btnProceed.MouseEnter:Connect(function() btnProceed.BackgroundColor3 = Color3.fromRGB(36, 40, 50) end)
-		btnProceed.MouseLeave:Connect(function() btnProceed.BackgroundColor3 = Color3.fromRGB(28, 31, 39) end)
+			local bShad = Instance.new("Frame")
+			bShad.Size = UDim2.fromOffset(202, 58)
+			bShad.Position = UDim2.fromOffset(bx + 4, by + 4)
+			bShad.BackgroundColor3 = INK
+			bShad.BorderSizePixel = 0
+			bShad.ZIndex = 4
+			bShad.Parent = card
+			Instance.new("UICorner", bShad).CornerRadius = UDim.new(0, 9)
 
-		local btnAbort = Instance.new("TextButton")
-		btnAbort.Size = UDim2.fromOffset(193, 32)
-		btnAbort.Position = UDim2.fromOffset(223, 197)
-		btnAbort.BackgroundColor3 = Color3.fromRGB(217, 56, 72)
-		btnAbort.BorderSizePixel = 0
-		btnAbort.Font = Enum.Font.GothamBold
-		btnAbort.TextSize = 13
-		btnAbort.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btnAbort.Text = "Cancel"
-		btnAbort.AutoButtonColor = false
-		btnAbort.Parent = card
-		Instance.new("UICorner", btnAbort).CornerRadius = UDim.new(0, 6)
-		btnAbort.MouseEnter:Connect(function() btnAbort.BackgroundColor3 = Color3.fromRGB(232, 70, 86) end)
-		btnAbort.MouseLeave:Connect(function() btnAbort.BackgroundColor3 = Color3.fromRGB(217, 56, 72) end)
+			local box = Instance.new("Frame")
+			box.Size = UDim2.fromOffset(202, 58)
+			box.Position = UDim2.fromOffset(bx, by)
+			box.BackgroundColor3 = st.bg
+			box.BorderSizePixel = 0
+			box.ZIndex = 5
+			box.Parent = card
+			Instance.new("UICorner", box).CornerRadius = UDim.new(0, 9)
+			local bs = Instance.new("UIStroke", box)
+			bs.Color = INK
+			bs.Thickness = 2
+			bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+			local kLbl = Instance.new("TextLabel")
+			kLbl.Size = UDim2.new(1, -24, 0, 14)
+			kLbl.Position = UDim2.fromOffset(12, 10)
+			kLbl.BackgroundTransparency = 1
+			kLbl.Font = Enum.Font.GothamBold
+			kLbl.TextSize = 10
+			kLbl.TextXAlignment = Enum.TextXAlignment.Left
+			kLbl.TextColor3 = MUTED
+			kLbl.Text = st.lbl
+			kLbl.ZIndex = 6
+			kLbl.Parent = box
+
+			local vLbl = Instance.new("TextLabel")
+			vLbl.Size = UDim2.new(1, -24, 0, 24)
+			vLbl.Position = UDim2.fromOffset(12, 26)
+			vLbl.BackgroundTransparency = 1
+			vLbl.Font = Enum.Font.GothamBold
+			vLbl.TextSize = 17
+			vLbl.TextXAlignment = Enum.TextXAlignment.Left
+			vLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			vLbl.TextColor3 = INK
+			vLbl.Text = st.val
+			vLbl.ZIndex = 6
+			vLbl.Parent = box
+		end
+
+		local function makeBrutalBtn(x, y, w, h, labelText, bg, bgHover)
+			local sh = Instance.new("Frame")
+			sh.Size = UDim2.fromOffset(w, h)
+			sh.Position = UDim2.fromOffset(x + 4, y + 4)
+			sh.BackgroundColor3 = INK
+			sh.BorderSizePixel = 0
+			sh.ZIndex = 4
+			sh.Parent = card
+			Instance.new("UICorner", sh).CornerRadius = UDim.new(0, 9)
+
+			local btn = Instance.new("TextButton")
+			btn.Size = UDim2.fromOffset(w, h)
+			btn.Position = UDim2.fromOffset(x, y)
+			btn.BackgroundColor3 = bg
+			btn.BorderSizePixel = 0
+			btn.Font = Enum.Font.GothamBold
+			btn.TextSize = 13
+			btn.TextColor3 = INK
+			btn.Text = labelText
+			btn.AutoButtonColor = false
+			btn.ZIndex = 5
+			btn.Parent = card
+			Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
+			local st = Instance.new("UIStroke", btn)
+			st.Color = INK
+			st.Thickness = 2
+			st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+			btn.MouseEnter:Connect(function()
+				btn.BackgroundColor3 = bgHover
+				btn.Position = UDim2.fromOffset(x + 1, y + 1)
+			end)
+			btn.MouseLeave:Connect(function()
+				btn.BackgroundColor3 = bg
+				btn.Position = UDim2.fromOffset(x, y)
+			end)
+			btn.MouseButton1Down:Connect(function()
+				btn.Position = UDim2.fromOffset(x + 3, y + 3)
+			end)
+			btn.MouseButton1Up:Connect(function()
+				btn.Position = UDim2.fromOffset(x + 1, y + 1)
+			end)
+			return btn
+		end
+
+		local btnProceed = makeBrutalBtn(22, 222, 202, 40, "Load Anyway", PAPER, Color3.fromRGB(246, 241, 222))
+		local btnAbort   = makeBrutalBtn(236, 222, 202, 40, "Go Back Safe", MINT, Color3.fromRGB(36, 196, 146))
 
 		sg.Parent = guiParent
 
@@ -429,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.1",
+	Version        = "2.2",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	AllowInstaKill = true,
 	Epoch          = EPOCH,
