@@ -292,7 +292,7 @@ if shell:
         output = folder / "main.lua"
         for source, valid in [("return true", True), ("if true then", False), ("return 42", True)]:
             candidate.write_text(source, encoding="utf8")
-            run = subprocess.run([shell, "-NoProfile", "-File", str(folder / "build.ps1"), "-Quiet"],
+            run = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(folder / "build.ps1"), "-Quiet"],
                                  cwd=folder, capture_output=True)
             assert (run.returncode == 0) == valid, run.stderr
             assert output.read_text().strip() == (source if valid else "return true")

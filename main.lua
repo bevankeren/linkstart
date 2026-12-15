@@ -123,37 +123,49 @@ end
 -- ============================================================================
 do
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1", version = 4304 }, -- Verified live on Link Start [RELEASE!]
-		[79696697291467]  = { floor = "Floor 2", version = 2613 }, -- Verified live on Floor 2 [RELEASE!]
-		[95274786237968]  = { floor = "Floor 3", version = 2502 }, -- Verified live on Floor 3 [RELEASE!]
-		[79592993776638]  = { floor = "Floor 4", version = nil },  -- Unverified PlaceVersion
+		[126607615038559] = { floor = "Floor 1", version = 4472, updated = "2026-12-15T03:37:43.488Z" }, -- Verified live on Link Start [RELEASE!] (Patch 3.2)
+		[79696697291467]  = { floor = "Floor 2", version = nil,  updated = "2026-12-15T03:39:25.233Z" }, -- Verified Patch 3.2 publish timestamp via MarketplaceService
+		[95274786237968]  = { floor = "Floor 3", version = nil,  updated = "2026-12-15T03:40:10.046Z" }, -- Verified Patch 3.2 publish timestamp via MarketplaceService
+		[79592993776638]  = { floor = "Floor 4", version = nil,  updated = nil },                        -- Unverified PlaceVersion
 	}
 
 	local curPlaceId = game.PlaceId
 	local curVersion = game.PlaceVersion
 	local entry = SUPPORTED_PLACE_VERSIONS[curPlaceId]
 	local versionOk = (entry ~= nil and entry.version ~= nil and curVersion == entry.version)
+	if not versionOk and entry ~= nil and entry.version == nil and entry.updated ~= nil then
+		local okMs, ms = pcall(game.GetService, game, "MarketplaceService")
+		if okMs and ms then
+			local okInfo, info = pcall(ms.GetProductInfo, ms, curPlaceId)
+			if okInfo and type(info) == "table" and info.Updated == entry.updated then
+				versionOk = true
+			end
+		end
+	end
 
 	if not versionOk then
-		local targetStr, expStr, detStr, reasonStr
+		local titleStr, placeVal, testedVal, curVal, bodyStr
 		if entry == nil then
-			targetStr = ("Unknown (%s)"):format(tostring(curPlaceId))
-			expStr = "126607615038559 / 79696697291467 / 95274786237968"
-			detStr = "v" .. tostring(curVersion)
-			reasonStr = "Unrecognized PlaceId — hooks not verified"
-		elseif entry.version == nil then
-			targetStr = ("%s (%s)"):format(entry.floor, tostring(curPlaceId))
-			expStr = "UNVERIFIED"
-			detStr = "v" .. tostring(curVersion)
-			reasonStr = "No verified build recorded — anti-cheat may differ"
+			titleStr  = "Unknown Game Place"
+			placeVal  = tostring(curPlaceId)
+			testedVal = "None"
+			curVal    = "v" .. tostring(curVersion)
+			bodyStr   = "This place isn't on our tested list yet.\nSome features might not work properly. Load at your own risk."
+		elseif entry.version == nil and entry.updated == nil then
+			titleStr  = "Unchecked Floor"
+			placeVal  = entry.floor
+			testedVal = "Unchecked"
+			curVal    = "v" .. tostring(curVersion)
+			bodyStr   = "We haven't tested this floor yet.\nSome features might act weird or break. Load at your own risk."
 		else
-			targetStr = ("%s (%s)"):format(entry.floor, tostring(curPlaceId))
-			expStr = "v" .. tostring(entry.version)
-			detStr = "v" .. tostring(curVersion)
-			reasonStr = "Game build changed — anti-cheat/remotes unverified"
+			titleStr  = "Game Just Updated"
+			placeVal  = entry.floor
+			testedVal = entry.version ~= nil and ("v" .. tostring(entry.version)) or "Patch 3.2"
+			curVal    = "v" .. tostring(curVersion)
+			bodyStr   = "This floor got updated and hasn't been checked yet.\nSome features might act weird or break. Load at your own risk."
 		end
 
-		warn(("[Fluffy LinkStart] EXECUTION HALTED | %s | expected %s, got %s | %s"):format(targetStr, expStr, detStr, reasonStr))
+		warn(("[Fluffy LinkStart] Version check | %s (%s) | tested %s, current %s"):format(placeVal, tostring(curPlaceId), testedVal, curVal))
 
 		local guiParent = CoreGui
 		if type(gethui) == "function" then
@@ -168,82 +180,166 @@ do
 		sg.DisplayOrder = 999
 		sg.ResetOnSpawn = false
 		sg.IgnoreGuiInset = true
+		sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		sg:SetAttribute("FluffyOwner", "LinkStart")
 
+		local scrim = Instance.new("Frame")
+		scrim.Size = UDim2.fromScale(1, 1)
+		scrim.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		scrim.BackgroundTransparency = 0.45
+		scrim.BorderSizePixel = 0
+		scrim.Parent = sg
+
 		local card = Instance.new("Frame")
-		card.Size = UDim2.fromOffset(390, 158)
+		card.Size = UDim2.fromOffset(436, 244)
 		card.Position = UDim2.fromScale(0.5, 0.5)
 		card.AnchorPoint = Vector2.new(0.5, 0.5)
-		card.BackgroundColor3 = Color3.fromRGB(10, 11, 14)
+		card.BackgroundColor3 = Color3.fromRGB(19, 21, 26)
 		card.BorderSizePixel = 0
+		card.ClipsDescendants = true
 		card.Parent = sg
+		Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+		local cardStroke = Instance.new("UIStroke", card)
+		cardStroke.Color = Color3.fromRGB(38, 41, 52)
+		cardStroke.Thickness = 1
+		cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = Color3.fromRGB(165, 32, 38)
-		stroke.Thickness = 1.5
-		stroke.Parent = card
+		-- Flat top accent strip
+		local topBar = Instance.new("Frame")
+		topBar.Size = UDim2.new(1, 0, 0, 3)
+		topBar.Position = UDim2.fromOffset(0, 0)
+		topBar.BackgroundColor3 = Color3.fromRGB(217, 56, 72)
+		topBar.BorderSizePixel = 0
+		topBar.Parent = card
 
-		local header = Instance.new("Frame")
-		header.Size = UDim2.new(1, 0, 0, 26)
-		header.BackgroundColor3 = Color3.fromRGB(150, 24, 30)
-		header.BorderSizePixel = 0
-		header.Parent = card
+		-- Eyebrow brand row
+		local dot = Instance.new("Frame")
+		dot.Size = UDim2.fromOffset(6, 6)
+		dot.Position = UDim2.fromOffset(20, 21)
+		dot.BackgroundColor3 = Color3.fromRGB(217, 56, 72)
+		dot.BorderSizePixel = 0
+		dot.Parent = card
+		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+		local brand = Instance.new("TextLabel")
+		brand.Size = UDim2.fromOffset(180, 14)
+		brand.Position = UDim2.fromOffset(32, 17)
+		brand.BackgroundTransparency = 1
+		brand.Font = Enum.Font.GothamMedium
+		brand.TextSize = 11
+		brand.TextXAlignment = Enum.TextXAlignment.Left
+		brand.TextColor3 = Color3.fromRGB(130, 136, 152)
+		brand.Text = "FLUFFY"
+		brand.Parent = card
 
 		local hTitle = Instance.new("TextLabel")
-		hTitle.Size = UDim2.new(1, -16, 1, 0)
-		hTitle.Position = UDim2.fromOffset(10, 0)
+		hTitle.Size = UDim2.new(1, -40, 0, 24)
+		hTitle.Position = UDim2.fromOffset(20, 35)
 		hTitle.BackgroundTransparency = 1
-		hTitle.Font = Enum.Font.Code
-		hTitle.TextSize = 12
+		hTitle.Font = Enum.Font.GothamBold
+		hTitle.TextSize = 18
 		hTitle.TextXAlignment = Enum.TextXAlignment.Left
-		hTitle.TextColor3 = Color3.fromRGB(255, 245, 245)
-		hTitle.Text = "EXECUTION HALTED // VERSION MISMATCH"
-		hTitle.Parent = header
+		hTitle.TextColor3 = Color3.fromRGB(244, 246, 250)
+		hTitle.Text = titleStr
+		hTitle.Parent = card
 
-		local logBox = Instance.new("TextLabel")
-		logBox.Size = UDim2.new(1, -20, 0, 68)
-		logBox.Position = UDim2.fromOffset(10, 36)
-		logBox.BackgroundTransparency = 1
-		logBox.Font = Enum.Font.Code
-		logBox.TextSize = 12
-		logBox.TextWrapped = true
-		logBox.TextXAlignment = Enum.TextXAlignment.Left
-		logBox.TextYAlignment = Enum.TextYAlignment.Top
-		logBox.TextColor3 = Color3.fromRGB(214, 218, 226)
-		logBox.Text = ("TARGET    %s\nEXPECTED  %s  |  DETECTED  %s\nREASON    %s"):format(targetStr, expStr, detStr, reasonStr)
-		logBox.Parent = card
+		-- 3-column stat boxes (PLACE | TESTED | CURRENT)
+		local statsSpec = {
+			{ lbl = "PLACE",   val = placeVal,  col = Color3.fromRGB(242, 244, 248) },
+			{ lbl = "TESTED",  val = testedVal, col = Color3.fromRGB(242, 244, 248) },
+			{ lbl = "CURRENT", val = curVal,    col = Color3.fromRGB(235, 87, 101)  },
+		}
+		for idx, st in ipairs(statsSpec) do
+			local box = Instance.new("Frame")
+			box.Size = UDim2.fromOffset(126, 54)
+			box.Position = UDim2.fromOffset(20 + (idx - 1) * 135, 70)
+			box.BackgroundColor3 = Color3.fromRGB(26, 29, 36)
+			box.BorderSizePixel = 0
+			box.Parent = card
+			Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+			local bs = Instance.new("UIStroke", box)
+			bs.Color = Color3.fromRGB(38, 41, 52)
+			bs.Thickness = 1
+			bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+			local kLbl = Instance.new("TextLabel")
+			kLbl.Size = UDim2.new(1, -20, 0, 14)
+			kLbl.Position = UDim2.fromOffset(10, 9)
+			kLbl.BackgroundTransparency = 1
+			kLbl.Font = Enum.Font.GothamMedium
+			kLbl.TextSize = 10
+			kLbl.TextXAlignment = Enum.TextXAlignment.Left
+			kLbl.TextColor3 = Color3.fromRGB(130, 136, 152)
+			kLbl.Text = st.lbl
+			kLbl.Parent = box
+
+			local vLbl = Instance.new("TextLabel")
+			vLbl.Size = UDim2.new(1, -20, 0, 20)
+			vLbl.Position = UDim2.fromOffset(10, 26)
+			vLbl.BackgroundTransparency = 1
+			vLbl.Font = Enum.Font.GothamBold
+			vLbl.TextSize = 14
+			vLbl.TextXAlignment = Enum.TextXAlignment.Left
+			vLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			vLbl.TextColor3 = st.col
+			vLbl.Text = st.val
+			vLbl.Parent = box
+		end
+
+		local bodyLbl = Instance.new("TextLabel")
+		bodyLbl.Size = UDim2.new(1, -40, 0, 38)
+		bodyLbl.Position = UDim2.fromOffset(20, 137)
+		bodyLbl.BackgroundTransparency = 1
+		bodyLbl.Font = Enum.Font.Gotham
+		bodyLbl.TextSize = 12
+		bodyLbl.LineHeight = 1.25
+		bodyLbl.TextWrapped = true
+		bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
+		bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
+		bodyLbl.TextColor3 = Color3.fromRGB(157, 163, 180)
+		bodyLbl.Text = bodyStr
+		bodyLbl.Parent = card
 
 		local sep = Instance.new("Frame")
-		sep.Size = UDim2.new(1, -20, 0, 1)
-		sep.Position = UDim2.fromOffset(10, 110)
-		sep.BackgroundColor3 = Color3.fromRGB(36, 38, 46)
+		sep.Size = UDim2.new(1, -40, 0, 1)
+		sep.Position = UDim2.fromOffset(20, 184)
+		sep.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
 		sep.BorderSizePixel = 0
 		sep.Parent = card
 
-		local btnAbort = Instance.new("TextButton")
-		btnAbort.Size = UDim2.fromOffset(150, 28)
-		btnAbort.Position = UDim2.fromOffset(10, 120)
-		btnAbort.BackgroundColor3 = Color3.fromRGB(175, 28, 35)
-		btnAbort.BorderSizePixel = 0
-		btnAbort.Font = Enum.Font.Code
-		btnAbort.TextSize = 12
-		btnAbort.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btnAbort.Text = "[ ABORT ]"
-		btnAbort.AutoButtonColor = true
-		btnAbort.Parent = card
-
 		local btnProceed = Instance.new("TextButton")
-		btnProceed.Size = UDim2.fromOffset(160, 28)
-		btnProceed.Position = UDim2.new(1, -170, 0, 120)
-		btnProceed.BackgroundTransparency = 1
+		btnProceed.Size = UDim2.fromOffset(193, 32)
+		btnProceed.Position = UDim2.fromOffset(20, 197)
+		btnProceed.BackgroundColor3 = Color3.fromRGB(28, 31, 39)
 		btnProceed.BorderSizePixel = 0
-		btnProceed.Font = Enum.Font.Code
-		btnProceed.TextSize = 11
-		btnProceed.TextXAlignment = Enum.TextXAlignment.Right
-		btnProceed.TextColor3 = Color3.fromRGB(130, 136, 148)
-		btnProceed.Text = "force load anyway >"
-		btnProceed.AutoButtonColor = true
+		btnProceed.Font = Enum.Font.GothamMedium
+		btnProceed.TextSize = 13
+		btnProceed.TextColor3 = Color3.fromRGB(220, 224, 234)
+		btnProceed.Text = "Load Anyway"
+		btnProceed.AutoButtonColor = false
 		btnProceed.Parent = card
+		Instance.new("UICorner", btnProceed).CornerRadius = UDim.new(0, 6)
+		local procStroke = Instance.new("UIStroke", btnProceed)
+		procStroke.Color = Color3.fromRGB(46, 50, 64)
+		procStroke.Thickness = 1
+		procStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		btnProceed.MouseEnter:Connect(function() btnProceed.BackgroundColor3 = Color3.fromRGB(36, 40, 50) end)
+		btnProceed.MouseLeave:Connect(function() btnProceed.BackgroundColor3 = Color3.fromRGB(28, 31, 39) end)
+
+		local btnAbort = Instance.new("TextButton")
+		btnAbort.Size = UDim2.fromOffset(193, 32)
+		btnAbort.Position = UDim2.fromOffset(223, 197)
+		btnAbort.BackgroundColor3 = Color3.fromRGB(217, 56, 72)
+		btnAbort.BorderSizePixel = 0
+		btnAbort.Font = Enum.Font.GothamBold
+		btnAbort.TextSize = 13
+		btnAbort.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btnAbort.Text = "Cancel"
+		btnAbort.AutoButtonColor = false
+		btnAbort.Parent = card
+		Instance.new("UICorner", btnAbort).CornerRadius = UDim.new(0, 6)
+		btnAbort.MouseEnter:Connect(function() btnAbort.BackgroundColor3 = Color3.fromRGB(232, 70, 86) end)
+		btnAbort.MouseLeave:Connect(function() btnAbort.BackgroundColor3 = Color3.fromRGB(217, 56, 72) end)
 
 		sg.Parent = guiParent
 
@@ -264,7 +360,7 @@ do
 		pcall(function() sg:Destroy() end)
 
 		if decision ~= true then
-			warn("[Fluffy LinkStart] Aborted by user due to version mismatch.")
+			warn("[Fluffy LinkStart] Cancelled by user due to version mismatch.")
 			return
 		end
 	end
@@ -333,7 +429,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.0",
+	Version        = "2.1",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	AllowInstaKill = true,
 	Epoch          = EPOCH,
@@ -2272,6 +2368,7 @@ local function clearSpawnShieldIfActive(ch, tok, abortFn)
 	local curCh = getChar()
 	return not (curCh and curCh:GetAttribute("SpawnShield") == true)
 end
+ClientCtx.clearSpawnShieldIfActive = clearSpawnShieldIfActive
 
 -- NavGlide v2 — Smart NavMesh + Smooth Terrain-Hugging Glide Engine
 local function moveToCFrame(targetCF, speedOpt, abortFn)
@@ -11202,6 +11299,10 @@ do (function()
 							end)
 						end
 						local rem = LS.getRemotes()
+						local chG = getChar()
+						if chG and chG:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+							ClientCtx.clearSpawnShieldIfActive(chG, nil, function() return (not S.quest.enabled) or isGuardPaused() end)
+						end
 						if rem and rem.LifeSkillRequest then
 							pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Gather", node)
 						end
@@ -13854,6 +13955,9 @@ do (function()
 			end
 		end
 		if rem and rem.LifeSkillRequest then
+			if ch and ch:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+				ClientCtx.clearSpawnShieldIfActive(ch, nil, function() return (not S.level.enabled) or isGuardPaused() end)
+			end
 			setFlatFacing(ch, np)
 			pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Gather", node)
 			local deadline = os.clock() + 8.0
@@ -17745,6 +17849,9 @@ do (function()
 				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
 				task.wait(0.16)
 			end
+			if ch:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+				ClientCtx.clearSpawnShieldIfActive(ch, nil, function() return (not S.gather.enabled) or isPlayerUnderMobThreat() end)
+			end
 			local lbl = (spec and spec.label) or tostring(node:GetAttribute("Node") or node.Name)
 			GS.targetLabel = lbl
 			GS.status = "Mining " .. lbl
@@ -18096,6 +18203,9 @@ do (function()
 				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
 				task.wait(0.16)
 			end
+			if ch:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+				ClientCtx.clearSpawnShieldIfActive(ch, nil, function() return (not S.chop.enabled) or isPlayerUnderMobThreat() end)
+			end
 			local lbl = (spec and spec.label) or tostring(node:GetAttribute("Node") or node.Name)
 			CS.targetLabel = lbl
 			CS.status = "Chopping " .. lbl
@@ -18258,6 +18368,9 @@ do (function()
 		if S.fish.autoCast and (os.clock() - fishCastAt) >= 1.75 then
 			hrp = getHRP()
 			if hrp then
+				if ch and ch:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+					ClientCtx.clearSpawnShieldIfActive(ch, nil, function() return not S.fish.enabled end)
+				end
 				if not FS.undergroundActive then
 					ClientCtx.setFlatFacing(ch, waterPt)
 				end

@@ -131,8 +131,8 @@ WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,3,1900.0,-,skipped,No avail
 WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,4,2300.0,Block,requested,-,UNKNOWN
 WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,5,2620.0,-,skipped,No available defense,UNKNOWN
 Dagger,AccelRaid,SkillData,SkillData.luau:1741,1,660.0,Block,requested,-,UNKNOWN
-Dagger,AccelRaid,SkillData,SkillData.luau:1741,2,790.0,-,skipped,No available defense,UNKNOWN
-Dagger,AccelRaid,SkillData,SkillData.luau:1741,3,920.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,2,790.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,3,920.0,-,skipped,Defense cooldown,UNKNOWN
 Dagger,AccelRaid,SkillData,SkillData.luau:1741,4,1050.0,-,skipped,No available defense,UNKNOWN
 Dagger,AccelRaid,SkillData,SkillData.luau:1741,5,1180.0,-,skipped,No available defense,UNKNOWN
 Dagger,AccelRaid,SkillData,SkillData.luau:1741,6,1310.0,-,skipped,No available defense,UNKNOWN
@@ -151,8 +151,8 @@ Spear,DancingSpear,SkillData,SkillData.luau:1628,5,1700.0,-,skipped,No available
 DualBlades,DoubleCircular,SkillData,SkillData.luau:559,1,580.0,Block,requested,-,UNKNOWN
 DualBlades,DoubleCircular,SkillData,SkillData.luau:559,2,760.0,Dodge,requested,Block unavailable,UNKNOWN
 Dagger,FadEdge,SkillData,SkillData.luau:1725,1,550.0,Block,requested,-,UNKNOWN
-Dagger,FadEdge,SkillData,SkillData.luau:1725,2,670.0,-,skipped,No available defense,UNKNOWN
-Dagger,FadEdge,SkillData,SkillData.luau:1725,3,790.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,2,670.0,Dodge,requested,Block unavailable,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,3,790.0,-,skipped,Defense cooldown,UNKNOWN
 Dagger,FadEdge,SkillData,SkillData.luau:1725,4,910.0,-,skipped,No available defense,UNKNOWN
 Katana,Gengetsu,SkillData,SkillData.luau:1516,1,880.0,Block,requested,-,UNKNOWN
 Katana,Gengetsu,SkillData,SkillData.luau:1516,2,1140.0,Dodge,requested,Block unavailable,UNKNOWN
@@ -166,8 +166,8 @@ OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,2,1080.0,Dodge,requ
 OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,3,1280.0,-,skipped,No available defense,UNKNOWN
 OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,4,1480.0,-,skipped,No available defense,UNKNOWN
 OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,1,940.0,Block,requested,-,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,2,1080.0,-,skipped,No available defense,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,3,1220.0,Dodge,requested,Block unavailable,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,2,1080.0,Dodge,requested,Block unavailable,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,3,1220.0,-,skipped,Defense cooldown,UNKNOWN
 OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,4,1360.0,-,skipped,No available defense,UNKNOWN
 OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,5,1500.0,-,skipped,No available defense,UNKNOWN
 OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,6,1640.0,-,skipped,No available defense,UNKNOWN
@@ -212,8 +212,8 @@ Rapier,StarSplash,SkillData,SkillData.luau:380,6,1300.0,-,skipped,No available d
 Rapier,StarSplash,SkillData,SkillData.luau:380,7,1400.0,-,skipped,No available defense,UNKNOWN
 Rapier,StarSplash,SkillData,SkillData.luau:380,8,1500.0,-,skipped,No available defense,UNKNOWN
 DualBlades,StarburstStream,SkillData,SkillData.luau:592,1,920.0,Block,requested,-,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,2,1040.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,3,1160.0,Dodge,requested,Block unavailable,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,2,1040.0,Dodge,requested,Block unavailable,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,3,1160.0,-,skipped,Defense cooldown,UNKNOWN
 DualBlades,StarburstStream,SkillData,SkillData.luau:592,4,1280.0,-,skipped,No available defense,UNKNOWN
 DualBlades,StarburstStream,SkillData,SkillData.luau:592,5,1400.0,-,skipped,No available defense,UNKNOWN
 DualBlades,StarburstStream,SkillData,SkillData.luau:592,6,1520.0,-,skipped,No available defense,UNKNOWN
@@ -262,8 +262,8 @@ Dagger,TriPierce,SkillData,SkillData.luau:1761,1,840.0,Block,requested,-,UNKNOWN
 Dagger,TriPierce,SkillData,SkillData.luau:1761,2,1050.0,Dodge,requested,Block unavailable,UNKNOWN
 Dagger,TriPierce,SkillData,SkillData.luau:1761,3,1320.0,-,skipped,No available defense,UNKNOWN
 Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,1,960.0,Block,requested,-,UNKNOWN
-Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,2,1100.0,-,skipped,No available defense,UNKNOWN
-Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,3,1240.0,Dodge,requested,Block unavailable,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,2,1100.0,Dodge,requested,Block unavailable,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,3,1240.0,-,skipped,Defense cooldown,UNKNOWN
 Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,4,1380.0,-,skipped,No available defense,UNKNOWN
 OneHandedSword,VerticalArc,SkillData,SkillData.luau:160,1,740.0,Block,requested,-,UNKNOWN
 OneHandedSword,VerticalArc,SkillData,SkillData.luau:160,2,1000.0,Dodge,requested,Block unavailable,UNKNOWN

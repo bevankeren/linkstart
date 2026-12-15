@@ -2663,6 +2663,9 @@ do (function()
 				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
 				task.wait(0.16)
 			end
+			if ch:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+				ClientCtx.clearSpawnShieldIfActive(ch, nil, function() return (not S.gather.enabled) or isPlayerUnderMobThreat() end)
+			end
 			local lbl = (spec and spec.label) or tostring(node:GetAttribute("Node") or node.Name)
 			GS.targetLabel = lbl
 			GS.status = "Mining " .. lbl
@@ -3014,6 +3017,9 @@ do (function()
 				pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sheathe", true)
 				task.wait(0.16)
 			end
+			if ch:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+				ClientCtx.clearSpawnShieldIfActive(ch, nil, function() return (not S.chop.enabled) or isPlayerUnderMobThreat() end)
+			end
 			local lbl = (spec and spec.label) or tostring(node:GetAttribute("Node") or node.Name)
 			CS.targetLabel = lbl
 			CS.status = "Chopping " .. lbl
@@ -3176,6 +3182,9 @@ do (function()
 		if S.fish.autoCast and (os.clock() - fishCastAt) >= 1.75 then
 			hrp = getHRP()
 			if hrp then
+				if ch and ch:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+					ClientCtx.clearSpawnShieldIfActive(ch, nil, function() return not S.fish.enabled end)
+				end
 				if not FS.undergroundActive then
 					ClientCtx.setFlatFacing(ch, waterPt)
 				end

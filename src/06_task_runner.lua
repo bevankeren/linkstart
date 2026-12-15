@@ -952,6 +952,10 @@ do (function()
 							end)
 						end
 						local rem = LS.getRemotes()
+						local chG = getChar()
+						if chG and chG:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+							ClientCtx.clearSpawnShieldIfActive(chG, nil, function() return (not S.quest.enabled) or isGuardPaused() end)
+						end
 						if rem and rem.LifeSkillRequest then
 							pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Gather", node)
 						end
@@ -3604,6 +3608,9 @@ do (function()
 			end
 		end
 		if rem and rem.LifeSkillRequest then
+			if ch and ch:GetAttribute("SpawnShield") == true and type(ClientCtx.clearSpawnShieldIfActive) == "function" then
+				ClientCtx.clearSpawnShieldIfActive(ch, nil, function() return (not S.level.enabled) or isGuardPaused() end)
+			end
 			setFlatFacing(ch, np)
 			pcall(rem.LifeSkillRequest.FireServer, rem.LifeSkillRequest, "Gather", node)
 			local deadline = os.clock() + 8.0
