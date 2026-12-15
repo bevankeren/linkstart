@@ -12,6 +12,7 @@ $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
 $SrcDir = Join-Path $Root "src"
 $OutPath = Join-Path $Root "main.lua"
+$FreeOutPath = Join-Path $Root "main_free.lua"
 
 if (-not (Test-Path $SrcDir)) {
     throw "Source directory not found: $SrcDir"
@@ -295,9 +296,43 @@ try {
     }
 }
 
+$BuiltFree = $false
+$FreeBundle = $null
+if ($Bundle -match 'Edition\s*=\s*"Premium"') {
+    $FreeBundle = $Bundle `
+        -replace 'Edition\s*=\s*"Premium"', 'Edition        = "Free"' `
+        -replace 'AllowInstaKill\s*=\s*true', 'AllowInstaKill = false'
+    if ($FreeBundle -eq $Bundle -or $FreeBundle -notmatch 'Edition\s*=\s*"Free"' -or $FreeBundle -notmatch 'AllowInstaKill\s*=\s*false') {
+        throw "Failed to generate Free edition flags for main_free.lua"
+    }
+    $FreeRes = [LuauBlockVerifier]::Check($FreeBundle)
+    if ($FreeRes -ne "OK") {
+        throw "Syntax/block error in bundled main_free.lua: $FreeRes"
+    }
+    $FreeTempPath = Join-Path $Root (".main-free-" + [guid]::NewGuid().ToString("N") + ".tmp")
+    try {
+        [System.IO.File]::WriteAllText($FreeTempPath, $FreeBundle, $Utf8NoBom)
+        if ([System.IO.File]::Exists($FreeOutPath)) {
+            [System.IO.File]::Replace($FreeTempPath, $FreeOutPath, [NullString]::Value)
+        } else {
+            [System.IO.File]::Move($FreeTempPath, $FreeOutPath)
+        }
+        $BuiltFree = $true
+    } finally {
+        if ([System.IO.File]::Exists($FreeTempPath)) {
+            [System.IO.File]::Delete($FreeTempPath)
+        }
+    }
+}
+
 if (-not $Quiet) {
     $TotalLines = ($Bundle -split "`n").Count
     $Kb = [Math]::Round($Bundle.Length / 1024.0, 1)
     Write-Host "[Fluffy LinkStart] Built main.lua: $TotalLines lines ($Kb KB) | Block check: OK"
+    if ($BuiltFree) {
+        $FreeLines = ($FreeBundle -split "`n").Count
+        $FreeKb = [Math]::Round($FreeBundle.Length / 1024.0, 1)
+        Write-Host "[Fluffy LinkStart] Built main_free.lua: $FreeLines lines ($FreeKb KB) | Block check: OK"
+    }
     Write-Host "[Fluffy LinkStart] UI metrics: $ModuleCount modules | $TabCount sub-tabs | $ToggleCount toggles/checkboxes | $DepBoxCount dependency boxes"
 }

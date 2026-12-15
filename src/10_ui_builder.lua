@@ -98,7 +98,7 @@ do (function()
 			ScriptHeartbeatTimeout = 12,
 			GlobalSearch           = true,
 			Footer                 = "",
-			FooterLeft             = "Fluffy · Link Start",
+			FooterLeft             = isFreeEdition and "Fluffy · Link Start Free" or "Fluffy · Link Start",
 			FooterRight            = editionBadge,
 			Size                   = UDim2.fromOffset(900, 520),
 			SideTabsWidth          = 180,
@@ -344,6 +344,144 @@ do (function()
 		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })
 		local modPlayer   = Window:AddTab({ Name = "Player",   Icon = "user",     Description = "Character, safety guards & ESP visuals" })
 		local modSettings = Window:AddTab({ Name = "Settings", Icon = "settings", Description = "Interface, low-power, themes & configs" })
+
+		local isFreeFloorLocked = (ClientCtx.IsFreeFloorLocked == true)
+		local FREE_FLOOR_MSG = ClientCtx.FreeFloorMsg or "Floor 2 and 3 are premium exclusive"
+		local lastFreeLockNotifyAt = -10
+		local function notifyFreeFloorLocked(force)
+			local now = os.clock()
+			if force or (now - lastFreeLockNotifyAt) >= 1.2 then
+				lastFreeLockNotifyAt = now
+				notify("Premium Exclusive", FREE_FLOOR_MSG, 4)
+			end
+		end
+
+		local function wrapLockedButton(rawBtn)
+			if type(rawBtn) ~= "table" then return rawBtn end
+			return setmetatable({}, {
+				__index = function(_, k)
+					if k == "AddButton" then
+						return function(_, opts)
+							local o = {}
+							if type(opts) == "table" then
+								for ok, ov in pairs(opts) do o[ok] = ov end
+							end
+							o.DoubleClick = false
+							o.Func = function() notifyFreeFloorLocked() end
+							local nextBtn = rawBtn.AddButton(rawBtn, o)
+							return wrapLockedButton(nextBtn)
+						end
+					end
+					local v = rawBtn[k]
+					if type(v) == "function" then
+						return function(_, ...) return v(rawBtn, ...) end
+					end
+					return v
+				end,
+			})
+		end
+
+		local function lockContainer(raw)
+			if type(raw) ~= "table" then return raw end
+			return setmetatable({}, {
+				__index = function(_, k)
+					if k == "AddToggle" or k == "AddCheckbox" then
+						return function(_, id, opts)
+							local o = {}
+							if type(opts) == "table" then
+								for ok, ov in pairs(opts) do o[ok] = ov end
+							end
+							o.Default = false
+							o.Tooltip = FREE_FLOOR_MSG
+							if type(o.Text) == "string" and not o.Text:find("[Premium]", 1, true) then
+								o.Text = o.Text .. " [Premium]"
+							end
+							local ctrlRef = nil
+							local reverting = false
+							o.Callback = function(val)
+								if val == true and not reverting then
+									reverting = true
+									notifyFreeFloorLocked()
+									task.defer(function()
+										if ctrlRef and type(ctrlRef.SetValue) == "function" then
+											pcall(ctrlRef.SetValue, ctrlRef, false)
+										end
+										reverting = false
+									end)
+								end
+							end
+							ctrlRef = raw[k](raw, id, o)
+							return ctrlRef
+						end
+					elseif k == "AddButton" then
+						return function(_, opts)
+							local o = {}
+							if type(opts) == "table" then
+								for ok, ov in pairs(opts) do o[ok] = ov end
+							end
+							o.DoubleClick = false
+							o.Tooltip = FREE_FLOOR_MSG
+							o.Func = function() notifyFreeFloorLocked() end
+							local btn = raw.AddButton(raw, o)
+							return wrapLockedButton(btn)
+						end
+					elseif k == "AddDependencyBox" then
+						return function(_, ...)
+							return lockContainer(raw.AddDependencyBox(raw, ...))
+						end
+					end
+					local v = raw[k]
+					if type(v) == "function" then
+						return function(_, ...) return v(raw, ...) end
+					end
+					return v
+				end,
+			})
+		end
+
+		local function wrapFreeFloorModule(rawMod, allowedSubTabs)
+			if not isFreeFloorLocked or type(rawMod) ~= "table" then return rawMod end
+			return setmetatable({}, {
+				__index = function(_, k)
+					if k == "AddSubTab" then
+						return function(_, name, ...)
+							local rawTab = rawMod.AddSubTab(rawMod, name, ...)
+							if allowedSubTabs and allowedSubTabs[name] then
+								return rawTab
+							end
+							return setmetatable({}, {
+								__index = function(_, tk)
+									if tk == "AddGroupbox" then
+										return function(_, gOpts)
+											local gb = rawTab.AddGroupbox(rawTab, gOpts)
+											pcall(gb.AddLabel, gb, FREE_FLOOR_MSG, true)
+											return lockContainer(gb)
+										end
+									end
+									local tv = rawTab[tk]
+									if type(tv) == "function" then
+										return function(_, ...) return tv(rawTab, ...) end
+									end
+									return tv
+								end,
+							})
+						end
+					end
+					local v = rawMod[k]
+					if type(v) == "function" then
+						return function(_, ...) return v(rawMod, ...) end
+					end
+					return v
+				end,
+			})
+		end
+
+		if isFreeFloorLocked then
+			modCombat   = wrapFreeFloorModule(modCombat,   { Farm = true })
+			modWorld    = wrapFreeFloorModule(modWorld,    {})
+			modPlayer   = wrapFreeFloorModule(modPlayer,   {})
+			modSettings = wrapFreeFloorModule(modSettings, { General = true, ["Themes & Configs"] = true })
+		end
 
 		-- ====================================================================
 		-- 1. COMBAT -> FARM
@@ -1823,6 +1961,14 @@ do (function()
 				ClientCtx.syncLowPower()
 			end
 		end))
+
+		if isFreeFloorLocked then
+			task.delay(0.4, function()
+				if isAliveEpoch() then
+					notifyFreeFloorLocked(true)
+				end
+			end)
+		end
 
 		-- ====================================================================
 		-- LIVE HEARTBEAT & TELEMETRY REFRESH (ACTIVE-TAB & DIFF-THROTTLED)
