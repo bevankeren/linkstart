@@ -77,7 +77,7 @@ do (function()
 			end
 		end))
 
-		local isFreeEdition = (ClientCtx.AllowInstaKill == false) or (ClientCtx.Edition == "Free")
+		local isFreeEdition = (ClientCtx.Edition == "Free")
 		local editionBadge  = isFreeEdition and ("v" .. S.version .. " Free") or ("v" .. S.version)
 		local brandLogo = type(ClientCtx.resolveBrandLogo) == "function" and ClientCtx.resolveBrandLogo(false) or nil
 

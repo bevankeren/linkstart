@@ -508,9 +508,8 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.3",
+	Version        = "2.4",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
-	AllowInstaKill = true,
 	Epoch          = EPOCH,
 	Unloading      = false,
 	Unloaded       = false,
@@ -985,7 +984,7 @@ ClientCtx.S = S
 
 -- Free Edition Floor 2 & Floor 3 restriction: Floor 1 stays 100% untouched; Floor 2 & 3 allow Auto Mob Farm only.
 do
-	local isFree = (ClientCtx.AllowInstaKill == false) or (ClientCtx.Edition == "Free")
+	local isFree = (ClientCtx.Edition == "Free")
 	local isFloor2Or3 = (game.PlaceId == 79696697291467) or (game.PlaceId == 95274786237968)
 	ClientCtx.IsFreeEdition = isFree
 	ClientCtx.IsFreeFloorLocked = isFree and isFloor2Or3
@@ -22628,7 +22627,7 @@ do (function()
 			end
 		end))
 
-		local isFreeEdition = (ClientCtx.AllowInstaKill == false) or (ClientCtx.Edition == "Free")
+		local isFreeEdition = (ClientCtx.Edition == "Free")
 		local editionBadge  = isFreeEdition and ("v" .. S.version .. " Free") or ("v" .. S.version)
 		local brandLogo = type(ClientCtx.resolveBrandLogo) == "function" and ClientCtx.resolveBrandLogo(false) or nil
 

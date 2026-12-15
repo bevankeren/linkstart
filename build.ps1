@@ -299,10 +299,8 @@ try {
 $BuiltFree = $false
 $FreeBundle = $null
 if ($Bundle -match 'Edition\s*=\s*"Premium"') {
-    $FreeBundle = $Bundle `
-        -replace 'Edition\s*=\s*"Premium"', 'Edition        = "Free"' `
-        -replace 'AllowInstaKill\s*=\s*true', 'AllowInstaKill = false'
-    if ($FreeBundle -eq $Bundle -or $FreeBundle -notmatch 'Edition\s*=\s*"Free"' -or $FreeBundle -notmatch 'AllowInstaKill\s*=\s*false') {
+    $FreeBundle = $Bundle -replace 'Edition\s*=\s*"Premium"', 'Edition        = "Free"'
+    if ($FreeBundle -eq $Bundle -or $FreeBundle -notmatch 'Edition\s*=\s*"Free"') {
         throw "Failed to generate Free edition flags for main_free.lua"
     }
     $FreeRes = [LuauBlockVerifier]::Check($FreeBundle)
