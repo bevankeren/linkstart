@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.8",
+	Version        = "2.9",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -1806,6 +1806,9 @@ local function isPhantomModel(model)
 	if typeof(model) ~= "Instance" or not model:IsA("Model") then
 		return false
 	end
+	if model:GetAttribute("DevHideOwner") ~= nil or (CollectionService and type(CollectionService.HasTag) == "function" and CollectionService:HasTag(model, "DevHideCharacter")) then
+		return true
+	end
 	local pl = Players:GetPlayerFromCharacter(model)
 	if not pl then
 		local po = LS.shared("PlayerOf")
@@ -1817,7 +1820,7 @@ local function isPhantomModel(model)
 		end
 	end
 	if pl ~= nil then
-		if pl:GetAttribute("Invisible") == true then
+		if pl:GetAttribute("Invisible") == true or pl:GetAttribute("DevHidden") == true then
 			return true
 		end
 		local ss = LS.shared("StatSkills")

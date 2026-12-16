@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.8",
+	Version        = "2.9",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -1806,6 +1806,9 @@ local function isPhantomModel(model)
 	if typeof(model) ~= "Instance" or not model:IsA("Model") then
 		return false
 	end
+	if model:GetAttribute("DevHideOwner") ~= nil or (CollectionService and type(CollectionService.HasTag) == "function" and CollectionService:HasTag(model, "DevHideCharacter")) then
+		return true
+	end
 	local pl = Players:GetPlayerFromCharacter(model)
 	if not pl then
 		local po = LS.shared("PlayerOf")
@@ -1817,7 +1820,7 @@ local function isPhantomModel(model)
 		end
 	end
 	if pl ~= nil then
-		if pl:GetAttribute("Invisible") == true then
+		if pl:GetAttribute("Invisible") == true or pl:GetAttribute("DevHidden") == true then
 			return true
 		end
 		local ss = LS.shared("StatSkills")
@@ -20592,8 +20595,10 @@ do (function()
 		local adm = LS.shared("Admins")
 		if type(adm) == "table" then
 			if adm.allowedAttribute and pl:GetAttribute(adm.allowedAttribute) == true then return tostring(adm.allowedAttribute) end
+			if adm.otherAdminAttribute and pl:GetAttribute(adm.otherAdminAttribute) == true then return tostring(adm.otherAdminAttribute) end
 			if adm.moderatorAttribute and pl:GetAttribute(adm.moderatorAttribute) == true then return tostring(adm.moderatorAttribute) end
 			if type(adm.Ids) == "table" and table.find(adm.Ids, pl.UserId) then return "Admins.Ids" end
+			if type(adm.OtherAdminIds) == "table" and table.find(adm.OtherAdminIds, pl.UserId) then return "Admins.OtherAdminIds" end
 			if type(adm.ModeratorIds) == "table" and table.find(adm.ModeratorIds, pl.UserId) then return "Admins.ModeratorIds" end
 			if type(adm.DevItemKeepers) == "table" and table.find(adm.DevItemKeepers, pl.UserId) then return "Admins.DevItemKeepers" end
 			if type(adm.Announcers) == "table" and table.find(adm.Announcers, pl.UserId) then return "Admins.Announcers" end
@@ -20601,13 +20606,19 @@ do (function()
 				local okP, resP = pcall(adm.permitted, pl)
 				if okP and resP == true then return "Admins.permitted" end
 			end
+			if type(adm.otherAdmin) == "function" then
+				local okO, resO = pcall(adm.otherAdmin, pl)
+				if okO and resO == true then return "Admins.otherAdmin" end
+			end
 			if type(adm.moderator) == "function" then
 				local okM, resM = pcall(adm.moderator, pl)
 				if okM and resM == true then return "Admins.moderator" end
 			end
 		end
+		if pl:GetAttribute("DevHidden") == true then return "DevHidden" end
 		if pl:GetAttribute("GameMaster") == true then return "GameMaster" end
 		if pl:GetAttribute("CmdrAllowed") == true then return "CmdrAllowed" end
+		if pl:GetAttribute("CmdrOtherAdmin") == true then return "CmdrOtherAdmin" end
 		if pl:GetAttribute("CmdrModerator") == true then return "CmdrModerator" end
 		if pl:GetAttribute("Staff") == true then return "Staff" end
 		if pl:GetAttribute("ImmortalAllowed") == true then return "ImmortalAllowed" end
@@ -20668,16 +20679,37 @@ do (function()
 		end
 	end
 
+	-- Track DevHide ('/hide') unparented staff (DevHideClient sets player.Parent = nil after 2s and holds them inside PlayerOf.held!)
+	local hiddenStaffByUid = {} -- [userId] = { pl = PlayerOrStub, reason = string }
+	local function recordHiddenStaff(uid, plObj, reason)
+		uid = tonumber(uid)
+		if not uid or uid == LocalPlayer.UserId then return end
+		local stub = plObj or { Name = "HiddenStaff_" .. tostring(uid), DisplayName = "Hidden Staff", UserId = uid, GetAttribute = function() return nil end }
+		local r = reason or (plObj and getStaffReason(plObj)) or "DevHide"
+		hiddenStaffByUid[uid] = { pl = stub, reason = r }
+		triggerStaffResponse(stub, r)
+	end
+
 	-- Instant 0ms trigger when a Staff player joins or flips admin attributes
 	local function watchPlayerForStaff(pl)
 		if not pl or pl == LocalPlayer then return end
 		local r = getStaffReason(pl)
-		if r then triggerStaffResponse(pl, r) end
-		for _, attr in ipairs({ "GameMaster", "CmdrAllowed", "CmdrModerator", "Staff", "Invisible", "HideBody", "ImmortalAllowed" }) do
+		if r then
+			if pl:GetAttribute("DevHidden") == true then
+				hiddenStaffByUid[pl.UserId] = { pl = pl, reason = r }
+			end
+			triggerStaffResponse(pl, r)
+		end
+		for _, attr in ipairs({ "DevHidden", "GameMaster", "CmdrAllowed", "CmdrOtherAdmin", "CmdrModerator", "Staff", "Invisible", "HideBody", "ImmortalAllowed" }) do
 			regConn(pl:GetAttributeChangedSignal(attr):Connect(function()
 				if not isAliveEpoch() then return end
 				local rr = getStaffReason(pl)
-				if rr then triggerStaffResponse(pl, rr) end
+				if rr then
+					if pl:GetAttribute("DevHidden") == true then
+						hiddenStaffByUid[pl.UserId] = { pl = pl, reason = rr }
+					end
+					triggerStaffResponse(pl, rr)
+				end
 			end))
 		end
 	end
@@ -20687,10 +20719,45 @@ do (function()
 		for _, pl in ipairs(Players:GetPlayers()) do
 			watchPlayerForStaff(pl)
 		end
+		-- Bind DevHideEvent & PlayerOf.Gone so '/hide' staff unparented from Players (Parent = nil) never slip past Staff Guard!
+		local po = LS.shared("PlayerOf")
+		if type(po) == "table" and po.Gone and typeof(po.Gone) == "RBXScriptSignal" then
+			regConn(po.Gone:Connect(function(gonePl)
+				if gonePl and tonumber(gonePl.UserId) then
+					hiddenStaffByUid[tonumber(gonePl.UserId)] = nil
+				end
+			end))
+		end
+		local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+		local dhe = remotes and remotes:FindFirstChild("DevHideEvent")
+		if dhe and dhe:IsA("RemoteEvent") then
+			regConn(dhe.OnClientEvent:Connect(function(op, uid)
+				if not isAliveEpoch() or type(uid) ~= "number" or uid == LocalPlayer.UserId then return end
+				if op == "Hide" then
+					local heldPl = (type(po) == "table" and type(po.byUserId) == "function") and select(2, pcall(po.byUserId, uid)) or Players:GetPlayerByUserId(uid)
+					recordHiddenStaff(uid, heldPl, "DevHide")
+				elseif op == "Left" then
+					hiddenStaffByUid[uid] = nil
+				end
+			end))
+		end
 	end))
 	regConn(Players.PlayerAdded:Connect(function(pl)
 		if not isAliveEpoch() then return end
 		watchPlayerForStaff(pl)
+	end))
+	regConn(Players.PlayerRemoving:Connect(function(pl)
+		if not isAliveEpoch() or not pl then return end
+		local po = LS.shared("PlayerOf")
+		local held = type(po) == "table" and type(po.isHeld) == "function" and select(2, pcall(po.isHeld, pl)) == true
+		if held then
+			local r = getStaffReason(pl) or (pl:GetAttribute("DevHidden") == true and "DevHidden") or nil
+			if r then
+				hiddenStaffByUid[pl.UserId] = { pl = pl, reason = r }
+			end
+		else
+			hiddenStaffByUid[pl.UserId] = nil
+		end
 	end))
 
 	local friendCache = {} -- [userId] = { isFriend = bool, at = os.clock() }
@@ -20744,6 +20811,63 @@ do (function()
 								nearPlayerDist = d
 							end
 						end
+					end
+				end
+			end
+		end
+
+		-- Also check DevHide unparented staff (Player.Parent == nil held inside PlayerOf.held or tagged DevHideCharacter in Workspace!)
+		if S.guard.staffGuard and not staffPl then
+			local po = LS.shared("PlayerOf")
+			if type(po) == "table" and type(po.held) == "function" then
+				local getUpv = (type(debug) == "table" and type(debug.getupvalue) == "function" and debug.getupvalue) or (type(getupvalue) == "function" and getupvalue) or nil
+				if getUpv then
+					local okU, heldTbl = pcall(getUpv, po.held, 1)
+					if okU and type(heldTbl) == "table" then
+						for uid, hPl in pairs(heldTbl) do
+							if hPl and hPl ~= LocalPlayer then
+								local r = getStaffReason(hPl) or "DevHide(PlayerOf)"
+								staffPl, staffReason = hPl, r
+								break
+							elseif type(uid) == "number" and uid ~= LocalPlayer.UserId then
+								recordHiddenStaff(uid, nil, "DevHide(PlayerOf)")
+							end
+						end
+					end
+				end
+				if not staffPl then
+					local adm = LS.shared("Admins")
+					if type(adm) == "table" then
+						for _, listName in ipairs({ "Ids", "OtherAdminIds", "ModeratorIds", "DevItemKeepers", "Announcers" }) do
+							local idList = adm[listName]
+							if type(idList) == "table" then
+								for _, uid in ipairs(idList) do
+									if uid ~= LocalPlayer.UserId then
+										local okH, hPl = pcall(po.held, uid)
+										if okH and hPl ~= nil then
+											staffPl, staffReason = hPl, "DevHide(" .. listName .. ")"
+											break
+										end
+									end
+								end
+							end
+							if staffPl then break end
+						end
+					end
+				end
+			end
+			if not staffPl then
+				for _, m in ipairs(CollectionService:GetTagged("DevHideCharacter")) do
+					local uid = m:GetAttribute("DevHideOwner")
+					if type(uid) == "number" and uid ~= LocalPlayer.UserId then
+						local hPl = (type(po) == "table" and type(po.byUserId) == "function") and select(2, pcall(po.byUserId, uid)) or nil
+						recordHiddenStaff(uid, hPl, "DevHideCharacter")
+					end
+				end
+				for _, rec in pairs(hiddenStaffByUid) do
+					if rec and rec.pl then
+						staffPl, staffReason = rec.pl, rec.reason
+						break
 					end
 				end
 			end
