@@ -162,6 +162,7 @@ do (function()
 	local lastNotifyText = ""
 
 	PE.defendingUntil = 0
+	PE.dodgingUntil   = 0
 	PE.jumpingUntil   = 0
 	PE.activeClash    = false
 	PE.activePin      = false
@@ -707,9 +708,6 @@ do (function()
 
 	local function releaseBlock()
 		lastParrySuccessAt = -10
-		if type(PE._restoreAutoRotate) == "function" then
-			PE._restoreAutoRotate()
-		end
 		if not blockingActive then return end
 		blockingActive = false
 		blockSeqToken = blockSeqToken + 1
@@ -985,15 +983,22 @@ do (function()
 			-- Do NOT fire Feint right before Dodge: Dodge cancels swings natively, whereas Feint adds recovery/desync
 			local isCircleAoe = item.geo and (item.geo.shape == "circle" or item.geo.shape == "ring" or item.geo.shape == "sphere")
 			local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF, isCircleAoe)
-			local ok = pcall(cr.FireServer, cr, "Dodge", dDir)
+			local usedNative = (type(LS.tryNativeDodge) == "function") and LS.tryNativeDodge(char, dDir) or false
+			local ok = usedNative
+			if not usedNative then
+				ok = pcall(cr.FireServer, cr, "Dodge", dDir)
+			end
 			item.localOk = ok
 			if not ok then
 				item.skipReason = "Dodge request failed"
 				return false
 			end
-			LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
+			if not usedNative then
+				LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
+			end
 			nextDodgeAt = now + cc.dodgeCooldown
 			nextDefense = now + 0.20
+			PE.dodgingUntil   = math.max(PE.dodgingUntil or 0, now + cc.dodgeDuration + 0.05)
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
 
 			PE.totalDodges = PE.totalDodges + 1
@@ -1007,7 +1012,7 @@ do (function()
 			return true
 		else
 			captureDefenseState(item, now, pWin, "Block")
-			-- Extend existing guard / handle multi-boss flank BEFORE snapping faceAttacker (so BackstabDodge dot < 0.45 is reachable!)
+			-- Extend existing guard / handle multi-boss flank (BackstabDodge when dot < 0.45)
 			if blockingActive and not item.noAutoParry then
 				local autoWin = item.autoParryWin or cc.autoParry
 				local sameAtt = item.attacker and lastParryAttacker == item.attacker
@@ -1036,15 +1041,22 @@ do (function()
 								captureDefenseState(item, now, dWin, "BackstabDodge")
 								releaseBlock()
 								local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF)
-								local okD = pcall(cr.FireServer, cr, "Dodge", dDir)
+								local usedNativeD = (type(LS.tryNativeDodge) == "function") and LS.tryNativeDodge(char, dDir) or false
+								local okD = usedNativeD
+								if not usedNativeD then
+									okD = pcall(cr.FireServer, cr, "Dodge", dDir)
+								end
 								item.localOk = okD
 								if not okD then
 									item.skipReason = "BackstabDodge request failed"
 									return false
 								else
-									LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
+									if not usedNativeD then
+										LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
+									end
 									nextDodgeAt = now + cc.dodgeCooldown
 									nextDefense = now + 0.14
+									PE.dodgingUntil   = math.max(PE.dodgingUntil or 0, now + cc.dodgeDuration + 0.05)
 									PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
 									PE.totalDodges = PE.totalDodges + 1
 									PE.pushLog("DEF_DDG", attLabel, item.source, { threat = item, animId = item.animId, hb = item.geoSource, dist = item.dist, note = "BackstabDodge" })
@@ -1052,8 +1064,6 @@ do (function()
 									return true
 								end
 							elseif lastParrySuccessAt >= lastParryAt or lastParryHitAt == 0 or now >= (lastParryHitAt + 0.03) then
-								-- Dodge on cooldown & Boss A already parried/passed: snap-face Add/Boss B and immediately issue a fresh parry!
-								hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toAtt2.Unit)
 								lastParryAttacker = item.attacker
 								if (not isUnblockable) and (item.hitAt or now) <= (lastParryAt + cc.parryWindow) then
 									blockReleaseAt = math.max(blockReleaseAt, (item.hitAt or now) + 0.08)
@@ -1062,7 +1072,7 @@ do (function()
 								end
 								releaseBlock()
 							else
-								-- Boss A hasn't landed yet & Dodge on CD: don't turn back on Boss A
+								-- Boss A hasn't landed yet & Dodge on CD: keep current guard on Boss A
 								return false
 							end
 						end
@@ -1086,18 +1096,6 @@ do (function()
 					return false
 				end
 				releaseBlock()
-			end
-
-			-- Snap faceAttacker strictly right before issuing fresh Block(true) so it never sabotages BackstabDodge or Boss A!
-			if S.parry.faceAttacker and not item.anyFacing then
-				local acf = guardOrigin(item)
-				if acf then
-					local toAtt = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
-					if toAtt.Magnitude > 0.2 then
-						if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(hum) end
-						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toAtt.Unit)
-					end
-				end
 			end
 
 			local stunAttr = char:GetAttribute("StunnedUntil")
@@ -3981,7 +3979,6 @@ do (function()
 		end
 
 		if not S.parry.enabled or not isLocalAlive() then
-			if type(PE._restoreAutoRotate) == "function" then PE._restoreAutoRotate() end
 			if next(hitboxParts) then clearHitboxes() end
 			return
 		end
@@ -4143,49 +4140,6 @@ do (function()
 
 		table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
 
-		-- Continuous facing lock (skipped while in Clash/Pin):
-		-- 1) While actively blocking, keep HRP facing lastParryAttacker every frame so nothing turns our back mid-parry.
-		-- 2) Before Block(true) fires, pre-face the soonest imminent parryable attacker (never pre-face jumpOnly/unparryable!).
-		local facingLockedThisFrame = false
-		if S.parry.faceAttacker and (not activeClash) and (not activePin) then
-			local humFace = getHum()
-			if blockingActive and lastParryAttacker then
-				local acfLock = getActorCF(lastParryAttacker)
-				if acfLock then
-					local toLock = Vector3.new(acfLock.Position.X - hrp.Position.X, 0, acfLock.Position.Z - hrp.Position.Z)
-					if toLock.Magnitude > 0.2 then
-						if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(humFace) end
-						facingLockedThisFrame = true
-						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toLock.Unit)
-					end
-				end
-			else
-				local preFaceLead = math.max(0.18, pingComp * 0.45)
-				for _, item in ipairs(queue) do
-					if (not item.jumpOnly) and (not item.unparryable) and (not item.anyFacing) then
-						local pWin = item.serverSynced and parryOpenWindowSrv or parryOpenWindow
-						local eta = item.hitAt - now
-						if eta >= -0.02 and eta <= (pWin + preFaceLead) and threatInside(item, math.max(eta, 0)) then
-							local acfPre = guardOrigin(item)
-							if acfPre then
-								local toPre = Vector3.new(acfPre.Position.X - hrp.Position.X, 0, acfPre.Position.Z - hrp.Position.Z)
-								if toPre.Magnitude > 0.2 then
-									if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(humFace) end
-									facingLockedThisFrame = true
-									hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toPre.Unit)
-									PE.defendingUntil = math.max(PE.defendingUntil or 0, now + preFaceLead + 0.06)
-								end
-							end
-							break
-						end
-					end
-				end
-			end
-		end
-		if not facingLockedThisFrame and not blockingActive then
-			if type(PE._restoreAutoRotate) == "function" then PE._restoreAutoRotate() end
-		end
-
 		local inputSent = false
 		for _, item in ipairs(queue) do
 			if inputSent then
@@ -4217,54 +4171,6 @@ do (function()
 		end
 
 		updateHitboxVisuals(now, parryOpenWindow)
-	end))
-
-	-- Temporarily pause Humanoid.AutoRotate while blocking/pre-facing so pressing S (backing up) without ShiftLock
-	-- cannot flip HRP.LookVector 180° away from the attacker during Roblox's physics step (CombatClient.Predict dot > 0).
-	local autoRotateHum = nil
-	local autoRotateOrig = nil
-	local function restoreAutoRotate()
-		if autoRotateHum then
-			local h, orig = autoRotateHum, autoRotateOrig
-			autoRotateHum, autoRotateOrig = nil, nil
-			if h.Parent and orig ~= nil then
-				pcall(function() h.AutoRotate = orig end)
-			end
-		end
-	end
-	local function lockAutoRotate(hum)
-		if not hum or not hum.Parent then return end
-		if autoRotateHum and autoRotateHum ~= hum then
-			restoreAutoRotate()
-		end
-		if not autoRotateHum then
-			autoRotateHum = hum
-			autoRotateOrig = hum.AutoRotate
-		end
-		if hum.AutoRotate ~= false then
-			pcall(function() hum.AutoRotate = false end)
-		end
-	end
-	PE._lockAutoRotate = lockAutoRotate
-	PE._restoreAutoRotate = restoreAutoRotate
-	regCleanup(restoreAutoRotate)
-
-	-- Reinforce flat attacker-facing on Stepped while blocking so S-key locomotion cannot twist HRP away before server replication
-	regConn(RunService.Stepped:Connect(function()
-		if not isAliveEpoch() or not blockingActive or not S.parry.enabled or not S.parry.faceAttacker then return end
-		if activeClash or activePin or not lastParryAttacker then return end
-		local ch = getChar()
-		local hrp = getHRP(ch)
-		local hum = getHum(ch)
-		if not (hrp and hum and hum.Health > 0) then return end
-		local acfLock = getActorCF(lastParryAttacker)
-		if acfLock then
-			local toLock = Vector3.new(acfLock.Position.X - hrp.Position.X, 0, acfLock.Position.Z - hrp.Position.Z)
-			if toLock.Magnitude > 0.2 then
-				lockAutoRotate(hum)
-				hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toLock.Unit)
-			end
-		end
 	end))
 
 	-- Expose soonest incoming threat ETA so Auto Farm / Auto Leveling holds swings instead of locking out Block/Parry
@@ -4465,7 +4371,7 @@ do (function()
 		table.clear(activeProjectiles)
 		table.clear(rawHandleVel)
 		table.clear(lastSwingCoverage)
-		PE.defendingUntil, PE.jumpingUntil = 0, 0
+		PE.defendingUntil, PE.dodgingUntil, PE.jumpingUntil = 0, 0, 0
 		clearHitboxes()
 		releaseBlock()
 	end

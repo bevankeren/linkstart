@@ -1312,7 +1312,7 @@ do (function()
 				positionMode = S.level.positionMode or "Behind",
 				attackDist   = S.level.attackDist or 2.5,
 				orbitSpeed   = S.level.orbitSpeed or 2.6,
-				attachSpeed  = S.level.attachSpeed or 55,
+				attachSpeed  = S.level.attachSpeed or 30,
 				packAvoid    = true,
 			})
 		end
@@ -4484,7 +4484,7 @@ do (function()
 		if dist <= 0.6 then return true end
 		local inRoom = isInBossRoomNow(hrp)
 		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
-		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80) or safeLongSpd
+		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 30, 14, 80) or safeLongSpd
 		local ms = ClientCtx.MovementStatus
 		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
 			spd = math.min(spd, math.max(22, ms.speedCap))

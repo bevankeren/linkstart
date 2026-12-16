@@ -717,15 +717,19 @@ do (function()
 		local effPosMode = (posOpts and posOpts.positionMode) or S.farm.positionMode or "Front"
 		if effPosMode == "Above" then effPosMode = "Behind" end
 		local effAttackDist = math.max(tonumber(posOpts and posOpts.attackDist) or tonumber(S.farm.attackDist) or 2.0, 0.5)
-		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 55, 14, 80)
+		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 30, 14, 80)
 
 		local pe = ClientCtx.PE
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
 		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
+		local apDodging = pe and type(pe.dodgingUntil) == "number" and now < pe.dodgingUntil
 		local moveDefTail = inBoss and 0.03 or 0.14
 		local apDefending = pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + moveDefTail)
-		if pe and (pe.activeClash == true or pe.activePin == true or apJumping or apDefending) then
-			Combat.status = (pe.activeClash and "Clashing") or (pe.activePin and "Pinned") or (apJumping and "Jumping") or "Defending"
+		if apDodging then
+			setNoclipOwner("Combat", false)
+		end
+		if pe and (pe.activeClash == true or pe.activePin == true or apJumping or apDodging or apDefending) then
+			Combat.status = (pe.activeClash and "Clashing") or (pe.activePin and "Pinned") or (apJumping and "Jumping") or (apDodging and "Dodging") or "Defending"
 			return
 		end
 

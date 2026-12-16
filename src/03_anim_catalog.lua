@@ -53,6 +53,7 @@ do (function()
 		perfectDodges   = 0,
 		totalMisses     = 0,
 		defendingUntil  = 0,
+		dodgingUntil    = 0,
 		jumpingUntil    = 0,
 		activeClash     = false,
 		activePin       = false,

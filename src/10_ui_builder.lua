@@ -628,7 +628,7 @@ do (function()
 				Callback = function(v) S.level.attackDist = v end,
 			})
 			gbL:AddSlider("LevelAttachSpd", {
-				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 55, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s",
+				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 30, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s",
 				Callback = function(v) S.level.attachSpeed = v end,
 			})
 			gbL:AddSlider("LevelTarget", {
@@ -829,7 +829,6 @@ do (function()
 
 			bindFlags(gbL, "ParryAssists", "Assists", S.parry, {
 				{ "Auto Counter", "autoCounter" },
-				{ "Face Attacker", "faceAttacker" },
 			})
 
 			gbL:AddToggle("ParryShowHitboxes", {

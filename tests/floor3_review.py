@@ -17,26 +17,25 @@ exec(cut(HD,'# Fixture leap scaling','lua.execute(code)').replace('2355:2392','2
 code=code.replace('local function noop()', 'local game={PlaceId=95274786237968}\nlocal function noop()')
 code+=r"""
 local nerius='NeriusTheEvilTreant'
-local function facing(key,place,actorName,sign)
+local function facing(key,place,actorName)
  reset()
  game.PlaceId=place
  mob.MobId=actorName
  hrp.CFrame=cf(hrp.Position)
- S.parry.faceAttacker=true
+ local origLook=hrp.CFrame.LookVector
  local center=hrp.Position+vec(0,0,-17)
  handleCombatEvent('AoE',center,21,.08,nil,mob,nil,nil,key)
  local q=queue[1]
  step()
  assert(q.handled and q.plannedAction=='Block' and q.fixedOriginCF.Position==center)
- assert(hrp.CFrame.LookVector.Z*sign>0,'face test '..key..' '..place)
- S.parry.faceAttacker=false
+ assert((hrp.CFrame.LookVector-origLook).Magnitude<1e-6,'auto face attacker must never snap CFrame '..key..' '..place)
 end
 for _,key in ipairs({'RightJab','LeftJab'})do
- facing(key,95274786237968,nerius,1)
- facing(key,2,nerius,-1)
- facing(key,95274786237968,'Other',-1)
+ facing(key,95274786237968,nerius)
+ facing(key,2,nerius)
+ facing(key,95274786237968,'Other')
 end
-facing('Missing',95274786237968,nerius,-1)
+facing('Missing',95274786237968,nerius)
 local function rain(reverse,place,offset,linger,otherActor)
  reset()
  game.PlaceId=place

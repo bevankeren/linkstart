@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.4",
+	Version        = "2.5",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -632,7 +632,7 @@ local S = {
 		selectedZone      = "F1 North Gate",
 		positionMode      = "Front",           -- "Front" | "Behind" | "Orbit" | "Above"
 		attackDist        = 2.0,
-		attachSpeed       = 55,                -- Snappy short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
+		attachSpeed       = 30,                -- Short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
 		hoverOffset       = 0.0,
@@ -665,7 +665,6 @@ local S = {
 		pingWeight        = 0.90,
 		predictVel        = true,
 		hitboxCheck       = true,
-		faceAttacker      = true,
 		parryPlayers      = true,
 		parryMobs         = true,
 		parryFighters     = true,
@@ -715,7 +714,7 @@ local S = {
 		mode              = "Smart (Quests + Mobs)", -- "Smart (Quests + Mobs)" | "Mobs Only"
 		positionMode      = "Behind",                -- Independent from S.farm.positionMode ("Behind" | "Orbit" | "Front")
 		attackDist        = 2.5,                     -- Independent combat attach distance for Auto Leveling
-		attachSpeed       = 55,                      -- Independent combat attach speed for Auto Leveling
+		attachSpeed       = 30,                      -- Independent combat attach speed for Auto Leveling
 		orbitSpeed        = 2.6,                     -- Independent orbit speed when positionMode == "Orbit"
 		targetLevel       = 0,                       -- 0 = current release cap
 		maxMobDelta       = 1,                       -- Max mob level above player level
@@ -1253,18 +1252,226 @@ function LS.playFeintAnim(char, recoverySec)
 	end
 end
 
+local activeRollCancel = nil
+regCleanup(function()
+	if type(activeRollCancel) == "function" then
+		pcall(activeRollCancel)
+		activeRollCancel = nil
+	end
+end)
+
+local function resolveFlatDodgeDir(hrp, dir)
+	if typeof(dir) == "Vector3" then
+		local f = Vector3.new(dir.X, 0, dir.Z)
+		if f.Magnitude > 0.01 then
+			return f.Unit
+		end
+	end
+	if hrp then
+		local lv = -hrp.CFrame.LookVector
+		local f = Vector3.new(lv.X, 0, lv.Z)
+		if f.Magnitude > 0.01 then
+			return f.Unit
+		end
+	end
+	return Vector3.new(0, 0, -1)
+end
+
+-- Invoke CombatClient's own bound DodgeFX.dodge(dir) when available: executes authentic tryDodge
+-- (PoseAnimator.playDodge + plane LinearVelocity dash + DodgeFX.play + sound + CombatRequest("Dodge", dir)).
+function LS.tryNativeDodge(char, dir)
+	if not char or not char.Parent then return false end
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+	if not hrp then return false end
+	local dfx = LS.shared("DodgeFX")
+	if not dfx then
+		local mods = LS.ccMod("Modules")
+		dfx = mods and mods.DodgeFX
+	end
+	if type(dfx) ~= "table" or type(dfx.dodge) ~= "function" then
+		return false
+	end
+	local flatDir = resolveFlatDodgeDir(hrp, dir)
+	local hadLv = {}
+	for _, ch in ipairs(hrp:GetChildren()) do
+		if ch:IsA("LinearVelocity") then
+			hadLv[ch] = true
+		end
+	end
+	local ok = pcall(dfx.dodge, flatDir)
+	if not ok then return false end
+	for _, ch in ipairs(hrp:GetChildren()) do
+		if ch:IsA("LinearVelocity") and not hadLv[ch] then
+			return true
+		end
+	end
+	return false
+end
+
 function LS.playDodgeAnim(char, dir, duration)
 	if not char or not char.Parent then return end
 	local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+	if not hrp then return end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local pa = LS.shared("PoseAnimator")
+	local cc = LS.shared("CombatConfig")
+	local ss = LS.shared("StatSkills")
 	local mods = LS.ccMod("Modules")
+	local dfx = (mods and type(mods.DodgeFX) == "table" and mods.DodgeFX) or LS.shared("DodgeFX")
 	local fb = LS.ccMod("Feedback")
-	local dur = tonumber(duration) or 0.35
-	if mods and type(mods.DodgeFX) == "table" and type(mods.DodgeFX.play) == "function" then
-		pcall(mods.DodgeFX.play, char, dir, dur)
+	local dodgeCfg = (type(cc) == "table" and type(cc.Dodge) == "table") and cc.Dodge or nil
+	local dur = tonumber(duration) or (dodgeCfg and tonumber(dodgeCfg.duration)) or 0.25
+	local flatDir = resolveFlatDodgeDir(hrp, dir)
+
+	if pa and type(pa.playDodge) == "function" then
+		pcall(pa.playDodge, char, flatDir, dur)
 	end
-	if fb and type(fb.sound) == "function" and hrp then
+	if dfx and type(dfx.play) == "function" then
+		pcall(dfx.play, char, flatDir, dur)
+	end
+	if fb and type(fb.sound) == "function" then
 		pcall(fb.sound, "Dodge", hrp.Position)
 	end
+
+	if hrp.Anchored or (hum and hum.Health <= 0) then return end
+	if type(activeRollCancel) == "function" then
+		pcall(activeRollCancel)
+		activeRollCancel = nil
+	end
+
+	local baseSpeed = (dodgeCfg and tonumber(dodgeCfg.speed)) or 57.6
+	local dScale = 1
+	if ss and type(ss.dodgeScale) == "function" then
+		local okS, val = pcall(ss.dodgeScale, LocalPlayer, "DodgeDistance")
+		if okS and type(val) == "number" and val > 0 then dScale = val end
+	end
+	local lScale = 1
+	local leapUntil = LocalPlayer:GetAttribute("LeapClearUntil")
+	local leapScaleAttr = LocalPlayer:GetAttribute("LeapClearScale")
+	if type(leapUntil) == "number" and type(leapScaleAttr) == "number" and Workspace:GetServerTimeNow() <= leapUntil then
+		lScale = math.clamp(leapScaleAttr, 1, 2)
+	end
+	local rollSpeed = baseSpeed * dScale * lScale
+
+	local att = Instance.new("Attachment")
+	att.Parent = hrp
+	local lv = Instance.new("LinearVelocity")
+	lv.Attachment0 = att
+	lv.MaxForce = math.huge
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	lv.PrimaryTangentAxis = Vector3.new(1, 0, 0)
+	lv.SecondaryTangentAxis = Vector3.new(0, 0, 1)
+	lv.PlaneVelocity = Vector2.new(flatDir.X * rollSpeed, flatDir.Z * rollSpeed)
+	lv.Parent = hrp
+
+	if hum then
+		pcall(hum.SetStateEnabled, hum, Enum.HumanoidStateType.Jumping, false)
+		task.delay(dur, function()
+			if hum and hum.Parent then
+				pcall(hum.SetStateEnabled, hum, Enum.HumanoidStateType.Jumping, true)
+			end
+		end)
+	end
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = { char }
+	rp.RespectCanCollide = false
+
+	local jumpVel = 0
+	if hum then
+		jumpVel = hum.UseJumpPower and hum.JumpPower or math.sqrt(2 * Workspace.Gravity * hum.JumpHeight)
+	end
+	local riseCap = math.max(rollSpeed, jumpVel) + 10
+	local startY = hrp.Position.Y
+	local initUpY = math.max(hrp.AssemblyLinearVelocity.Y, 0)
+	local ballisticExtra = (initUpY * initUpY) / (2 * math.max(Workspace.Gravity, 1))
+	local prevPos = hrp.Position
+	local startAt = os.clock()
+	local boatDeck = mods and mods.BoatDeck
+	local stopped = false
+	local hbConn
+
+	local function finishRoll()
+		if stopped then return end
+		stopped = true
+		if hbConn then
+			hbConn:Disconnect()
+			hbConn = nil
+		end
+		pcall(function() lv:Destroy() end)
+		pcall(function() att:Destroy() end)
+		if activeRollCancel == finishRoll then
+			activeRollCancel = nil
+		end
+		if hrp and hrp.Parent and not hrp.Anchored then
+			local settleEnd = os.clock() + 0.35
+			local settleConn
+			settleConn = regConn(RunService.Heartbeat:Connect(function()
+				if not isAliveEpoch() or os.clock() > settleEnd or not hrp.Parent or hrp.Anchored then
+					if settleConn then settleConn:Disconnect(); settleConn = nil end
+					return
+				end
+				local av = hrp.AssemblyLinearVelocity
+				if av.Y > riseCap then
+					hrp.AssemblyLinearVelocity = Vector3.new(av.X, 0, av.Z)
+				end
+			end))
+		end
+	end
+	activeRollCancel = finishRoll
+
+	hbConn = regConn(RunService.Heartbeat:Connect(function(dt)
+		if not isAliveEpoch() then
+			finishRoll()
+			return
+		end
+		local elapsed = os.clock() - startAt
+		local done = stopped or (elapsed >= dur) or (not hrp.Parent) or hrp.Anchored or (hum ~= nil and hum.Health <= 0)
+		if not done and (hrp.Position - prevPos).Magnitude > math.max(rollSpeed * dt * 3, 20) then
+			done = true
+			hrp.AssemblyLinearVelocity = Vector3.zero
+		end
+		prevPos = hrp.Position
+
+		local deckVel = Vector3.zero
+		if boatDeck and type(boatDeck.deckVelocity) == "function" then
+			local okD, dv = pcall(boatDeck.deckVelocity, hrp.Position)
+			if okD and typeof(dv) == "Vector3" then deckVel = dv end
+		end
+		if not done and deckVel.Magnitude > 0.01 then
+			lv.PlaneVelocity = Vector2.new(flatDir.X * rollSpeed + deckVel.X, flatDir.Z * rollSpeed + deckVel.Z)
+		end
+
+		if not done and hrp.Parent then
+			local av = hrp.AssemblyLinearVelocity
+			local maxY = startY + ballisticExtra + 2.5 + rollSpeed * elapsed
+			if av.Y > riseCap or hrp.Position.Y > maxY then
+				done = true
+				hrp.AssemblyLinearVelocity = Vector3.new(av.X, math.min(av.Y, 0), av.Z)
+			end
+		end
+
+		if not done then
+			local hit = Workspace:Spherecast(hrp.Position, 1.2, flatDir * 2.5, rp)
+			local inst = hit and hit.Instance
+			local clientMobs = Workspace:FindFirstChild("ClientMobs")
+			local hitObstacle = inst and (
+				inst.CanCollide
+				or (inst.Parent and inst.Parent:FindFirstChildOfClass("Humanoid") ~= nil)
+				or (clientMobs ~= nil and inst:IsDescendantOf(clientMobs))
+			)
+			if hitObstacle then
+				done = true
+				hrp.AssemblyLinearVelocity = Vector3.new(deckVel.X, hrp.AssemblyLinearVelocity.Y, deckVel.Z)
+			end
+		end
+
+		if done then
+			finishRoll()
+		end
+	end))
 end
 
 function LS.playAttackAnim(char, moveTag, comboIdx)
@@ -2916,9 +3123,11 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 		if endHrp then
 			local pe = ClientCtx.PE
 			local endHum = getHum()
-			local apJumping = (pe and type(pe.jumpingUntil) == "number" and os.clock() < pe.jumpingUntil)
+			local nowEnd = os.clock()
+			local apJumping = (pe and type(pe.jumpingUntil) == "number" and nowEnd < pe.jumpingUntil)
 				or (endHum and (endHum.Jump or endHum:GetState() == Enum.HumanoidStateType.Jumping))
-			if not apJumping then
+			local apDodging = (pe and type(pe.dodgingUntil) == "number" and nowEnd < pe.dodgingUntil)
+			if not apJumping and not apDodging then
 				endHrp.AssemblyLinearVelocity = Vector3.zero
 			end
 		end

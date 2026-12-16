@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.4",
+	Version        = "2.5",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -632,7 +632,7 @@ local S = {
 		selectedZone      = "F1 North Gate",
 		positionMode      = "Front",           -- "Front" | "Behind" | "Orbit" | "Above"
 		attackDist        = 2.0,
-		attachSpeed       = 55,                -- Snappy short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
+		attachSpeed       = 30,                -- Short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
 		hoverOffset       = 0.0,
@@ -665,7 +665,6 @@ local S = {
 		pingWeight        = 0.90,
 		predictVel        = true,
 		hitboxCheck       = true,
-		faceAttacker      = true,
 		parryPlayers      = true,
 		parryMobs         = true,
 		parryFighters     = true,
@@ -715,7 +714,7 @@ local S = {
 		mode              = "Smart (Quests + Mobs)", -- "Smart (Quests + Mobs)" | "Mobs Only"
 		positionMode      = "Behind",                -- Independent from S.farm.positionMode ("Behind" | "Orbit" | "Front")
 		attackDist        = 2.5,                     -- Independent combat attach distance for Auto Leveling
-		attachSpeed       = 55,                      -- Independent combat attach speed for Auto Leveling
+		attachSpeed       = 30,                      -- Independent combat attach speed for Auto Leveling
 		orbitSpeed        = 2.6,                     -- Independent orbit speed when positionMode == "Orbit"
 		targetLevel       = 0,                       -- 0 = current release cap
 		maxMobDelta       = 1,                       -- Max mob level above player level
@@ -1253,18 +1252,226 @@ function LS.playFeintAnim(char, recoverySec)
 	end
 end
 
+local activeRollCancel = nil
+regCleanup(function()
+	if type(activeRollCancel) == "function" then
+		pcall(activeRollCancel)
+		activeRollCancel = nil
+	end
+end)
+
+local function resolveFlatDodgeDir(hrp, dir)
+	if typeof(dir) == "Vector3" then
+		local f = Vector3.new(dir.X, 0, dir.Z)
+		if f.Magnitude > 0.01 then
+			return f.Unit
+		end
+	end
+	if hrp then
+		local lv = -hrp.CFrame.LookVector
+		local f = Vector3.new(lv.X, 0, lv.Z)
+		if f.Magnitude > 0.01 then
+			return f.Unit
+		end
+	end
+	return Vector3.new(0, 0, -1)
+end
+
+-- Invoke CombatClient's own bound DodgeFX.dodge(dir) when available: executes authentic tryDodge
+-- (PoseAnimator.playDodge + plane LinearVelocity dash + DodgeFX.play + sound + CombatRequest("Dodge", dir)).
+function LS.tryNativeDodge(char, dir)
+	if not char or not char.Parent then return false end
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+	if not hrp then return false end
+	local dfx = LS.shared("DodgeFX")
+	if not dfx then
+		local mods = LS.ccMod("Modules")
+		dfx = mods and mods.DodgeFX
+	end
+	if type(dfx) ~= "table" or type(dfx.dodge) ~= "function" then
+		return false
+	end
+	local flatDir = resolveFlatDodgeDir(hrp, dir)
+	local hadLv = {}
+	for _, ch in ipairs(hrp:GetChildren()) do
+		if ch:IsA("LinearVelocity") then
+			hadLv[ch] = true
+		end
+	end
+	local ok = pcall(dfx.dodge, flatDir)
+	if not ok then return false end
+	for _, ch in ipairs(hrp:GetChildren()) do
+		if ch:IsA("LinearVelocity") and not hadLv[ch] then
+			return true
+		end
+	end
+	return false
+end
+
 function LS.playDodgeAnim(char, dir, duration)
 	if not char or not char.Parent then return end
 	local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+	if not hrp then return end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local pa = LS.shared("PoseAnimator")
+	local cc = LS.shared("CombatConfig")
+	local ss = LS.shared("StatSkills")
 	local mods = LS.ccMod("Modules")
+	local dfx = (mods and type(mods.DodgeFX) == "table" and mods.DodgeFX) or LS.shared("DodgeFX")
 	local fb = LS.ccMod("Feedback")
-	local dur = tonumber(duration) or 0.35
-	if mods and type(mods.DodgeFX) == "table" and type(mods.DodgeFX.play) == "function" then
-		pcall(mods.DodgeFX.play, char, dir, dur)
+	local dodgeCfg = (type(cc) == "table" and type(cc.Dodge) == "table") and cc.Dodge or nil
+	local dur = tonumber(duration) or (dodgeCfg and tonumber(dodgeCfg.duration)) or 0.25
+	local flatDir = resolveFlatDodgeDir(hrp, dir)
+
+	if pa and type(pa.playDodge) == "function" then
+		pcall(pa.playDodge, char, flatDir, dur)
 	end
-	if fb and type(fb.sound) == "function" and hrp then
+	if dfx and type(dfx.play) == "function" then
+		pcall(dfx.play, char, flatDir, dur)
+	end
+	if fb and type(fb.sound) == "function" then
 		pcall(fb.sound, "Dodge", hrp.Position)
 	end
+
+	if hrp.Anchored or (hum and hum.Health <= 0) then return end
+	if type(activeRollCancel) == "function" then
+		pcall(activeRollCancel)
+		activeRollCancel = nil
+	end
+
+	local baseSpeed = (dodgeCfg and tonumber(dodgeCfg.speed)) or 57.6
+	local dScale = 1
+	if ss and type(ss.dodgeScale) == "function" then
+		local okS, val = pcall(ss.dodgeScale, LocalPlayer, "DodgeDistance")
+		if okS and type(val) == "number" and val > 0 then dScale = val end
+	end
+	local lScale = 1
+	local leapUntil = LocalPlayer:GetAttribute("LeapClearUntil")
+	local leapScaleAttr = LocalPlayer:GetAttribute("LeapClearScale")
+	if type(leapUntil) == "number" and type(leapScaleAttr) == "number" and Workspace:GetServerTimeNow() <= leapUntil then
+		lScale = math.clamp(leapScaleAttr, 1, 2)
+	end
+	local rollSpeed = baseSpeed * dScale * lScale
+
+	local att = Instance.new("Attachment")
+	att.Parent = hrp
+	local lv = Instance.new("LinearVelocity")
+	lv.Attachment0 = att
+	lv.MaxForce = math.huge
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	lv.PrimaryTangentAxis = Vector3.new(1, 0, 0)
+	lv.SecondaryTangentAxis = Vector3.new(0, 0, 1)
+	lv.PlaneVelocity = Vector2.new(flatDir.X * rollSpeed, flatDir.Z * rollSpeed)
+	lv.Parent = hrp
+
+	if hum then
+		pcall(hum.SetStateEnabled, hum, Enum.HumanoidStateType.Jumping, false)
+		task.delay(dur, function()
+			if hum and hum.Parent then
+				pcall(hum.SetStateEnabled, hum, Enum.HumanoidStateType.Jumping, true)
+			end
+		end)
+	end
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = { char }
+	rp.RespectCanCollide = false
+
+	local jumpVel = 0
+	if hum then
+		jumpVel = hum.UseJumpPower and hum.JumpPower or math.sqrt(2 * Workspace.Gravity * hum.JumpHeight)
+	end
+	local riseCap = math.max(rollSpeed, jumpVel) + 10
+	local startY = hrp.Position.Y
+	local initUpY = math.max(hrp.AssemblyLinearVelocity.Y, 0)
+	local ballisticExtra = (initUpY * initUpY) / (2 * math.max(Workspace.Gravity, 1))
+	local prevPos = hrp.Position
+	local startAt = os.clock()
+	local boatDeck = mods and mods.BoatDeck
+	local stopped = false
+	local hbConn
+
+	local function finishRoll()
+		if stopped then return end
+		stopped = true
+		if hbConn then
+			hbConn:Disconnect()
+			hbConn = nil
+		end
+		pcall(function() lv:Destroy() end)
+		pcall(function() att:Destroy() end)
+		if activeRollCancel == finishRoll then
+			activeRollCancel = nil
+		end
+		if hrp and hrp.Parent and not hrp.Anchored then
+			local settleEnd = os.clock() + 0.35
+			local settleConn
+			settleConn = regConn(RunService.Heartbeat:Connect(function()
+				if not isAliveEpoch() or os.clock() > settleEnd or not hrp.Parent or hrp.Anchored then
+					if settleConn then settleConn:Disconnect(); settleConn = nil end
+					return
+				end
+				local av = hrp.AssemblyLinearVelocity
+				if av.Y > riseCap then
+					hrp.AssemblyLinearVelocity = Vector3.new(av.X, 0, av.Z)
+				end
+			end))
+		end
+	end
+	activeRollCancel = finishRoll
+
+	hbConn = regConn(RunService.Heartbeat:Connect(function(dt)
+		if not isAliveEpoch() then
+			finishRoll()
+			return
+		end
+		local elapsed = os.clock() - startAt
+		local done = stopped or (elapsed >= dur) or (not hrp.Parent) or hrp.Anchored or (hum ~= nil and hum.Health <= 0)
+		if not done and (hrp.Position - prevPos).Magnitude > math.max(rollSpeed * dt * 3, 20) then
+			done = true
+			hrp.AssemblyLinearVelocity = Vector3.zero
+		end
+		prevPos = hrp.Position
+
+		local deckVel = Vector3.zero
+		if boatDeck and type(boatDeck.deckVelocity) == "function" then
+			local okD, dv = pcall(boatDeck.deckVelocity, hrp.Position)
+			if okD and typeof(dv) == "Vector3" then deckVel = dv end
+		end
+		if not done and deckVel.Magnitude > 0.01 then
+			lv.PlaneVelocity = Vector2.new(flatDir.X * rollSpeed + deckVel.X, flatDir.Z * rollSpeed + deckVel.Z)
+		end
+
+		if not done and hrp.Parent then
+			local av = hrp.AssemblyLinearVelocity
+			local maxY = startY + ballisticExtra + 2.5 + rollSpeed * elapsed
+			if av.Y > riseCap or hrp.Position.Y > maxY then
+				done = true
+				hrp.AssemblyLinearVelocity = Vector3.new(av.X, math.min(av.Y, 0), av.Z)
+			end
+		end
+
+		if not done then
+			local hit = Workspace:Spherecast(hrp.Position, 1.2, flatDir * 2.5, rp)
+			local inst = hit and hit.Instance
+			local clientMobs = Workspace:FindFirstChild("ClientMobs")
+			local hitObstacle = inst and (
+				inst.CanCollide
+				or (inst.Parent and inst.Parent:FindFirstChildOfClass("Humanoid") ~= nil)
+				or (clientMobs ~= nil and inst:IsDescendantOf(clientMobs))
+			)
+			if hitObstacle then
+				done = true
+				hrp.AssemblyLinearVelocity = Vector3.new(deckVel.X, hrp.AssemblyLinearVelocity.Y, deckVel.Z)
+			end
+		end
+
+		if done then
+			finishRoll()
+		end
+	end))
 end
 
 function LS.playAttackAnim(char, moveTag, comboIdx)
@@ -2916,9 +3123,11 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 		if endHrp then
 			local pe = ClientCtx.PE
 			local endHum = getHum()
-			local apJumping = (pe and type(pe.jumpingUntil) == "number" and os.clock() < pe.jumpingUntil)
+			local nowEnd = os.clock()
+			local apJumping = (pe and type(pe.jumpingUntil) == "number" and nowEnd < pe.jumpingUntil)
 				or (endHum and (endHum.Jump or endHum:GetState() == Enum.HumanoidStateType.Jumping))
-			if not apJumping then
+			local apDodging = (pe and type(pe.dodgingUntil) == "number" and nowEnd < pe.dodgingUntil)
+			if not apJumping and not apDodging then
 				endHrp.AssemblyLinearVelocity = Vector3.zero
 			end
 		end
@@ -4404,15 +4613,19 @@ do (function()
 		local effPosMode = (posOpts and posOpts.positionMode) or S.farm.positionMode or "Front"
 		if effPosMode == "Above" then effPosMode = "Behind" end
 		local effAttackDist = math.max(tonumber(posOpts and posOpts.attackDist) or tonumber(S.farm.attackDist) or 2.0, 0.5)
-		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 55, 14, 80)
+		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 30, 14, 80)
 
 		local pe = ClientCtx.PE
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
 		local apJumping = pe and type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil
+		local apDodging = pe and type(pe.dodgingUntil) == "number" and now < pe.dodgingUntil
 		local moveDefTail = inBoss and 0.03 or 0.14
 		local apDefending = pe and type(pe.defendingUntil) == "number" and now < (pe.defendingUntil + moveDefTail)
-		if pe and (pe.activeClash == true or pe.activePin == true or apJumping or apDefending) then
-			Combat.status = (pe.activeClash and "Clashing") or (pe.activePin and "Pinned") or (apJumping and "Jumping") or "Defending"
+		if apDodging then
+			setNoclipOwner("Combat", false)
+		end
+		if pe and (pe.activeClash == true or pe.activePin == true or apJumping or apDodging or apDefending) then
+			Combat.status = (pe.activeClash and "Clashing") or (pe.activePin and "Pinned") or (apJumping and "Jumping") or (apDodging and "Dodging") or "Defending"
 			return
 		end
 
@@ -4886,6 +5099,7 @@ do (function()
 		perfectDodges   = 0,
 		totalMisses     = 0,
 		defendingUntil  = 0,
+		dodgingUntil    = 0,
 		jumpingUntil    = 0,
 		activeClash     = false,
 		activePin       = false,
@@ -6065,6 +6279,7 @@ do (function()
 	local lastNotifyText = ""
 
 	PE.defendingUntil = 0
+	PE.dodgingUntil   = 0
 	PE.jumpingUntil   = 0
 	PE.activeClash    = false
 	PE.activePin      = false
@@ -6610,9 +6825,6 @@ do (function()
 
 	local function releaseBlock()
 		lastParrySuccessAt = -10
-		if type(PE._restoreAutoRotate) == "function" then
-			PE._restoreAutoRotate()
-		end
 		if not blockingActive then return end
 		blockingActive = false
 		blockSeqToken = blockSeqToken + 1
@@ -6888,15 +7100,22 @@ do (function()
 			-- Do NOT fire Feint right before Dodge: Dodge cancels swings natively, whereas Feint adds recovery/desync
 			local isCircleAoe = item.geo and (item.geo.shape == "circle" or item.geo.shape == "ring" or item.geo.shape == "sphere")
 			local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF, isCircleAoe)
-			local ok = pcall(cr.FireServer, cr, "Dodge", dDir)
+			local usedNative = (type(LS.tryNativeDodge) == "function") and LS.tryNativeDodge(char, dDir) or false
+			local ok = usedNative
+			if not usedNative then
+				ok = pcall(cr.FireServer, cr, "Dodge", dDir)
+			end
 			item.localOk = ok
 			if not ok then
 				item.skipReason = "Dodge request failed"
 				return false
 			end
-			LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
+			if not usedNative then
+				LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
+			end
 			nextDodgeAt = now + cc.dodgeCooldown
 			nextDefense = now + 0.20
+			PE.dodgingUntil   = math.max(PE.dodgingUntil or 0, now + cc.dodgeDuration + 0.05)
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
 
 			PE.totalDodges = PE.totalDodges + 1
@@ -6910,7 +7129,7 @@ do (function()
 			return true
 		else
 			captureDefenseState(item, now, pWin, "Block")
-			-- Extend existing guard / handle multi-boss flank BEFORE snapping faceAttacker (so BackstabDodge dot < 0.45 is reachable!)
+			-- Extend existing guard / handle multi-boss flank (BackstabDodge when dot < 0.45)
 			if blockingActive and not item.noAutoParry then
 				local autoWin = item.autoParryWin or cc.autoParry
 				local sameAtt = item.attacker and lastParryAttacker == item.attacker
@@ -6939,15 +7158,22 @@ do (function()
 								captureDefenseState(item, now, dWin, "BackstabDodge")
 								releaseBlock()
 								local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF)
-								local okD = pcall(cr.FireServer, cr, "Dodge", dDir)
+								local usedNativeD = (type(LS.tryNativeDodge) == "function") and LS.tryNativeDodge(char, dDir) or false
+								local okD = usedNativeD
+								if not usedNativeD then
+									okD = pcall(cr.FireServer, cr, "Dodge", dDir)
+								end
 								item.localOk = okD
 								if not okD then
 									item.skipReason = "BackstabDodge request failed"
 									return false
 								else
-									LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
+									if not usedNativeD then
+										LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
+									end
 									nextDodgeAt = now + cc.dodgeCooldown
 									nextDefense = now + 0.14
+									PE.dodgingUntil   = math.max(PE.dodgingUntil or 0, now + cc.dodgeDuration + 0.05)
 									PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
 									PE.totalDodges = PE.totalDodges + 1
 									PE.pushLog("DEF_DDG", attLabel, item.source, { threat = item, animId = item.animId, hb = item.geoSource, dist = item.dist, note = "BackstabDodge" })
@@ -6955,8 +7181,6 @@ do (function()
 									return true
 								end
 							elseif lastParrySuccessAt >= lastParryAt or lastParryHitAt == 0 or now >= (lastParryHitAt + 0.03) then
-								-- Dodge on cooldown & Boss A already parried/passed: snap-face Add/Boss B and immediately issue a fresh parry!
-								hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toAtt2.Unit)
 								lastParryAttacker = item.attacker
 								if (not isUnblockable) and (item.hitAt or now) <= (lastParryAt + cc.parryWindow) then
 									blockReleaseAt = math.max(blockReleaseAt, (item.hitAt or now) + 0.08)
@@ -6965,7 +7189,7 @@ do (function()
 								end
 								releaseBlock()
 							else
-								-- Boss A hasn't landed yet & Dodge on CD: don't turn back on Boss A
+								-- Boss A hasn't landed yet & Dodge on CD: keep current guard on Boss A
 								return false
 							end
 						end
@@ -6989,18 +7213,6 @@ do (function()
 					return false
 				end
 				releaseBlock()
-			end
-
-			-- Snap faceAttacker strictly right before issuing fresh Block(true) so it never sabotages BackstabDodge or Boss A!
-			if S.parry.faceAttacker and not item.anyFacing then
-				local acf = guardOrigin(item)
-				if acf then
-					local toAtt = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z)
-					if toAtt.Magnitude > 0.2 then
-						if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(hum) end
-						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toAtt.Unit)
-					end
-				end
 			end
 
 			local stunAttr = char:GetAttribute("StunnedUntil")
@@ -9884,7 +10096,6 @@ do (function()
 		end
 
 		if not S.parry.enabled or not isLocalAlive() then
-			if type(PE._restoreAutoRotate) == "function" then PE._restoreAutoRotate() end
 			if next(hitboxParts) then clearHitboxes() end
 			return
 		end
@@ -10046,49 +10257,6 @@ do (function()
 
 		table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
 
-		-- Continuous facing lock (skipped while in Clash/Pin):
-		-- 1) While actively blocking, keep HRP facing lastParryAttacker every frame so nothing turns our back mid-parry.
-		-- 2) Before Block(true) fires, pre-face the soonest imminent parryable attacker (never pre-face jumpOnly/unparryable!).
-		local facingLockedThisFrame = false
-		if S.parry.faceAttacker and (not activeClash) and (not activePin) then
-			local humFace = getHum()
-			if blockingActive and lastParryAttacker then
-				local acfLock = getActorCF(lastParryAttacker)
-				if acfLock then
-					local toLock = Vector3.new(acfLock.Position.X - hrp.Position.X, 0, acfLock.Position.Z - hrp.Position.Z)
-					if toLock.Magnitude > 0.2 then
-						if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(humFace) end
-						facingLockedThisFrame = true
-						hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toLock.Unit)
-					end
-				end
-			else
-				local preFaceLead = math.max(0.18, pingComp * 0.45)
-				for _, item in ipairs(queue) do
-					if (not item.jumpOnly) and (not item.unparryable) and (not item.anyFacing) then
-						local pWin = item.serverSynced and parryOpenWindowSrv or parryOpenWindow
-						local eta = item.hitAt - now
-						if eta >= -0.02 and eta <= (pWin + preFaceLead) and threatInside(item, math.max(eta, 0)) then
-							local acfPre = guardOrigin(item)
-							if acfPre then
-								local toPre = Vector3.new(acfPre.Position.X - hrp.Position.X, 0, acfPre.Position.Z - hrp.Position.Z)
-								if toPre.Magnitude > 0.2 then
-									if type(PE._lockAutoRotate) == "function" then PE._lockAutoRotate(humFace) end
-									facingLockedThisFrame = true
-									hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toPre.Unit)
-									PE.defendingUntil = math.max(PE.defendingUntil or 0, now + preFaceLead + 0.06)
-								end
-							end
-							break
-						end
-					end
-				end
-			end
-		end
-		if not facingLockedThisFrame and not blockingActive then
-			if type(PE._restoreAutoRotate) == "function" then PE._restoreAutoRotate() end
-		end
-
 		local inputSent = false
 		for _, item in ipairs(queue) do
 			if inputSent then
@@ -10120,54 +10288,6 @@ do (function()
 		end
 
 		updateHitboxVisuals(now, parryOpenWindow)
-	end))
-
-	-- Temporarily pause Humanoid.AutoRotate while blocking/pre-facing so pressing S (backing up) without ShiftLock
-	-- cannot flip HRP.LookVector 180° away from the attacker during Roblox's physics step (CombatClient.Predict dot > 0).
-	local autoRotateHum = nil
-	local autoRotateOrig = nil
-	local function restoreAutoRotate()
-		if autoRotateHum then
-			local h, orig = autoRotateHum, autoRotateOrig
-			autoRotateHum, autoRotateOrig = nil, nil
-			if h.Parent and orig ~= nil then
-				pcall(function() h.AutoRotate = orig end)
-			end
-		end
-	end
-	local function lockAutoRotate(hum)
-		if not hum or not hum.Parent then return end
-		if autoRotateHum and autoRotateHum ~= hum then
-			restoreAutoRotate()
-		end
-		if not autoRotateHum then
-			autoRotateHum = hum
-			autoRotateOrig = hum.AutoRotate
-		end
-		if hum.AutoRotate ~= false then
-			pcall(function() hum.AutoRotate = false end)
-		end
-	end
-	PE._lockAutoRotate = lockAutoRotate
-	PE._restoreAutoRotate = restoreAutoRotate
-	regCleanup(restoreAutoRotate)
-
-	-- Reinforce flat attacker-facing on Stepped while blocking so S-key locomotion cannot twist HRP away before server replication
-	regConn(RunService.Stepped:Connect(function()
-		if not isAliveEpoch() or not blockingActive or not S.parry.enabled or not S.parry.faceAttacker then return end
-		if activeClash or activePin or not lastParryAttacker then return end
-		local ch = getChar()
-		local hrp = getHRP(ch)
-		local hum = getHum(ch)
-		if not (hrp and hum and hum.Health > 0) then return end
-		local acfLock = getActorCF(lastParryAttacker)
-		if acfLock then
-			local toLock = Vector3.new(acfLock.Position.X - hrp.Position.X, 0, acfLock.Position.Z - hrp.Position.Z)
-			if toLock.Magnitude > 0.2 then
-				lockAutoRotate(hum)
-				hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + toLock.Unit)
-			end
-		end
 	end))
 
 	-- Expose soonest incoming threat ETA so Auto Farm / Auto Leveling holds swings instead of locking out Block/Parry
@@ -10368,7 +10488,7 @@ do (function()
 		table.clear(activeProjectiles)
 		table.clear(rawHandleVel)
 		table.clear(lastSwingCoverage)
-		PE.defendingUntil, PE.jumpingUntil = 0, 0
+		PE.defendingUntil, PE.dodgingUntil, PE.jumpingUntil = 0, 0, 0
 		clearHitboxes()
 		releaseBlock()
 	end
@@ -11761,7 +11881,7 @@ do (function()
 				positionMode = S.level.positionMode or "Behind",
 				attackDist   = S.level.attackDist or 2.5,
 				orbitSpeed   = S.level.orbitSpeed or 2.6,
-				attachSpeed  = S.level.attachSpeed or 55,
+				attachSpeed  = S.level.attachSpeed or 30,
 				packAvoid    = true,
 			})
 		end
@@ -14933,7 +15053,7 @@ do (function()
 		if dist <= 0.6 then return true end
 		local inRoom = isInBossRoomNow(hrp)
 		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
-		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 55, 14, 80) or safeLongSpd
+		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 30, 14, 80) or safeLongSpd
 		local ms = ClientCtx.MovementStatus
 		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
 			spd = math.min(spd, math.max(22, ms.speedCap))
@@ -23178,7 +23298,7 @@ do (function()
 				Callback = function(v) S.level.attackDist = v end,
 			})
 			gbL:AddSlider("LevelAttachSpd", {
-				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 55, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s",
+				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 30, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s",
 				Callback = function(v) S.level.attachSpeed = v end,
 			})
 			gbL:AddSlider("LevelTarget", {
@@ -23379,7 +23499,6 @@ do (function()
 
 			bindFlags(gbL, "ParryAssists", "Assists", S.parry, {
 				{ "Auto Counter", "autoCounter" },
-				{ "Face Attacker", "faceAttacker" },
 			})
 
 			gbL:AddToggle("ParryShowHitboxes", {
