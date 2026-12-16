@@ -123,7 +123,7 @@ end
 -- ============================================================================
 do
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1", version = 4472, updated = "2026-12-15T03:37:43.488Z" }, -- Verified live on Link Start [RELEASE!] (Patch 3.2)
+		[126607615038559] = { floor = "Floor 1", version = 4565, updated = "2026-12-16T03:24:15.000Z" }, -- Verified live on Link Start [RELEASE!] (PlaceVersion 4565)
 		[79696697291467]  = { floor = "Floor 2", version = nil,  updated = "2026-12-15T03:39:25.233Z" }, -- Verified Patch 3.2 publish timestamp via MarketplaceService
 		[95274786237968]  = { floor = "Floor 3", version = nil,  updated = "2026-12-15T03:40:10.046Z" }, -- Verified Patch 3.2 publish timestamp via MarketplaceService
 		[79592993776638]  = { floor = "Floor 4", version = nil,  updated = nil },                        -- Unverified PlaceVersion
@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.5",
+	Version        = "2.6",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -653,6 +653,7 @@ local S = {
 	parry = {
 		enabled           = false,
 		mode              = "Smart (Parry+Dodge)", -- "Smart (Parry+Dodge)" | "Parry Only" | "Dodge Only" | "Block Then Dodge"
+		parryChance       = 100,               -- 1..100% activation probability per incoming attack for legit/closet PvP
 		parryEnabled      = true,
 		dodgeEnabled      = true,
 		autoCounter       = false,             -- Auto follow-up attack/skill after parry/flash counter (default OFF)

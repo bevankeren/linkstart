@@ -588,12 +588,36 @@ do (function()
 			end
 		end
 
-		-- RangedData tracks have no victim impact marker. Only Shot supplies the trajectory.
+		-- RangedData, MemoryArts & RockArc tracks have no victim impact marker on Animator (handled via RangedEvent / MemoryToolEvent / Action).
 		local ranged = LS.shared("RangedData")
 		if ranged and ranged.Tools then
 			for _, weapon in pairs(ranged.Tools) do
 				for _, id in pairs(weapon.anims or {}) do
+					local d = extractAnimDigits(id)
+					if d then PE.passiveIds[d] = true end
 					PE.passiveIds[tostring(id)] = true
+				end
+			end
+		end
+		local memArts = LS.shared("MemoryArts")
+		if type(memArts) == "table" then
+			for _, spec in pairs(memArts) do
+				if type(spec) == "table" then
+					for k, v in pairs(spec) do
+						if type(k) == "string" and k:find("ANIM", 1, true) and (type(v) == "string" or type(v) == "number") then
+							local d = extractAnimDigits(v)
+							if d then PE.passiveIds[d] = true end
+						end
+					end
+				end
+			end
+		end
+		local rockArc = LS.shared("RockArc")
+		if type(rockArc) == "table" then
+			for k, v in pairs(rockArc) do
+				if type(k) == "string" and k:find("ANIM", 1, true) and (type(v) == "string" or type(v) == "number") then
+					local d = extractAnimDigits(v)
+					if d then PE.passiveIds[d] = true end
 				end
 			end
 		end
@@ -625,6 +649,9 @@ do (function()
 									width = hw,
 									area  = tonumber(h.area),
 									bolt  = h.bolt,
+									ring  = h.ring,
+									line  = h.line,
+									art   = h.art,
 									cutAt = tonumber(h.cutAt),
 								}
 							end
@@ -634,26 +661,61 @@ do (function()
 						hitList[1] = { at = math.max(mot * 0.5, 0.1), range = maxRng, width = maxWid }
 					end
 					local dashReach = 0
+					local dashThrough = false
 					if type(sk.dash) == "table" then
 						dashReach = (tonumber(sk.dash.speed) or 0) * (tonumber(sk.dash.duration) or 0)
+						dashThrough = (sk.dash.through == true)
 					end
+					if type(sk.dashes) == "table" then
+						local multiReach = 0
+						for _, d in ipairs(sk.dashes) do
+							if type(d) == "table" then
+								multiReach = multiReach + (tonumber(d.speed) or 0) * (tonumber(d.duration) or 0)
+								if d.through == true then dashThrough = true end
+							end
+						end
+						if multiReach > dashReach then
+							dashReach = multiReach
+						end
+					end
+					-- Clipped skill animations (clips.windup / clips.attack) are driven by Action/SkillMotion; mark passive on Animator
+					if type(sk.clips) == "table" then
+						for _, clipVal in pairs(sk.clips) do
+							local cid = (type(clipVal) == "table" and clipVal.id) or clipVal
+							if type(cid) == "string" or type(cid) == "number" then
+								local d = extractAnimDigits(cid)
+								if d then PE.passiveIds[d] = true end
+							end
+						end
+					end
+					-- SkillParts grab skills (e.g. NeriusSkewer: parts="Skewer", grab={range=7,width=6}, MemoryArts.Skewer.GRAB_AT=1.45, TELL="unblockable")
+					local artSpec = (type(sk.parts) == "string" and type(memArts) == "table") and memArts[sk.parts] or nil
+					local grabTbl = type(sk.grab) == "table" and sk.grab or nil
+					local isGrabSkill = (type(artSpec) == "table" and grabTbl ~= nil and type(artSpec.GRAB_AT) == "number")
 					PE.skillById[sid] = {
-						id          = sid,
-						name        = tostring(sk.name or sid),
-						weapon      = sk.weapon,
-						windup      = wu,
-						motion      = mot,
-						postDelay   = tonumber(sk.postDelay) or 0.4,
-						hits        = hitList,
-						range       = maxRng,
-						width       = maxWid,
-						leap        = sk.leap ~= nil,
-						leapCfg     = leapCfg,
-						spin        = sk.spin ~= nil,
-						dashReach   = dashReach,
-						raw         = sk,
-						unblockable = sk.unblockable == true,
-						tell        = sk.tell,
+						id              = sid,
+						name            = tostring(sk.name or sid),
+						weapon          = sk.weapon,
+						windup          = wu,
+						motion          = mot,
+						postDelay       = tonumber(sk.postDelay) or 0.4,
+						hits            = hitList,
+						range           = maxRng,
+						width           = maxWid,
+						leap            = sk.leap ~= nil,
+						leapCfg         = leapCfg,
+						spin            = sk.spin ~= nil,
+						reaim           = sk.reaim == true,
+						dashReach       = dashReach,
+						dashThrough     = dashThrough,
+						isGrabSkill     = isGrabSkill,
+						grabAt          = isGrabSkill and tonumber(artSpec.GRAB_AT) or nil,
+						grabRange       = isGrabSkill and (tonumber(grabTbl.range) or 7) or nil,
+						grabWidth       = isGrabSkill and (tonumber(grabTbl.width) or 6) or nil,
+						grabUnblockable = isGrabSkill and (artSpec.TELL == "unblockable" or sk.unblockable == true) or false,
+						raw             = sk,
+						unblockable     = sk.unblockable == true,
+						tell            = sk.tell,
 					}
 					-- Also register any Animation objects / anim keys inside SkillData
 					if type(sk.anims) == "table" and type(animData) == "table" then
@@ -940,6 +1002,12 @@ do (function()
 				end
 			end
 		else
+			-- Never run unverified heuristic fallbacks (NAME_PROFILE / UNIVERSAL_FALLBACK) on real Player characters!
+			-- 100% of player combat attacks replicate via CombatEvent / RangedEvent / MemoryToolEvent / InventoryEvent;
+			-- player Animator tracks are windup clips, potions, emotes, resting, or locomotion that would otherwise bait early parries.
+			if typeof(actor) == "Instance" and actor:IsA("Model") and Players and type(Players.GetPlayerFromCharacter) == "function" and Players:GetPlayerFromCharacter(actor) ~= nil then
+				return nil
+			end
 			-- Try name profile match for unseen IDs
 			local lower = tostring(animName or ""):lower()
 			local matchedProf = nil

@@ -819,6 +819,14 @@ do (function()
 				Callback = function(v) S.parry.mode = v end,
 			})
 
+			gbL:AddSlider("ParryChance", {
+				Text = "Parry Chance", Default = math.clamp(tonumber(S.parry.parryChance) or 100, 1, 100), Min = 1, Max = 100, Rounding = 0, Suffix = "%",
+				Tooltip = "Activation chance per incoming attack (1-100%) so Auto Parry looks natural/closet in PvP",
+				Callback = function(v)
+					S.parry.parryChance = math.clamp(math.floor((tonumber(v) or 100) + 0.5), 1, 100)
+				end,
+			})
+
 			bindFlags(gbL, "ParryTargets", "Defend Against", S.parry, {
 				{ "Mobs", "parryMobs" },
 				{ "Players", "parryPlayers" },

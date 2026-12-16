@@ -131,139 +131,139 @@ WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,3,1900.0,-,skipped,No avail
 WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,4,2300.0,Block,requested,-,UNKNOWN
 WreckOctopus,CrushingEmbrace,base,MobData.luau:13508,5,2620.0,-,skipped,No available defense,UNKNOWN
 Dagger,AccelRaid,SkillData,SkillData.luau:1741,1,660.0,Block,requested,-,UNKNOWN
-Dagger,AccelRaid,SkillData,SkillData.luau:1741,2,790.0,Dodge,requested,Block unavailable,UNKNOWN
-Dagger,AccelRaid,SkillData,SkillData.luau:1741,3,920.0,-,skipped,Defense cooldown,UNKNOWN
-Dagger,AccelRaid,SkillData,SkillData.luau:1741,4,1050.0,-,skipped,No available defense,UNKNOWN
-Dagger,AccelRaid,SkillData,SkillData.luau:1741,5,1180.0,-,skipped,No available defense,UNKNOWN
-Dagger,AccelRaid,SkillData,SkillData.luau:1741,6,1310.0,-,skipped,No available defense,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,2,790.0,-,held,-,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,3,920.0,-,held,-,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,4,1050.0,-,held,-,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,5,1180.0,-,held,-,UNKNOWN
+Dagger,AccelRaid,SkillData,SkillData.luau:1741,6,1310.0,-,held,-,UNKNOWN
 Greathammer,Aftershock,SkillData,SkillData.luau:835,1,920.0,Block,requested,-,UNKNOWN
 Greathammer,Aftershock,SkillData,SkillData.luau:835,2,1470.0,Dodge,requested,Block unavailable,UNKNOWN
 Dagger,CrossEdge,SkillData,SkillData.luau:1801,1,820.0,Block,requested,-,UNKNOWN
-Dagger,CrossEdge,SkillData,SkillData.luau:1801,2,1020.0,Dodge,requested,Block unavailable,UNKNOWN
-Dagger,CrossEdge,SkillData,SkillData.luau:1801,3,1320.0,-,skipped,No available defense,UNKNOWN
+Dagger,CrossEdge,SkillData,SkillData.luau:1801,2,1020.0,-,held,-,UNKNOWN
+Dagger,CrossEdge,SkillData,SkillData.luau:1801,3,1320.0,-,held,-,UNKNOWN
 Greatsword,Cyclone,SkillData,SkillData.luau:702,1,880.0,Block,requested,-,UNKNOWN
-Greatsword,Cyclone,SkillData,SkillData.luau:702,2,1120.0,Dodge,requested,Block unavailable,UNKNOWN
+Greatsword,Cyclone,SkillData,SkillData.luau:702,2,1120.0,-,held,-,UNKNOWN
 Spear,DancingSpear,SkillData,SkillData.luau:1628,1,820.0,Block,requested,-,UNKNOWN
-Spear,DancingSpear,SkillData,SkillData.luau:1628,2,1040.0,Dodge,requested,Block unavailable,UNKNOWN
-Spear,DancingSpear,SkillData,SkillData.luau:1628,3,1260.0,-,skipped,No available defense,UNKNOWN
-Spear,DancingSpear,SkillData,SkillData.luau:1628,4,1480.0,-,skipped,No available defense,UNKNOWN
-Spear,DancingSpear,SkillData,SkillData.luau:1628,5,1700.0,-,skipped,No available defense,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,2,1040.0,-,held,-,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,3,1260.0,-,held,-,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,4,1480.0,-,held,-,UNKNOWN
+Spear,DancingSpear,SkillData,SkillData.luau:1628,5,1700.0,-,held,-,UNKNOWN
 DualBlades,DoubleCircular,SkillData,SkillData.luau:559,1,580.0,Block,requested,-,UNKNOWN
-DualBlades,DoubleCircular,SkillData,SkillData.luau:559,2,760.0,Dodge,requested,Block unavailable,UNKNOWN
+DualBlades,DoubleCircular,SkillData,SkillData.luau:559,2,760.0,-,held,-,UNKNOWN
 Dagger,FadEdge,SkillData,SkillData.luau:1725,1,550.0,Block,requested,-,UNKNOWN
-Dagger,FadEdge,SkillData,SkillData.luau:1725,2,670.0,Dodge,requested,Block unavailable,UNKNOWN
-Dagger,FadEdge,SkillData,SkillData.luau:1725,3,790.0,-,skipped,Defense cooldown,UNKNOWN
-Dagger,FadEdge,SkillData,SkillData.luau:1725,4,910.0,-,skipped,No available defense,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,2,670.0,-,held,-,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,3,790.0,-,held,-,UNKNOWN
+Dagger,FadEdge,SkillData,SkillData.luau:1725,4,910.0,-,held,-,UNKNOWN
 Katana,Gengetsu,SkillData,SkillData.luau:1516,1,880.0,Block,requested,-,UNKNOWN
-Katana,Gengetsu,SkillData,SkillData.luau:1516,2,1140.0,Dodge,requested,Block unavailable,UNKNOWN
+Katana,Gengetsu,SkillData,SkillData.luau:1516,2,1140.0,-,held,-,UNKNOWN
 Spear,HelicalTwice,SkillData,SkillData.luau:1599,1,560.0,Block,requested,-,UNKNOWN
-Spear,HelicalTwice,SkillData,SkillData.luau:1599,2,720.0,Dodge,requested,Block unavailable,UNKNOWN
+Spear,HelicalTwice,SkillData,SkillData.luau:1599,2,720.0,-,held,-,UNKNOWN
 Katana,Hiougi,SkillData,SkillData.luau:1500,1,720.0,Block,requested,-,UNKNOWN
-Katana,Hiougi,SkillData,SkillData.luau:1500,2,900.0,Dodge,requested,Block unavailable,UNKNOWN
-Katana,Hiougi,SkillData,SkillData.luau:1500,3,1080.0,-,skipped,No available defense,UNKNOWN
+Katana,Hiougi,SkillData,SkillData.luau:1500,2,900.0,-,held,-,UNKNOWN
+Katana,Hiougi,SkillData,SkillData.luau:1500,3,1080.0,-,held,-,UNKNOWN
 OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,1,880.0,Block,requested,-,UNKNOWN
-OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,2,1080.0,Dodge,requested,Block unavailable,UNKNOWN
-OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,3,1280.0,-,skipped,No available defense,UNKNOWN
-OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,4,1480.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,2,1080.0,-,held,-,UNKNOWN
+OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,3,1280.0,-,held,-,UNKNOWN
+OneHandedSword,HorizontalSquare,SkillData,SkillData.luau:216,4,1480.0,-,held,-,UNKNOWN
 OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,1,940.0,Block,requested,-,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,2,1080.0,Dodge,requested,Block unavailable,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,3,1220.0,-,skipped,Defense cooldown,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,4,1360.0,-,skipped,No available defense,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,5,1500.0,-,skipped,No available defense,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,6,1640.0,-,skipped,No available defense,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,7,1780.0,-,skipped,No available defense,UNKNOWN
-OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,8,1920.0,-,skipped,No available defense,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,2,1080.0,-,held,-,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,3,1220.0,-,held,-,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,4,1360.0,-,held,-,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,5,1500.0,-,held,-,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,6,1640.0,-,held,-,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,7,1780.0,-,held,-,UNKNOWN
+OneHandedSword,HowlingOctave,SkillData,SkillData.luau:636,8,1920.0,-,held,-,UNKNOWN
 Greatsword,Maelstrom,SkillData,SkillData.luau:748,1,920.0,Block,requested,-,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,2,1170.0,Dodge,requested,Block unavailable,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,3,1420.0,-,skipped,No available defense,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,4,1670.0,-,skipped,No available defense,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,5,1920.0,Block,requested,-,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,6,2170.0,-,skipped,No available defense,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,7,2420.0,-,skipped,No available defense,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,8,2670.0,-,skipped,No available defense,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,9,2920.0,Dodge,requested,Block unavailable,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,10,3170.0,Block,requested,-,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,11,3420.0,-,skipped,No available defense,UNKNOWN
-Greatsword,Maelstrom,SkillData,SkillData.luau:748,12,3670.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,2,1170.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,3,1420.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,4,1670.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,5,1920.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,6,2170.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,7,2420.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,8,2670.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,9,2920.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,10,3170.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,11,3420.0,-,held,-,UNKNOWN
+Greatsword,Maelstrom,SkillData,SkillData.luau:748,12,3670.0,-,held,-,UNKNOWN
 Dagger,MirageFang,SkillData,SkillData.luau:1877,1,1040.0,Block,requested,-,UNKNOWN
-Dagger,MirageFang,SkillData,SkillData.luau:1877,2,1240.0,Dodge,requested,Block unavailable,UNKNOWN
-Dagger,MirageFang,SkillData,SkillData.luau:1877,3,1510.0,-,skipped,No available defense,UNKNOWN
-Dagger,MirageFang,SkillData,SkillData.luau:1877,4,1700.0,-,skipped,No available defense,UNKNOWN
-Dagger,MirageFang,SkillData,SkillData.luau:1877,5,1850.0,-,skipped,No available defense,UNKNOWN
-Dagger,MirageFang,SkillData,SkillData.luau:1877,6,2180.0,Block,requested,-,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,2,1240.0,-,held,-,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,3,1510.0,-,held,-,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,4,1700.0,-,held,-,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,5,1850.0,-,held,-,UNKNOWN
+Dagger,MirageFang,SkillData,SkillData.luau:1877,6,2180.0,Dodge,requested,Block unavailable,UNKNOWN
 Rapier,MothersRosario,SkillData,SkillData.luau:440,1,990.0,Block,requested,-,UNKNOWN
-Rapier,MothersRosario,SkillData,SkillData.luau:440,2,1240.0,Dodge,requested,Block unavailable,UNKNOWN
-Rapier,MothersRosario,SkillData,SkillData.luau:440,3,1490.0,-,skipped,No available defense,UNKNOWN
-Rapier,MothersRosario,SkillData,SkillData.luau:440,4,1740.0,-,skipped,No available defense,UNKNOWN
-Rapier,MothersRosario,SkillData,SkillData.luau:440,5,1990.0,Block,requested,-,UNKNOWN
-Rapier,MothersRosario,SkillData,SkillData.luau:440,6,2240.0,-,skipped,No available defense,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,2,1240.0,-,held,-,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,3,1490.0,-,held,-,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,4,1740.0,-,held,-,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,5,1990.0,-,held,-,UNKNOWN
+Rapier,MothersRosario,SkillData,SkillData.luau:440,6,2240.0,-,held,-,UNKNOWN
 Medium,NeriusLunge,SkillData,SkillData.luau:1374,1,840.0,Block,requested,-,UNKNOWN
 Medium,NeriusLunge,SkillData,SkillData.luau:1374,2,2020.0,Block,requested,-,UNKNOWN
 Rapier,ParallelSting,SkillData,SkillData.luau:260,1,560.0,Block,requested,-,UNKNOWN
-Rapier,ParallelSting,SkillData,SkillData.luau:260,2,700.0,Dodge,requested,Block unavailable,UNKNOWN
+Rapier,ParallelSting,SkillData,SkillData.luau:260,2,700.0,-,held,-,UNKNOWN
 Dagger,ShadowStitch,SkillData,SkillData.luau:1842,1,960.0,Block,requested,-,UNKNOWN
 Dagger,ShadowStitch,SkillData,SkillData.luau:1842,2,1290.0,Dodge,requested,Block unavailable,UNKNOWN
 Rapier,StarSplash,SkillData,SkillData.luau:380,1,800.0,Block,requested,-,UNKNOWN
-Rapier,StarSplash,SkillData,SkillData.luau:380,2,900.0,-,skipped,No available defense,UNKNOWN
-Rapier,StarSplash,SkillData,SkillData.luau:380,3,1000.0,Dodge,requested,Block unavailable,UNKNOWN
-Rapier,StarSplash,SkillData,SkillData.luau:380,4,1100.0,-,skipped,Defense cooldown,UNKNOWN
-Rapier,StarSplash,SkillData,SkillData.luau:380,5,1200.0,-,skipped,No available defense,UNKNOWN
-Rapier,StarSplash,SkillData,SkillData.luau:380,6,1300.0,-,skipped,No available defense,UNKNOWN
-Rapier,StarSplash,SkillData,SkillData.luau:380,7,1400.0,-,skipped,No available defense,UNKNOWN
-Rapier,StarSplash,SkillData,SkillData.luau:380,8,1500.0,-,skipped,No available defense,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,2,900.0,-,held,-,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,3,1000.0,-,held,-,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,4,1100.0,-,held,-,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,5,1200.0,-,held,-,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,6,1300.0,-,held,-,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,7,1400.0,-,held,-,UNKNOWN
+Rapier,StarSplash,SkillData,SkillData.luau:380,8,1500.0,-,held,-,UNKNOWN
 DualBlades,StarburstStream,SkillData,SkillData.luau:592,1,920.0,Block,requested,-,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,2,1040.0,Dodge,requested,Block unavailable,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,3,1160.0,-,skipped,Defense cooldown,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,4,1280.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,5,1400.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,6,1520.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,7,1640.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,8,1760.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,9,1880.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,10,2000.0,Block,requested,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,2,1040.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,3,1160.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,4,1280.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,5,1400.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,6,1520.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,7,1640.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,8,1760.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,9,1880.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,10,2000.0,-,held,-,UNKNOWN
 DualBlades,StarburstStream,SkillData,SkillData.luau:592,11,2120.0,-,held,-,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,12,2240.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,13,2360.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,14,2480.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,15,2600.0,-,skipped,No available defense,UNKNOWN
-DualBlades,StarburstStream,SkillData,SkillData.luau:592,16,2720.0,-,skipped,No available defense,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,12,2240.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,13,2360.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,14,2480.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,15,2600.0,-,held,-,UNKNOWN
+DualBlades,StarburstStream,SkillData,SkillData.luau:592,16,2720.0,-,held,-,UNKNOWN
 Greatsword,Tempest,SkillData,SkillData.luau:731,1,1000.0,Block,requested,-,UNKNOWN
-Greatsword,Tempest,SkillData,SkillData.luau:731,2,1240.0,Dodge,requested,Block unavailable,UNKNOWN
-Greatsword,Tempest,SkillData,SkillData.luau:731,3,1480.0,-,skipped,No available defense,UNKNOWN
-Greatsword,Tempest,SkillData,SkillData.luau:731,4,1720.0,-,skipped,No available defense,UNKNOWN
+Greatsword,Tempest,SkillData,SkillData.luau:731,2,1240.0,-,held,-,UNKNOWN
+Greatsword,Tempest,SkillData,SkillData.luau:731,3,1480.0,-,held,-,UNKNOWN
+Greatsword,Tempest,SkillData,SkillData.luau:731,4,1720.0,-,held,-,UNKNOWN
 DualBlades,TheEclipse,SkillData,SkillData.luau:609,1,1020.0,Block,requested,-,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,2,1120.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,3,1220.0,Dodge,requested,Block unavailable,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,4,1320.0,-,skipped,Defense cooldown,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,5,1420.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,6,1520.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,7,1620.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,8,1720.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,9,1820.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,10,1920.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,11,2020.0,Block,requested,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,2,1120.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,3,1220.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,4,1320.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,5,1420.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,6,1520.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,7,1620.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,8,1720.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,9,1820.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,10,1920.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,11,2020.0,-,held,-,UNKNOWN
 DualBlades,TheEclipse,SkillData,SkillData.luau:609,12,2120.0,-,held,-,UNKNOWN
 DualBlades,TheEclipse,SkillData,SkillData.luau:609,13,2220.0,-,held,-,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,14,2320.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,15,2420.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,16,2520.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,17,2620.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,18,2720.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,19,2820.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,20,2920.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,21,3020.0,Dodge,requested,Block unavailable,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,22,3120.0,-,skipped,Defense cooldown,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,23,3220.0,Block,requested,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,14,2320.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,15,2420.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,16,2520.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,17,2620.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,18,2720.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,19,2820.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,20,2920.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,21,3020.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,22,3120.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,23,3220.0,-,held,-,UNKNOWN
 DualBlades,TheEclipse,SkillData,SkillData.luau:609,24,3320.0,-,held,-,UNKNOWN
 DualBlades,TheEclipse,SkillData,SkillData.luau:609,25,3420.0,-,held,-,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,26,3520.0,-,skipped,No available defense,UNKNOWN
-DualBlades,TheEclipse,SkillData,SkillData.luau:609,27,3620.0,-,skipped,No available defense,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,26,3520.0,-,held,-,UNKNOWN
+DualBlades,TheEclipse,SkillData,SkillData.luau:609,27,3620.0,-,held,-,UNKNOWN
 Dagger,TriPierce,SkillData,SkillData.luau:1761,1,840.0,Block,requested,-,UNKNOWN
-Dagger,TriPierce,SkillData,SkillData.luau:1761,2,1050.0,Dodge,requested,Block unavailable,UNKNOWN
-Dagger,TriPierce,SkillData,SkillData.luau:1761,3,1320.0,-,skipped,No available defense,UNKNOWN
+Dagger,TriPierce,SkillData,SkillData.luau:1761,2,1050.0,-,held,-,UNKNOWN
+Dagger,TriPierce,SkillData,SkillData.luau:1761,3,1320.0,-,held,-,UNKNOWN
 Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,1,960.0,Block,requested,-,UNKNOWN
-Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,2,1100.0,Dodge,requested,Block unavailable,UNKNOWN
-Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,3,1240.0,-,skipped,Defense cooldown,UNKNOWN
-Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,4,1380.0,-,skipped,No available defense,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,2,1100.0,-,held,-,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,3,1240.0,-,held,-,UNKNOWN
+Katana,Tsumujiguruma,SkillData,SkillData.luau:1550,4,1380.0,-,held,-,UNKNOWN
 OneHandedSword,VerticalArc,SkillData,SkillData.luau:160,1,740.0,Block,requested,-,UNKNOWN
-OneHandedSword,VerticalArc,SkillData,SkillData.luau:160,2,1000.0,Dodge,requested,Block unavailable,UNKNOWN
+OneHandedSword,VerticalArc,SkillData,SkillData.luau:160,2,1000.0,-,held,-,UNKNOWN
