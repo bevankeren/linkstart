@@ -1107,6 +1107,15 @@ do (function()
 			item.skipReason = activeClash and "Clash" or "Pin"
 			return false
 		end
+		-- Execution-time honeypot & stealth re-check (catches StreamingEnabled delayed-replication Phantom clones & mid-swing '/invisible' admins!)
+		if item.attacker and typeof(item.attacker) == "Instance" then
+			if (ClientCtx and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(item.attacker))
+				or (type(isFriendlyOrDead) == "function" and isFriendlyOrDead(item.attacker)) then
+				item.handled = true
+				item.skipReason = "Phantom or invalid attacker"
+				return false
+			end
+		end
 		local char = getChar()
 		local hrp = getHRP(char)
 		local hum = getHum(char)

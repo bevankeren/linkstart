@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.7",
+	Version        = "2.8",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -1798,21 +1798,36 @@ local function isBossModel(mob)
 	return h:GetAttribute("Boss") == true or h:GetAttribute("Miniboss") == true
 end
 
--- Verified against StarterPlayer.StarterPlayerScripts.CombatClient state.unseen (PlaceVersion 3682):
--- CombatService Phantom spawns an invisible non-player character copy with Torso/UpperTorso & Head Transparency >= 0.99.
+-- Verified against StarterPlayer.StarterPlayerScripts.CombatClient state.unseen & StatSkills.hiddenFrom (PlaceVersion 4565):
+-- 1) CombatService Phantom ('phantom' cmd) spawns an invisible non-player character copy (Torso/UpperTorso & Head Transparency >= 0.99).
+-- 2) Under StreamingEnabled, a freshly spawned non-player Phantom clone (not a CFrameValue mob) can arrive in CombatEvent before visible body parts stream in.
+-- 3) Admin '/invisible' (Player Invisible=true) & unrevealed Stealth (HiddenUntil via StatSkills.hiddenFrom) must also never be auto-parried/dodged.
 local function isPhantomModel(model)
 	if typeof(model) ~= "Instance" or not model:IsA("Model") then
 		return false
 	end
-	if Players:GetPlayerFromCharacter(model) ~= nil then
-		return false
-	end
-	local po = LS.shared("PlayerOf")
-	if po and type(po.character) == "function" then
-		local ok, pl = pcall(po.character, model)
-		if ok and pl ~= nil then
-			return false
+	local pl = Players:GetPlayerFromCharacter(model)
+	if not pl then
+		local po = LS.shared("PlayerOf")
+		if po and type(po.character) == "function" then
+			local ok, p2 = pcall(po.character, model)
+			if ok and p2 ~= nil then
+				pl = p2
+			end
 		end
+	end
+	if pl ~= nil then
+		if pl:GetAttribute("Invisible") == true then
+			return true
+		end
+		local ss = LS.shared("StatSkills")
+		if ss and type(ss.hiddenFrom) == "function" then
+			local okH, hidden = pcall(ss.hiddenFrom, LocalPlayer, model)
+			if okH and hidden == true then
+				return true
+			end
+		end
+		return false
 	end
 	local torso = model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
 	local head = model:FindFirstChild("Head")
@@ -1820,6 +1835,20 @@ local function isPhantomModel(model)
 		local torsoInvis = (torso.Transparency >= 0.99) or (torso.LocalTransparencyModifier >= 0.99)
 		local headInvis  = (head.Transparency  >= 0.99) or (head.LocalTransparencyModifier  >= 0.99)
 		if torsoInvis and headInvis then
+			return true
+		end
+		return false
+	end
+	-- StreamingEnabled frame-0 guard on real Roblox Instances: reject unstreamed non-player, non-CFrameValue-mob Models with 0 visible body parts!
+	if type(model) == "userdata" and resolveMobHandle(model) == nil then
+		local hasVisibleBody = false
+		for _, ch in ipairs(model:GetChildren()) do
+			if ch:IsA("BasePart") and ch.Name ~= "HumanoidRootPart" and ch.Transparency < 0.99 and ch.LocalTransparencyModifier < 0.99 then
+				hasVisibleBody = true
+				break
+			end
+		end
+		if not hasVisibleBody then
 			return true
 		end
 	end
@@ -7292,6 +7321,15 @@ do (function()
 		if activeClash or activePin then
 			item.skipReason = activeClash and "Clash" or "Pin"
 			return false
+		end
+		-- Execution-time honeypot & stealth re-check (catches StreamingEnabled delayed-replication Phantom clones & mid-swing '/invisible' admins!)
+		if item.attacker and typeof(item.attacker) == "Instance" then
+			if (ClientCtx and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(item.attacker))
+				or (type(isFriendlyOrDead) == "function" and isFriendlyOrDead(item.attacker)) then
+				item.handled = true
+				item.skipReason = "Phantom or invalid attacker"
+				return false
+			end
 		end
 		local char = getChar()
 		local hrp = getHRP(char)
