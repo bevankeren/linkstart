@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.9",
+	Version        = "3.0",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -6290,6 +6290,8 @@ do (function()
 	local localUnfeintableLockUntil = 0
 	local localHitstunUntil = 0
 	local localGankEscapeUntil = 0
+	local localBlockStunUntil = 0
+	local serverParryReadyAt = 0
 
 	-- Built-in Auto Feint-Cancel state (tracks both manual CombatClient & bot M1/Heavy/Skill windups!)
 	local localAttackKind = nil          -- "m1" | "heavy" | "skill"
@@ -6910,7 +6912,7 @@ do (function()
 				end
 			end
 
-			local function projectAttackerCF(dtMove, dtDash)
+				local function projectAttackerCF(dtMove, dtDash)
 				local shift = S.parry.predictVel and (vel * (dtMove * velScale)) or Vector3.zero
 				if replLagAtt > 0 and toMeUnit then
 					local lagAdv = math.min(closingSpd * replLagAtt, math.max(0, toMeDist - 1.5), 5.0)
@@ -6921,7 +6923,8 @@ do (function()
 				if hasFwd then
 					if S.parry.predictVel and walkSpd > 0 and dtMove > 0.02 then
 						local maxLunge = math.max(0, toMeDist - 2.0)
-						local walkAdv = math.min(walkSpd * dtMove * 0.75, maxLunge)
+						local walkScale = isModelAttacker and 0.90 or 0.75
+						local walkAdv = math.min(walkSpd * dtMove * walkScale, maxLunge)
 						local velFwd = shift:Dot(flatFwd)
 						if walkAdv > velFwd then
 							shift = shift + flatFwd * (walkAdv - velFwd)
@@ -7209,6 +7212,23 @@ do (function()
 		if char:GetAttribute("Sheathed") == true then return false end
 		if typeof(LocalPlayer:GetAttribute("WeaponId")) ~= "string" then return false end
 		if item and (item.relentless or item.deathblow) then return true end
+		local srvParryReady = tonumber(serverParryReadyAt) or 0
+		if nextParryAt == 0 and srvParryReady > 0 then srvParryReady = 0; serverParryReadyAt = 0 end
+		if (srvParryReady - now) > 15 then srvParryReady = 0; serverParryReadyAt = 0 end
+		-- During 1v1 hitstun when server parryCooldown is still burning, only allow plain hold-Block on blockable moves (never on guard-breaking unblockables!)
+		if now < srvParryReady and now >= relentlessUntil then
+			local hitStunEnd = tonumber(localHitstunUntil) or 0
+			local gankEnd = tonumber(localGankEscapeUntil) or 0
+			if (hitStunEnd - now) > 15 then hitStunEnd = 0; localHitstunUntil = 0 end
+			if (gankEnd - now) > 15 then gankEnd = 0; localGankEscapeUntil = 0 end
+			local srvNow = Workspace:GetServerTimeNow()
+			local stunAttr = char:GetAttribute("StunnedUntil")
+			local inOneVOneHitstun = ((type(stunAttr) == "number" and srvNow < stunAttr) or (now < hitStunEnd)) and now >= (gankEnd + 0.05)
+			local isUnblock = item and (item.unblockable == true or item.unparryable == true or item.forceDodge == true)
+			if not inOneVOneHitstun or isUnblock then
+				return false
+			end
+		end
 		if now < nextParryAt and now >= relentlessUntil then return false end
 		return true
 	end
@@ -7217,6 +7237,9 @@ do (function()
 		if not S.parry.dodgeEnabled then return false end
 		if now < nextDodgeAt then return false end
 		if char:GetAttribute("Flying") == true or (LocalPlayer and LocalPlayer:GetAttribute("Flying") == true) then return false end
+		local blkStunEnd = tonumber(localBlockStunUntil) or 0
+		if (blkStunEnd - now) > 15 then blkStunEnd = 0; localBlockStunUntil = 0 end
+		if now < blkStunEnd then return false end
 		-- CombatClient:4437: 1v1 hitstun forbids Dodge unless gank-escape is active (use Block/StunParry instead!)
 		local hitStunEnd = tonumber(localHitstunUntil) or 0
 		local gankEnd = tonumber(localGankEscapeUntil) or 0
@@ -7508,16 +7531,27 @@ do (function()
 			end
 		end
 
-		-- Directional crossParry awareness for PvP & NPC Fighters (without rotating character CFrame):
+		-- Directional crossParry & point-blank cross-up awareness (without rotating character CFrame):
 		-- Server directional Block/Parry requires flatLook:Dot(toThreatUnit) >= Block.crossParry (0.10).
-		-- Against non-boss Model attackers, if retreating with back turned or crossed up by dash-through/PhantomStep behind us,
-		-- roll-dodge instead of eating a failed back-hit (while preserving Dodge cooldown in PvE Boss fights for unparryable hazards).
+		-- 1) Against non-boss Model Fighters/Players AND real non-boss overworld CFrameValue mobs attacking from flank/back,
+		--    roll-dodge instead of eating a failed back-hit (preserving Dodge cooldown in Boss fights for unparryable hazards).
+		-- 2) At ultra-close point-blank PvP melee range (< 3.0 studs), lateral micro-steps or forward step-through flip
+		--    server `from` past crossParry (0.10); roll-dodge cleanly when Dodge is off cooldown!
 		item.flankDodge = nil
 		local attMobH = (typeof(item.attacker) == "Instance" and type(resolveMobHandle) == "function") and resolveMobHandle(item.attacker) or nil
+		local isCFrameMob = typeof(attMobH) == "Instance" and type(attMobH.IsA) == "function" and attMobH:IsA("CFrameValue")
+		local inBossFight = (LocalPlayer ~= nil and LocalPlayer:GetAttribute("BossFight") ~= nil)
 		local isFighterOrPvp = typeof(item.attacker) == "Instance" and type(item.attacker.IsA) == "function" and item.attacker:IsA("Model")
-			and not (typeof(attMobH) == "Instance" and type(attMobH.IsA) == "function" and attMobH:IsA("CFrameValue"))
-			and (LocalPlayer == nil or LocalPlayer:GetAttribute("BossFight") == nil)
-		if isFighterOrPvp and action == "Block" and (not isDeathblow) and (not item.anyFacing) and S.parry.mode ~= "Parry Only" and canDodgeNow(char, now) then
+			and (not isCFrameMob) and (not inBossFight)
+		local isOverworldFlankMob = false
+		if isCFrameMob and (not inBossFight) then
+			local mId = type(attMobH.GetAttribute) == "function" and attMobH:GetAttribute("MobId") or nil
+			local isBossMob = (type(attMobH.GetAttribute) == "function" and attMobH:GetAttribute("Boss") == true)
+				or (ClientCtx and type(ClientCtx.isBossModel) == "function" and ClientCtx.isBossModel(attMobH))
+				or (type(mId) == "string" and (#mId <= 2 or mId == "IllfangTheKoboldLord" or mId == "AsteriusTheThunderKing" or mId == "NeriusTheEvilTreant" or mId == "TheIndolentTreent" or mId == "NatoTheKoboldVanguard" or mId == "NephilaTheHollowfangMatriarch" or mId == "BicepsArchelon"))
+			isOverworldFlankMob = (type(mId) == "string" and #mId > 2 and not isBossMob)
+		end
+		if (isFighterOrPvp or isOverworldFlankMob) and action == "Block" and (not isDeathblow) and (not item.anyFacing) and S.parry.mode ~= "Parry Only" and canDodgeNow(char, now) then
 			local hcf = hrp.CFrame
 			if hrp.Position and hcf and hcf.Position and hcf.LookVector and (hcf.Position - hrp.Position).Magnitude < 0.25 then
 				local flatLook = Vector3.new(hcf.LookVector.X, 0, hcf.LookVector.Z)
@@ -7526,9 +7560,11 @@ do (function()
 					local lookUnit = flatLook.Unit
 					local myPos = hrp.Position
 					local toCur = Vector3.new(tcf.Position.X - myPos.X, 0, tcf.Position.Z - myPos.Z)
-					local minDot = (toCur.Magnitude > 0.25) and lookUnit:Dot(toCur.Unit) or 1.0
-					local isPassThrough = item.geo and (tonumber(item.geo.rearExt) or 0) > 0
-					if isPassThrough and not item.fixedOriginCF and item.attacker then
+					local curDistXZ = toCur.Magnitude
+					local minDot = (curDistXZ > 0.25) and lookUnit:Dot(toCur.Unit) or 1.0
+					local isPassThrough = (item.geo and (tonumber(item.geo.rearExt) or 0) > 0) or (item.geoSource == "SWEPT_CHARGE_TTC")
+					local predDistXZ = curDistXZ
+					if (isPassThrough or isFighterOrPvp) and not item.fixedOriginCF and item.attacker then
 						local dtPred = math.clamp(eta, 0, 0.25)
 						local predShift = S.parry.predictVel and (getActorVel(item.attacker) * dtPred) or Vector3.zero
 						if type(item.dashSchedule) == "table" and tcf.LookVector then
@@ -7545,14 +7581,23 @@ do (function()
 						local myPred = S.parry.predictVel and (myPos + hrp.AssemblyLinearVelocity * (dtPred * 0.80)) or myPos
 						local attPred = tcf.Position + predShift
 						local toPred = Vector3.new(attPred.X - myPred.X, 0, attPred.Z - myPred.Z)
-						if toPred.Magnitude > 0.25 then
+						predDistXZ = toPred.Magnitude
+						if isPassThrough and predDistXZ > 0.25 then
+							minDot = math.min(minDot, lookUnit:Dot(toPred.Unit))
+						elseif isFighterOrPvp and predDistXZ > 0.15 and curDistXZ < 3.5 and (item.dashSchedule == nil) then
 							minDot = math.min(minDot, lookUnit:Dot(toPred.Unit))
 						end
 					end
-					if minDot < ((cc.crossParry or 0.10) + 0.12) then
+					-- Point-blank PvP cross-up protection (curDistXZ < 2.35 or moving inside < 2.85 studs): roll-dodge if off CD!
+					local mySpdXZ = hrp.AssemblyLinearVelocity and Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z).Magnitude or 0
+					local attVel = item.attacker and getActorVel(item.attacker) or Vector3.zero
+					local attSpdXZ = Vector3.new(attVel.X, 0, attVel.Z).Magnitude
+					local pointBlankCrossRisk = isFighterOrPvp and (item.geoSource == "PVP_COMBO" or item.geoSource == "PVP_MOVE" or item.geoSource == "PVP_CHARGED")
+						and (curDistXZ < 2.35 or (curDistXZ < 2.85 and (mySpdXZ > 1.5 or attSpdXZ > 1.5)))
+					if minDot < ((cc.crossParry or 0.10) + 0.12) or pointBlankCrossRisk then
 						action = "Dodge"
 						item.flankDodge = true
-						item.fallback = "Flank angle"
+						item.fallback = pointBlankCrossRisk and (minDot >= ((cc.crossParry or 0.10) + 0.12)) and "Point-blank cross-up" or "Flank angle"
 					end
 				end
 			end
@@ -7566,10 +7611,20 @@ do (function()
 		if action == "Dodge" then
 			captureDefenseState(item, now, dWin, "Dodge")
 			releaseBlock()
-			-- Do NOT fire Feint right before Dodge: Dodge cancels swings natively, whereas Feint adds recovery/desync
+			-- CombatClient:4424,4458: server & tryDodge REJECT Dodge during M1 windup (text_4 == "basic" and now < v31) AND during Heavy Charge (inCritical/flag_3)!
+			-- Must feint M1 windup ("Feint", "m1") or cancel Heavy Charge ("Charge", false) right before Dodge!
+			local feintedDodge = false
+			if localAttackKind == "m1" then
+				feintedDodge = tryFeintCancelBeforeParry(char, cr, now) or false
+			elseif localAttackKind == "heavy" and now < (tonumber(localAttackFeintUntil) or 0) then
+				pcall(cr.FireServer, cr, "Charge", false)
+				localAttackKind = nil
+				localAttackFeintUntil = 0
+				feintedDodge = true
+			end
 			local isCircleAoe = item.geo and (item.geo.shape == "circle" or item.geo.shape == "ring" or item.geo.shape == "sphere")
 			local dDir = computeDodgeDir(char, item.attacker, item.fixedOriginCF, isCircleAoe)
-			local usedNative = (type(LS.tryNativeDodge) == "function") and LS.tryNativeDodge(char, dDir) or false
+			local usedNative = (not feintedDodge) and (type(LS.tryNativeDodge) == "function") and LS.tryNativeDodge(char, dDir) or false
 			local ok = usedNative
 			if not usedNative then
 				ok = pcall(cr.FireServer, cr, "Dodge", dDir)
@@ -7582,7 +7637,8 @@ do (function()
 			if not usedNative then
 				LS.playDodgeAnim(char, dDir, cc.dodgeDuration)
 			end
-			nextDodgeAt = now + cc.dodgeCooldown
+			-- Add +35ms ping-jitter safety margin on Dodge cooldown (prevents 1.79s early packet drops on server!)
+			nextDodgeAt = now + cc.dodgeCooldown + 0.035
 			nextDefense = now + 0.20
 			PE.dodgingUntil   = math.max(PE.dodgingUntil or 0, now + cc.dodgeDuration + 0.05)
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, now + cc.dodgeDuration + 0.05)
@@ -7687,9 +7743,22 @@ do (function()
 			local stunAttr = char:GetAttribute("StunnedUntil")
 			local isAttrStunned = type(stunAttr) == "number" and srvNow < stunAttr
 			local isHitStunned = isAttrStunned or (now < (tonumber(localHitstunUntil) or 0))
-			local feinted = (not isHitStunned) and tryFeintCancelBeforeParry(char, cr, now) or false
-			-- CombatClient:4204 vs 4254: "parry" arg is for StunnedUntil/stagger; normal M1 hitstun sends true with stunnedCooldown!
-			local blockArg = isAttrStunned and "parry" or true
+			local feinted = false
+			if not isHitStunned then
+				if localAttackKind == "heavy" and now < (tonumber(localAttackFeintUntil) or 0) then
+					-- CombatClient:2251: send ("Charge", false) + ("Feint") so server cancels heavy charge cleanly without heavyCooldown drop
+					pcall(cr.FireServer, cr, "Charge", false)
+					feinted = tryFeintCancelBeforeParry(char, cr, now) or true
+					localAttackKind = nil
+					localAttackFeintUntil = 0
+				else
+					feinted = tryFeintCancelBeforeParry(char, cr, now) or false
+				end
+			end
+			local srvParryReady = tonumber(serverParryReadyAt) or 0
+			local isHoldGuardInStun = isHitStunned and (now < srvParryReady) and (now >= relentlessUntil) and (not item.relentless) and (not item.deathblow)
+			-- CombatClient:4204 vs 4254: "parry" arg is for StunnedUntil/stagger; plain hold-block while parryCooldown burns uses "hold"; normal parry sends true!
+			local blockArg = isAttrStunned and "parry" or (isHoldGuardInStun and "hold" or true)
 			local ok = pcall(cr.FireServer, cr, "Block", blockArg)
 			item.localOk = ok
 			if not ok then
@@ -7710,7 +7779,13 @@ do (function()
 
 			blockReleaseAt = math.max(now + holdSec + pingPad * 0.5, (item.hitAt or now) + 0.10 + pingPad)
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, blockReleaseAt)
-			nextParryAt = (now <= relentlessUntil or item.relentless) and now or (now + (isHitStunned and (cc.stunnedCd or cc.parryCooldown) or cc.parryCooldown))
+			if not isHoldGuardInStun then
+				local cdBase = isHitStunned and (cc.stunnedCd or cc.parryCooldown) or cc.parryCooldown
+				-- +35ms ping-jitter margin on regular parries prevents sending parry 3ms early while server parryCooldown is at 1.197s < 1.200s (seq=209->210)!
+				local jitterPad = isAttrStunned and 0 or 0.035
+				nextParryAt = (now <= relentlessUntil or item.relentless) and now or (now + cdBase + (isHitStunned and 0 or jitterPad))
+				serverParryReadyAt = (now <= relentlessUntil or item.relentless) and now or (now + cdBase + jitterPad)
+			end
 			nextDefense = now + 0.12
 			blockSeqToken = blockSeqToken + 1
 			local myTok = blockSeqToken
@@ -7720,7 +7795,7 @@ do (function()
 				animId = item.animId,
 				hb = item.geoSource,
 				dist = item.dist,
-				note = item.isMulti and "MultiParry" or (isHitStunned and "StunParry" or (isDeathblow and "DeathblowParry" or "Parry")),
+				note = item.isMulti and "MultiParry" or (isHoldGuardInStun and "StunGuard" or (isHitStunned and "StunParry" or (isDeathblow and "DeathblowParry" or "Parry"))),
 			})
 			notifyAP("Parry", attLabel, item.source, etaLeft, isDeathblow and "Deathblow" or nil)
 
@@ -8355,9 +8430,11 @@ do (function()
 			if res == "parried" then
 				localHitstunUntil = math.min(localHitstunUntil, now)
 				localGankEscapeUntil = math.min(localGankEscapeUntil, now)
+				localBlockStunUntil = math.min(localBlockStunUntil, now)
 				PE.perfectBlocks = PE.perfectBlocks + 1
 				lastParrySuccessAt = now
 				nextParryAt = 0
+				serverParryReadyAt = 0
 				nextDefense = 0
 				local cc = getCombatConsts()
 				local rel = type(info.relentless) == "number" and info.relentless or cc.relentless
@@ -8492,6 +8569,9 @@ do (function()
 					end)
 				end
 			elseif res == "dodged" then
+				localHitstunUntil = math.min(localHitstunUntil, now)
+				localGankEscapeUntil = math.min(localGankEscapeUntil, now)
+				localBlockStunUntil = math.min(localBlockStunUntil, now)
 				if info.perfect then
 					PE.perfectDodges = PE.perfectDodges + 1
 					PE.pushLog("PERFECT_DODGE", att, info.skill or "Dodge", outcome)
@@ -8500,6 +8580,28 @@ do (function()
 				end
 				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "DODGE", 0) end
 			elseif res == "blocked" then
+				-- CombatClient:6885-6891: plain Block clears 1v1 hitstun, inflicts blockStun (~0.20s), and MUST release guard unless a rapid multi-hit chain follows (prevents C4 GuardBreak ragdoll!)
+				localHitstunUntil = math.min(localHitstunUntil, now)
+				local ccCfg = LS.shared("CombatConfig")
+				local bStun = 0.22
+				if ccCfg and type(ccCfg.blockStunFor) == "function" and typeof(att) == "Instance" then
+					local po = LS.shared("PlayerOf")
+					local plAtt = (po and type(po.character) == "function" and po.character(att)) or (Players and Players:GetPlayerFromCharacter(att))
+					local wTypeAtt = (plAtt and plAtt:GetAttribute("WeaponType")) or att:GetAttribute("WeaponType")
+					local okBs, bsVal = pcall(ccCfg.blockStunFor, wTypeAtt)
+					if okBs and type(bsVal) == "number" then bStun = bsVal end
+				end
+				localBlockStunUntil = math.max(localBlockStunUntil, now + bStun)
+				local hasRapidChain = false
+				for _, q in ipairs(queue) do
+					if not q.handled and q.attacker == att and q.chainMulti == true and not q.unblockable and not q.unparryable and q.hitAt > now and (q.hitAt - now) <= 0.30 then
+						hasRapidChain = true
+						break
+					end
+				end
+				if not hasRapidChain and blockingActive then
+					releaseBlock()
+				end
 				PE.pushLog("BLOCK", att, info.skill or "Block", outcome)
 			elseif res == "hit" then
 				PE.totalMisses = PE.totalMisses + 1
@@ -8511,8 +8613,15 @@ do (function()
 					end
 					if info.interrupted == true then
 						localUnfeintableLockUntil = 0
+						localAttackKind = nil
+						localAttackFeintUntil = 0
 					end
-					-- CombatClient:6953: being hit drops active block on server; recover parry readiness so follow-up C2 can be parried out of hitstun!
+					-- CombatClient:6938-6956: taking a stunned hit cancels local charge & block on server,
+					-- WITHOUT resetting server parryCooldown (`serverParryReadyAt` stays intact while `nextParryAt` allows StunGuard on blockable C2!)
+					if localAttackKind == "heavy" then
+						localAttackKind = nil
+						localAttackFeintUntil = 0
+					end
 					if blockingActive then
 						blockingActive = false
 						blockSeqToken = blockSeqToken + 1
@@ -10493,6 +10602,8 @@ do (function()
 				if type(mv) == "table" then
 					local wu = tonumber(mv.windup) or 0.35
 					local stepPad = math.max(0, tonumber(mv.step) or 0)
+					-- CombatClient:1686-1689 & CombatConfig.LightAttackSlow = 1.0: PvP M1 combos advance at full walk/sprint speed (~18 st/s unless mv.still)!
+					local comboWalkSpd = (mv.still == true) and (tonumber(mv.walkSpeed) or 7) or math.max(tonumber(mv.walkSpeed) or 0, 18)
 					local hitsList = mv.hits or { { at = 0.05, range = 8.5, width = 8.5 } }
 					local ccConsts = getCombatConsts()
 					local castKey = nextCastKey(tostring(weaponType) .. ":C" .. tostring(moveKey))
@@ -10505,8 +10616,9 @@ do (function()
 							source        = tostring(weaponType) .. ":C" .. tostring(moveKey),
 							attackCastKey = castKey,
 							geoSource     = "PVP_COMBO",
-							geo           = { shape = "lane", range = hRng + stepPad, width = hWid, offset = 0 },
+							geo           = { shape = "lane", range = hRng + stepPad, width = hWid, offset = 0, walkSpeed = comboWalkSpd },
 							hitAt         = now + wu + (tonumber(h.at) or 0.05),
+							unblockable   = (mv.unblockable == true) or (tonumber(moveKey) == 4 and #hitsList == 1 and weaponType ~= "Dagger" and weaponType ~= "Rapier"),
 							hitIndex      = idx,
 							isMulti       = idx > 1,
 							chainMulti    = chained,
