@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "2.6",
+	Version        = "2.7",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -6255,41 +6255,59 @@ do (function()
 	local lastParryHitAt = 0
 	local lastParryAttacker = nil
 	local blockSeqToken = 0
+	local localUnfeintableLockUntil = 0
+	local localHitstunUntil = 0
+	local localGankEscapeUntil = 0
 
 	-- Built-in Auto Feint-Cancel state (tracks both manual CombatClient & bot M1/Heavy/Skill windups!)
 	local localAttackKind = nil          -- "m1" | "heavy" | "skill"
 	local localAttackFeintUntil = 0
 	local observed = {}
 	local nextFeintAt = { m1 = 0, heavy = 0, skill = 0 }
+	local checkLocalFeintable = function(nowT, uplinkSec)
+		return (localAttackKind ~= nil) and ((nowT + (uplinkSec or 0)) < localAttackFeintUntil) and (nowT >= (nextFeintAt[localAttackKind] or 0))
+	end
 
 	do
 		local pa = LS.shared("PoseAnimator")
 		if type(pa) == "table" and type(pa.playAction) == "function" and type(pa.windup) == "function" then
 			local origPlayAction = pa.playAction
 			local origWindup = pa.windup
+			local origCharge = type(pa.charge) == "function" and pa.charge or nil
 			local sd = LS.shared("SkillData")
 			local ccMod = LS.shared("CombatConfig")
 			local tol = (ccMod and tonumber(ccMod.TimingTolerance)) or 0.10
 
 			pa.playAction = function(charArg, mv, ...)
+				local extraArgs = { ... }
 				if isAliveEpoch() and charArg == getChar() and type(mv) == "table" then
 					local nowT = os.clock()
+					local isSkill = type(mv.id) == "string" and type(sd) == "table" and sd[mv.id] ~= nil
+					local isHeavy = (not isSkill) and (mv.m2 ~= nil or mv.stepNow == true)
 					observed.at, observed.move = nowT, tostring(mv.id or mv.name or "action")
-					observed.kind = (type(sd) == "table" and mv.id and sd[mv.id]) and "skill" or (mv.m2 ~= nil and "heavy" or "m1")
+					observed.kind = isSkill and "skill" or (isHeavy and "heavy" or "m1")
 					local wu = tonumber(mv.windup) or 0
-					if wu > 0.04 then
-						local h1 = type(mv.hits) == "table" and mv.hits[1]
-						local hitAt = (h1 and tonumber(h1.at)) or tonumber(mv.motion) or 0.05
-						local isSkill = type(mv.id) == "string" and type(sd) == "table" and sd[mv.id] ~= nil
-						local isHeavy = (not isSkill) and (mv.m2 ~= nil)
-						localAttackKind = isSkill and "skill" or (isHeavy and "heavy" or "m1")
-						localAttackFeintUntil = nowT + math.max(wu + hitAt - (tol * 0.5), wu * 0.85)
+					local h1 = type(mv.hits) == "table" and mv.hits[1]
+					local hitAt = (h1 and tonumber(h1.at)) or tonumber(mv.motion) or 0.05
+					if isSkill or isHeavy then
+						-- Committed SkillMotion or released Heavy/RunSlash cannot be feinted (CombatClient:2714,2756)
+						localAttackKind = nil
+						localAttackFeintUntil = 0
+						if (wu + hitAt) > 0.04 then
+							localUnfeintableLockUntil = nowT + wu + hitAt
+						end
+					elseif wu > 0.04 then
+						-- CombatClient:2124: M1 feint window closes strictly at wu - TimingTolerance * 0.5 (without + hitAt)
+						localAttackKind = "m1"
+						localAttackFeintUntil = nowT + math.max(wu - (tol * 0.5), 0)
+						localUnfeintableLockUntil = nowT + wu + hitAt
 					end
 				end
-				return origPlayAction(charArg, mv, ...)
+				return origPlayAction(charArg, mv, table.unpack(extraArgs))
 			end
 
 			pa.windup = function(charArg, sk, ...)
+				local extraArgs = { ... }
 				if isAliveEpoch() and charArg == getChar() and type(sk) == "table" then
 					local nowT = os.clock()
 					observed.at, observed.move, observed.kind = nowT, tostring(sk.id or sk.name or "windup"), "skill"
@@ -6299,18 +6317,35 @@ do (function()
 						localAttackFeintUntil = nowT + wu
 					end
 				end
-				return origWindup(charArg, sk, ...)
+				return origWindup(charArg, sk, table.unpack(extraArgs))
+			end
+
+			if origCharge then
+				pa.charge = function(charArg, ...)
+					local extraArgs = { ... }
+					if isAliveEpoch() and charArg == getChar() then
+						local nowT = os.clock()
+						observed.at, observed.move, observed.kind = nowT, "charge", "heavy"
+						localAttackKind = "heavy"
+						localAttackFeintUntil = nowT + 4.0
+					end
+					return origCharge(charArg, table.unpack(extraArgs))
+				end
 			end
 
 			regCleanup(function()
 				if pa.playAction ~= origPlayAction then pa.playAction = origPlayAction end
 				if pa.windup ~= origWindup then pa.windup = origWindup end
+				if origCharge and pa.charge ~= origCharge then pa.charge = origCharge end
 			end)
 		end
 	end
 
 	local function tryFeintCancelBeforeParry(char, cr, now)
-		if not localAttackKind or now >= localAttackFeintUntil then return false end
+		if not localAttackKind then return false end
+		local pSec = (type(getLivePingSec) == "function") and getLivePingSec() or getPingSec()
+		local uplink = math.clamp((tonumber(pSec) or 0.05) * 0.5, 0.01, 0.25)
+		if (now + uplink) >= localAttackFeintUntil then return false end
 		local kind = localAttackKind
 		if now < (nextFeintAt[kind] or 0) then return false end
 
@@ -6320,6 +6355,10 @@ do (function()
 			or (kind == "heavy" and (tonumber(fCfg.heavyCooldown) or 3.0))
 			or (tonumber(fCfg.skillCooldown) or 4.0)
 		local rec = tonumber(fCfg.recovery) or 0.20
+		if ccMod and type(ccMod.feintRecoveryFor) == "function" and LocalPlayer then
+			local okR, rVal = pcall(ccMod.feintRecoveryFor, LocalPlayer:GetAttribute("WeaponType"))
+			if okR and type(rVal) == "number" then rec = rVal end
+		end
 
 		local ok
 		if kind == "m1" then
@@ -6332,11 +6371,12 @@ do (function()
 		nextFeintAt[kind] = now + cd
 		localAttackFeintUntil = 0
 		localAttackKind = nil
+		localUnfeintableLockUntil = 0
 		LS.playFeintAnim(char, rec)
 		return true
 	end
 	local lastSwingCoverage = setmetatable({}, { __mode = "k" })
-	local rawHandleVel            = setmetatable({}, { __mode = "k" }) -- zero-lag handle.Value velocity samples
+	local rawHandleVel            = setmetatable({}, { __mode = "k" }) -- zero-lag handle.Value & Model GetPivot velocity samples
 	local swingChanceRolls        = setmetatable({}, { __mode = "k" }) -- 1 Parry Chance roll per incoming attack cast
 	local activeSkillCastKeys     = setmetatable({}, { __mode = "k" }) -- links Action("Skill") -> SkillMotion cast roll
 	local phantomStepPos          = setmetatable({}, { __mode = "k" }) -- zero-lag post-PhantomStep destination CFrame
@@ -6548,7 +6588,38 @@ do (function()
 		end
 		if typeof(actor) == "Instance" and actor:IsA("Model") then
 			local hrp = actor:FindFirstChild("HumanoidRootPart") or actor.PrimaryPart
-			if hrp and hrp:IsA("BasePart") then return hrp.AssemblyLinearVelocity end
+			local asmVel = (hrp and hrp:IsA("BasePart") and typeof(hrp.AssemblyLinearVelocity) == "Vector3") and hrp.AssemblyLinearVelocity or Vector3.zero
+			local okP, piv = pcall(actor.GetPivot, actor)
+			local pos = (okP and typeof(piv) == "CFrame" and piv.Position) or (hrp and hrp:IsA("BasePart") and hrp.Position) or nil
+			if pos then
+				local now = os.clock()
+				local rec = rawHandleVel[actor]
+				if not rec then
+					rawHandleVel[actor] = { pos = pos, t = now, vel = Vector3.zero, movedAt = now }
+				else
+					local dt = now - rec.t
+					local disp = pos - rec.pos
+					if disp.Magnitude > 0.02 and dt >= 0.01 then
+						-- Reject >135 st/s blink/PhantomStep discontinuities while tracking live sprints, steps & dashes
+						if dt <= 0.35 and (disp.Magnitude / dt) <= 135 then
+							rec.vel = disp / dt
+						else
+							rec.vel = Vector3.zero
+						end
+						rec.pos = pos
+						rec.t = now
+						rec.movedAt = now
+					elseif (now - rec.movedAt) > 0.18 then
+						rec.vel = Vector3.zero
+						rec.pos = pos
+						rec.t = now
+					end
+					if rec.vel.Magnitude > asmVel.Magnitude and rec.vel.Magnitude > 0.05 then
+						return rec.vel
+					end
+				end
+			end
+			return asmVel
 		end
 		return Vector3.zero
 	end
@@ -6775,6 +6846,7 @@ do (function()
 		local predCF = rawCF
 		local midCF = rawCF
 		local leapExtraPad = 0
+		local isModelAttacker = false
 		local hasDashSched = type(item.dashSchedule) == "table" and #item.dashSchedule > 0
 		if not rawCF then
 			local acf = getActorCF(item.attacker)
@@ -6782,7 +6854,9 @@ do (function()
 			rawCF = acf
 			predCF = acf
 			midCF = acf
-			local isModelAttacker = typeof(item.attacker) == "Instance" and item.attacker:IsA("Model")
+			local attMobH = typeof(item.attacker) == "Instance" and resolveMobHandle(item.attacker) or nil
+			isModelAttacker = typeof(item.attacker) == "Instance" and item.attacker:IsA("Model")
+				and not (typeof(attMobH) == "Instance" and attMobH:IsA("CFrameValue"))
 			local vel = S.parry.predictVel and getActorVel(item.attacker) or Vector3.zero
 			local velScale = (isModelAttacker or (item.leapOriginPredict and (math.abs(vel.Y) > 5 or vel.Magnitude > 35))) and 1.0 or 0.70
 			if S.parry.predictVel and item.leapOriginPredict and vel.Magnitude > 40 then
@@ -6792,13 +6866,29 @@ do (function()
 			local hasFwd = flatFwd.Magnitude > 0.05
 			if hasFwd then flatFwd = flatFwd.Unit end
 			local walkSpd = item.geo and tonumber(item.geo.walkSpeed) or 0
+			local toMeFlat = Vector3.new(curPos.X - acf.Position.X, 0, curPos.Z - acf.Position.Z)
+			local toMeDist = toMeFlat.Magnitude
+			local toMeUnit = toMeDist > 0.1 and (toMeFlat / toMeDist) or nil
+			local closingSpd = (S.parry.predictVel and isModelAttacker and toMeUnit) and Vector3.new(vel.X, 0, vel.Z):Dot(toMeUnit) or 0
+			local replLagAtt = (closingSpd > 1.0) and math.clamp(effectivePingComp() + 0.09, 0.10, 0.22) or 0
+			if hasDashSched and hasFwd then
+				local firstT0 = item.dashSchedule[1] and tonumber(item.dashSchedule[1].t0) or nowT
+				if not item.dashOriginPos and nowT >= (firstT0 - 0.02) then
+					item.dashOriginPos = acf.Position
+				end
+			end
 
 			local function projectAttackerCF(dtMove, dtDash)
 				local shift = S.parry.predictVel and (vel * (dtMove * velScale)) or Vector3.zero
+				if replLagAtt > 0 and toMeUnit then
+					local lagAdv = math.min(closingSpd * replLagAtt, math.max(0, toMeDist - 1.5), 5.0)
+					if lagAdv > 0 then
+						shift = shift + toMeUnit * lagAdv
+					end
+				end
 				if hasFwd then
 					if S.parry.predictVel and walkSpd > 0 and dtMove > 0.02 then
-						local toMe = Vector3.new(curPos.X - acf.Position.X, 0, curPos.Z - acf.Position.Z)
-						local maxLunge = math.max(0, toMe.Magnitude - 2.0)
+						local maxLunge = math.max(0, toMeDist - 2.0)
 						local walkAdv = math.min(walkSpd * dtMove * 0.75, maxLunge)
 						local velFwd = shift:Dot(flatFwd)
 						if walkAdv > velFwd then
@@ -6807,6 +6897,17 @@ do (function()
 					end
 					if hasDashSched and dtDash > 0.005 then
 						local dashDisp = evalDashSchedule(item.dashSchedule, nowT, nowT + dtDash)
+						if item.dashOriginPos then
+							local firstT0 = item.dashSchedule[1] and tonumber(item.dashSchedule[1].t0) or item.createdAt or nowT
+							local totalByTarget = evalDashSchedule(item.dashSchedule, firstT0, nowT + dtDash)
+							if totalByTarget > 0 then
+								local movedFwd = math.max((acf.Position - item.dashOriginPos):Dot(flatFwd), 0)
+								local unrepDash = math.max(totalByTarget - movedFwd, 0)
+								if unrepDash > dashDisp then
+									dashDisp = unrepDash
+								end
+							end
+						end
 						local velFwd = shift:Dot(flatFwd)
 						if dashDisp > 0 and dashDisp > velFwd then
 							shift = shift + flatFwd * (dashDisp - math.max(velFwd, 0))
@@ -6875,11 +6976,34 @@ do (function()
 			return true
 		end
 
-		-- Check current, midpoint AND impact-time predicted positions so lunging/jousting PvP & mobs never tunnel or falsely report [OUT]
+		-- Check current, midpoint, impact-time AND server/attacker-client lag-trail hurtbox (fixes backing up with 'S' vs Predict.query!)
 		if isPointInThreatGeo(curPos, rawCF, item.geo, leapExtraPad) then
 			return true
 		end
+		if predCF ~= rawCF and isPointInThreatGeo(curPos, predCF, item.geo, leapExtraPad) then
+			return true
+		end
 		local myVel = S.parry.predictVel and hrp.AssemblyLinearVelocity or Vector3.zero
+		if S.parry.predictVel and rawCF then
+			local toAttFlat = Vector3.new(rawCF.Position.X - curPos.X, 0, rawCF.Position.Z - curPos.Z)
+			local toAttDist = toAttFlat.Magnitude
+			if toAttDist > 0.1 then
+				local toAttUnit = toAttFlat / toAttDist
+				local retreatSpd = -Vector3.new(myVel.X, 0, myVel.Z):Dot(toAttUnit)
+				if retreatSpd > 1.0 then
+					local lagWin = isModelAttacker and math.clamp(effectivePingComp() * 1.35 + 0.13, 0.16, 0.28)
+						or math.clamp(effectivePingComp() + 0.06, 0.08, 0.18)
+					local lagShift = math.min(retreatSpd * lagWin, math.max(0, toAttDist - 1.5), isModelAttacker and 5.5 or 3.5)
+					if lagShift > 0.1 then
+						local lagPos = curPos + toAttUnit * lagShift
+						if isPointInThreatGeo(lagPos, predCF, item.geo, leapExtraPad)
+							or (predCF ~= rawCF and isPointInThreatGeo(lagPos, rawCF, item.geo, leapExtraPad)) then
+							return true
+						end
+					end
+				end
+			end
+		end
 		if (S.parry.predictVel or hasDashSched) and (leadT > 0.01 or dashLeadT > 0.01) then
 			local predPos = curPos + myVel * (leadT * 0.80)
 			if isPointInThreatGeo(predPos, predCF, item.geo, leapExtraPad) then
@@ -7060,7 +7184,18 @@ do (function()
 	local function canDodgeNow(char, now)
 		if not S.parry.dodgeEnabled then return false end
 		if now < nextDodgeAt then return false end
-		if char:GetAttribute("Flying") == true or LocalPlayer:GetAttribute("Flying") == true then return false end
+		if char:GetAttribute("Flying") == true or (LocalPlayer and LocalPlayer:GetAttribute("Flying") == true) then return false end
+		-- CombatClient:4437: 1v1 hitstun forbids Dodge unless gank-escape is active (use Block/StunParry instead!)
+		local hitStunEnd = tonumber(localHitstunUntil) or 0
+		local gankEnd = tonumber(localGankEscapeUntil) or 0
+		if (hitStunEnd - now) > 15 then hitStunEnd = 0; localHitstunUntil = 0 end
+		if (gankEnd - now) > 15 then gankEnd = 0; localGankEscapeUntil = 0 end
+		local srvNow = Workspace:GetServerTimeNow()
+		local stunAttr = char:GetAttribute("StunnedUntil")
+		local stunned = (type(stunAttr) == "number" and srvNow < stunAttr) or (now < hitStunEnd)
+		if stunned and now >= (gankEnd + 0.05) then
+			return false
+		end
 		return true
 	end
 
@@ -7211,6 +7346,20 @@ do (function()
 		if not cr or not cr:IsA("RemoteEvent") then return false end
 
 		local eta = item.hitAt - now
+		-- Hold defense if we are mid-swing AFTER feint cutoff and our swing lock ends BEFORE enemy impact (prevents server-dropped Block burning 1.2s CD!)
+		local lockUntil = tonumber(localUnfeintableLockUntil) or 0
+		local hitStunEnd = tonumber(localHitstunUntil) or 0
+		if (lockUntil - now) > 15 then lockUntil = 0; localUnfeintableLockUntil = 0 end
+		if (hitStunEnd - now) > 15 then hitStunEnd = 0; localHitstunUntil = 0 end
+		if now < lockUntil and not ((type(char:GetAttribute("StunnedUntil")) == "number" and srvNow < char:GetAttribute("StunnedUntil")) or now < hitStunEnd) then
+			local pSec = (type(getLivePingSec) == "function") and getLivePingSec() or getPingSec()
+			local uplink = math.clamp((tonumber(pSec) or 0.05) * 0.5, 0.01, 0.25)
+			local feintable = (type(checkLocalFeintable) == "function") and checkLocalFeintable(now, uplink) or false
+			if not feintable and item.hitAt > (lockUntil + uplink + 0.015) then
+				item.skipReason = "Awaiting local swing unlock"
+				return false
+			end
+		end
 		-- 1) Jump-only expanding shockwave rings (Asterius Kingquake / KingsWrath): CANNOT be parried or dodged -> MUST JUMP!
 		if item.jumpOnly == true then
 			if waitForDefenseWindow(item, eta, jumpWin, "jump") then return false end
@@ -7318,14 +7467,16 @@ do (function()
 			end
 		end
 
-		-- Directional crossParry awareness for PvP (without rotating character CFrame):
+		-- Directional crossParry awareness for PvP & NPC Fighters (without rotating character CFrame):
 		-- Server directional Block/Parry requires flatLook:Dot(toThreatUnit) >= Block.crossParry (0.10).
-		-- Against real Player attackers, if retreating/kiting with back turned or crossed up by dash-through/PhantomStep behind us,
+		-- Against non-boss Model attackers, if retreating with back turned or crossed up by dash-through/PhantomStep behind us,
 		-- roll-dodge instead of eating a failed back-hit (while preserving Dodge cooldown in PvE Boss fights for unparryable hazards).
 		item.flankDodge = nil
-		local isPvpAttacker = typeof(item.attacker) == "Instance" and item.attacker:IsA("Model")
-			and Players and type(Players.GetPlayerFromCharacter) == "function" and Players:GetPlayerFromCharacter(item.attacker) ~= nil
-		if isPvpAttacker and action == "Block" and (not isDeathblow) and (not item.anyFacing) and S.parry.mode ~= "Parry Only" and canDodgeNow(char, now) then
+		local attMobH = (typeof(item.attacker) == "Instance" and type(resolveMobHandle) == "function") and resolveMobHandle(item.attacker) or nil
+		local isFighterOrPvp = typeof(item.attacker) == "Instance" and type(item.attacker.IsA) == "function" and item.attacker:IsA("Model")
+			and not (typeof(attMobH) == "Instance" and type(attMobH.IsA) == "function" and attMobH:IsA("CFrameValue"))
+			and (LocalPlayer == nil or LocalPlayer:GetAttribute("BossFight") == nil)
+		if isFighterOrPvp and action == "Block" and (not isDeathblow) and (not item.anyFacing) and S.parry.mode ~= "Parry Only" and canDodgeNow(char, now) then
 			local hcf = hrp.CFrame
 			if hrp.Position and hcf and hcf.Position and hcf.LookVector and (hcf.Position - hrp.Position).Magnitude < 0.25 then
 				local flatLook = Vector3.new(hcf.LookVector.X, 0, hcf.LookVector.Z)
@@ -7335,7 +7486,8 @@ do (function()
 					local myPos = hrp.Position
 					local toCur = Vector3.new(tcf.Position.X - myPos.X, 0, tcf.Position.Z - myPos.Z)
 					local minDot = (toCur.Magnitude > 0.25) and lookUnit:Dot(toCur.Unit) or 1.0
-					if not item.fixedOriginCF and item.attacker then
+					local isPassThrough = item.geo and (tonumber(item.geo.rearExt) or 0) > 0
+					if isPassThrough and not item.fixedOriginCF and item.attacker then
 						local dtPred = math.clamp(eta, 0, 0.25)
 						local predShift = S.parry.predictVel and (getActorVel(item.attacker) * dtPred) or Vector3.zero
 						if type(item.dashSchedule) == "table" and tcf.LookVector then
@@ -7492,16 +7644,18 @@ do (function()
 			end
 
 			local stunAttr = char:GetAttribute("StunnedUntil")
-			local isStunned = type(stunAttr) == "number" and srvNow < stunAttr
-			local feinted = (not isStunned) and tryFeintCancelBeforeParry(char, cr, now) or false
-			local blockArg = isStunned and "parry" or true
+			local isAttrStunned = type(stunAttr) == "number" and srvNow < stunAttr
+			local isHitStunned = isAttrStunned or (now < (tonumber(localHitstunUntil) or 0))
+			local feinted = (not isHitStunned) and tryFeintCancelBeforeParry(char, cr, now) or false
+			-- CombatClient:4204 vs 4254: "parry" arg is for StunnedUntil/stagger; normal M1 hitstun sends true with stunnedCooldown!
+			local blockArg = isAttrStunned and "parry" or true
 			local ok = pcall(cr.FireServer, cr, "Block", blockArg)
 			item.localOk = ok
 			if not ok then
 				item.skipReason = "Block request failed"
 				return false
 			end
-			LS.playParryAnim(char, isStunned, cc.parryWindow)
+			LS.playParryAnim(char, isHitStunned, cc.parryWindow)
 			if feinted then
 				PE.pushLog("FEINT_PARRY", attLabel, item.source, { note = "Feint->Parry" })
 			end
@@ -7515,7 +7669,7 @@ do (function()
 
 			blockReleaseAt = math.max(now + holdSec + pingPad * 0.5, (item.hitAt or now) + 0.10 + pingPad)
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, blockReleaseAt)
-			nextParryAt = (now <= relentlessUntil or item.relentless) and now or (now + (isStunned and cc.stunnedCd or cc.parryCooldown))
+			nextParryAt = (now <= relentlessUntil or item.relentless) and now or (now + (isHitStunned and (cc.stunnedCd or cc.parryCooldown) or cc.parryCooldown))
 			nextDefense = now + 0.12
 			blockSeqToken = blockSeqToken + 1
 			local myTok = blockSeqToken
@@ -7525,7 +7679,7 @@ do (function()
 				animId = item.animId,
 				hb = item.geoSource,
 				dist = item.dist,
-				note = item.isMulti and "MultiParry" or (isStunned and "StunParry" or (isDeathblow and "DeathblowParry" or "Parry")),
+				note = item.isMulti and "MultiParry" or (isHitStunned and "StunParry" or (isDeathblow and "DeathblowParry" or "Parry")),
 			})
 			notifyAP("Parry", attLabel, item.source, etaLeft, isDeathblow and "Deathblow" or nil)
 
@@ -7711,6 +7865,7 @@ do (function()
 			isMulti           = spec.isMulti == true,
 			chainMulti        = spec.chainMulti == true,
 			dashSchedule      = spec.dashSchedule,
+			dashOriginPos     = (type(spec.dashSchedule) == "table" and spec.dashSchedule[1] and (tonumber(spec.dashSchedule[1].t0) or math.huge) <= (now + 0.02)) and originPos or nil,
 			attackCastKey     = spec.attackCastKey,
 			isPlayerSkillWindup = spec.isPlayerSkillWindup == true,
 			skillFirstAt      = spec.skillFirstAt,
@@ -8145,7 +8300,20 @@ do (function()
 			if tonumber(info.damage) then outcome.damage = math.floor(tonumber(info.damage) * 10 + 0.5) / 10 end
 			local lastDefendedAnimId = outcome.animId ~= "-" and outcome.animId or nil
 
+			-- Purge any unhandled direct swing from this attacker that ALREADY landed so it never fires a late post-HIT parry burning 1.2s CD!
+			if att ~= nil then
+				for i = #queue, 1, -1 do
+					local q = queue[i]
+					if not q.handled and q.attacker == att and not DETACHED_WORLD_SOURCES[q.geoSource] and q.hitAt <= (now + 0.09) then
+						PE.pushLog("SKIP", q.attacker, q.source, { threat = q, hb = q.geoSource, stage = "expired", note = "Landed before defense" })
+						table.remove(queue, i)
+					end
+				end
+			end
+
 			if res == "parried" then
+				localHitstunUntil = math.min(localHitstunUntil, now)
+				localGankEscapeUntil = math.min(localGankEscapeUntil, now)
 				PE.perfectBlocks = PE.perfectBlocks + 1
 				lastParrySuccessAt = now
 				nextParryAt = 0
@@ -8294,6 +8462,22 @@ do (function()
 				PE.pushLog("BLOCK", att, info.skill or "Block", outcome)
 			elseif res == "hit" then
 				PE.totalMisses = PE.totalMisses + 1
+				local stunSec = tonumber(info.stun)
+				if stunSec and stunSec > 0 then
+					localHitstunUntil = math.max(localHitstunUntil, now + stunSec)
+					if info.gank == true then
+						localGankEscapeUntil = localHitstunUntil
+					end
+					if info.interrupted == true then
+						localUnfeintableLockUntil = 0
+					end
+					-- CombatClient:6953: being hit drops active block on server; recover parry readiness so follow-up C2 can be parried out of hitstun!
+					if blockingActive then
+						blockingActive = false
+						blockSeqToken = blockSeqToken + 1
+						nextParryAt = math.min(nextParryAt, now + 0.18)
+					end
+				end
 				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "HIT", -0.04) end
 				outcome.note = info.guardBreak and "GuardBreak" or nil
 				PE.pushLog("HIT", att, info.skill or "Hit", outcome)
@@ -9966,40 +10150,43 @@ do (function()
 			return
 		end
 
-		-- Build scripted time-windowed dash trajectory for skills & lunging moves
+		-- Build scripted time-windowed dash trajectory for skills & lunging moves (supports both {speed,duration} in SkillData & {distance,time}!)
+		local function parseDashSeg(seg, startAt, sign)
+			if type(seg) ~= "table" then return nil end
+			local dur = math.max(tonumber(seg.duration) or tonumber(seg.time) or 0.18, 0.04)
+			local spd = tonumber(seg.speed)
+			if not spd or spd <= 0 then
+				local dist = tonumber(seg.distance) or 0
+				if dist > 0 then
+					spd = dist / dur
+				end
+			end
+			if spd and spd > 0 then
+				local t0 = startAt + (tonumber(seg.at) or 0)
+				return { t0 = t0, t1 = t0 + dur, speed = spd, dirSign = sign }
+			end
+			return nil
+		end
+
 		local function buildSkillDashSchedule(rawSk, startAt)
 			if type(rawSk) ~= "table" then return nil end
 			local sched = nil
-			if type(rawSk.dashBack) == "table" then
-				local db = rawSk.dashBack
-				local dist = tonumber(db.distance) or 0
-				if dist > 0 then
-					local dur = math.max(tonumber(db.duration) or tonumber(db.time) or 0.22, 0.05)
-					local t0 = startAt + (tonumber(db.at) or 0)
-					sched = sched or {}
-					sched[#sched + 1] = { t0 = t0, t1 = t0 + dur, speed = dist / dur, dirSign = -1 }
-				end
+			local sBack = parseDashSeg(rawSk.dashBack, startAt, -1)
+			if sBack then
+				sched = sched or {}
+				sched[#sched + 1] = sBack
 			end
-			if type(rawSk.dash) == "table" then
-				local d = rawSk.dash
-				local dist = tonumber(d.distance) or 0
-				if dist > 0 then
-					local dur = math.max(tonumber(d.duration) or tonumber(d.time) or 0.22, 0.05)
-					local t0 = startAt + (tonumber(d.at) or 0)
-					sched = sched or {}
-					sched[#sched + 1] = { t0 = t0, t1 = t0 + dur, speed = dist / dur, dirSign = 1 }
-				end
+			local sFwd = parseDashSeg(rawSk.dash, startAt, 1)
+			if sFwd then
+				sched = sched or {}
+				sched[#sched + 1] = sFwd
 			end
 			if type(rawSk.dashes) == "table" then
 				for _, seg in ipairs(rawSk.dashes) do
-					if type(seg) == "table" then
-						local dist = tonumber(seg.distance) or 0
-						if dist > 0 then
-							local dur = math.max(tonumber(seg.duration) or tonumber(seg.time) or 0.14, 0.04)
-							local t0 = startAt + (tonumber(seg.at) or 0)
-							sched = sched or {}
-							sched[#sched + 1] = { t0 = t0, t1 = t0 + dur, speed = dist / dur, dirSign = 1 }
-						end
+					local s = parseDashSeg(seg, startAt, 1)
+					if s then
+						sched = sched or {}
+						sched[#sched + 1] = s
 					end
 				end
 			end
@@ -10028,7 +10215,10 @@ do (function()
 				local rng = hRng or ((tonumber(sk.range) or 0) > 0 and tonumber(sk.range) or 8)
 				local rawSk = sk.raw or sk
 				local isThrough = (sk.dashThrough == true) or (type(rawSk.dash) == "table" and rawSk.dash.through == true)
-				local rearExt = isThrough and math.max(tonumber(sk.dashReach) or (type(rawSk.dash) == "table" and tonumber(rawSk.dash.distance)) or 0, 12) or 0
+				local rawDashDist = (type(rawSk.dash) == "table")
+					and (tonumber(rawSk.dash.distance) or ((tonumber(rawSk.dash.speed) or 0) * (tonumber(rawSk.dash.duration) or tonumber(rawSk.dash.time) or 0)))
+					or 0
+				local rearExt = isThrough and math.max(tonumber(sk.dashReach) or rawDashDist, 12) or 0
 				return {
 					shape   = "lane",
 					range   = rng,
@@ -10298,7 +10488,7 @@ do (function()
 					local isCharged = (type(cc.isCharged) == "function" and cc.isCharged(moveKey)) or moveKey == "Charged" or moveKey == "ChargedAlt"
 					local isLeapMove = type(mv.leap) == "table"
 					local stepPad = (mv.step ~= nil) and math.max(0, tonumber(mv.step) or 0) or (isLeapMove and 0 or ccConsts.swingStep)
-					-- M2Perks lunges (Spear 14-stud / 0.32s, Rapier 16-stud / 0.30s) have mv.step = 0 and dash on windup release!
+					-- M2Perks lunges (Spear 14-stud / 0.32s, Rapier 16-stud / 0.30s) start immediately at t0 = now (CombatClient:1778)!
 					local lunge = (type(mv.m2) == "table" and type(mv.m2.lunge) == "table") and mv.m2.lunge
 						or (type(mv.lunge) == "table" and mv.lunge)
 						or nil
@@ -10306,7 +10496,27 @@ do (function()
 					if lunge and (tonumber(lunge.distance) or 0) > 0 then
 						local lDist = tonumber(lunge.distance)
 						local lDur = math.max(tonumber(lunge.time) or tonumber(lunge.duration) or 0.30, 0.05)
-						moveDashSched = { { t0 = now + wu, t1 = now + wu + lDur, speed = lDist / lDur, dirSign = 1 } }
+						moveDashSched = { { t0 = now, t1 = now + lDur, speed = lDist / lDur, dirSign = 1 } }
+					elseif moveKey == "RunSlash" or mv.stepNow == true then
+						-- CombatClient:1657,1780-1824: RunSlash ChaseAttack dashes up to ChaseAttack.most (18 studs) over windup + hit1.at!
+						local acf = getActorCF(rawActor)
+						local myHrp = getHRP()
+						if acf and myHrp then
+							local toMe = Vector3.new(myHrp.Position.X - acf.Position.X, 0, myHrp.Position.Z - acf.Position.Z)
+							local fFwd = Vector3.new(acf.LookVector.X, 0, acf.LookVector.Z)
+							if toMe.Magnitude > 1.0 and toMe.Magnitude <= 26.0 and fFwd.Magnitude > 0.05 and fFwd.Unit:Dot(toMe.Unit) >= 0.45 then
+								local h1 = type(mv.hits) == "table" and mv.hits[1]
+								local v42 = math.max(wu + ((h1 and tonumber(h1.at)) or tonumber(mv.motion) or 0.08), 0.12)
+								local myV = myHrp.AssemblyLinearVelocity or Vector3.zero
+								local fleeAdv = math.max(Vector3.new(myV.X, 0, myV.Z):Dot(toMe.Unit), 0) * v42
+								local chaseCfg = type(cc.ChaseAttack) == "table" and cc.ChaseAttack or nil
+								local chaseClose = (chaseCfg and tonumber(chaseCfg.close)) or 4.0
+								local chaseMost = (chaseCfg and tonumber(chaseCfg.most)) or 18.0
+								local chaseStep = math.clamp(toMe.Magnitude + fleeAdv - chaseClose, stepPad, chaseMost)
+								stepPad = 0
+								moveDashSched = { { t0 = now, t1 = now + v42, speed = chaseStep / v42, dirSign = 1 } }
+							end
+						end
 					end
 					-- Nerius boss weapon slashes/thrusts (Heartrend 12, Heartskewer 19.6 / 9.2, Heartsplinter 11.7)
 					local neriusReach, neriusWid = 0, 0
@@ -10978,8 +11188,8 @@ do (function()
 		for i = #queue, 1, -1 do
 			local item = queue[i]
 			if item.isPlayerSkillWindup and not item.handled then
-				-- Defer player SKILL_WINDUP until SkillMotion commits whenever post-motion h.at leaves enough RTT margin (prevents Charged Augment / Leap hold & late-feint baiting!)
-				if item.skillAlwaysAwaitMotion or ((tonumber(item.skillFirstAt) or 0) >= (parryOpenWindow + 0.025)) then
+				-- Only defer SKILL_WINDUP for native holds/leaps or skills with >= 120ms post-motion cushion (so fast-dash skills like Avalanche 0.20s never fire late!)
+				if item.skillAlwaysAwaitMotion or ((tonumber(item.skillFirstAt) or 0) >= (parryOpenWindow + pingComp * 0.5 + 0.12)) then
 					item.hitAt = math.max(item.hitAt, now + parryOpenWindow + 0.04)
 				end
 			elseif item.ringSpeed and item.ringStartAt and item.fixedOriginCF then
@@ -11276,6 +11486,7 @@ do (function()
 		lastParryAt, lastParryHitAt, blockReleaseAt = -10, 0, 0
 		lastParryAttacker = nil
 		localAttackKind, localAttackFeintUntil = nil, 0
+		localUnfeintableLockUntil, localHitstunUntil, localGankEscapeUntil = 0, 0, 0
 		nextFeintAt.m1, nextFeintAt.heavy, nextFeintAt.skill = 0, 0, 0
 		PE.clearPending()
 	end
