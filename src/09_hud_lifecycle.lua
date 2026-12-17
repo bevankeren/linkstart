@@ -347,21 +347,63 @@ do
 			return
 		end
 
+		local isFloorServerListMode = (mode == "floor_server_list")
 		local useInGameFirst = (mode ~= "public_api")
-		local prefRegion = (mode == "ingame_region" or mode == "lowest_ping" or mode == nil)
+		local prefRegion = (isFloorServerListMode or mode == "ingame_region" or mode == "lowest_ping" or mode == nil)
 			and tostring((S.travel and S.travel.hopRegion) or "Singapore")
 			or "Any Region"
+		local curFloor = (type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor()) or 1
+		local fdMod = LS.shared("FloorData")
+		if type(fdMod) == "table" and type(fdMod.here) == "function" then
+			local okF, fHere = pcall(fdMod.here)
+			if okF and type(fHere) == "number" and fHere >= 1 then
+				curFloor = fHere
+			end
+		end
 
-		notify("Server Hop", useInGameFirst
-			and ("Querying in-game Server List for %s (lowest pop)..."):format(prefRegion)
-			or "Scanning public Roblox server list...", 3.5)
+		local function isTeleportBlockedByCombat()
+			local srvNow = Workspace:GetServerTimeNow()
+			for _, attr in ipairs({ "PlayerCombatUntil", "EnemyCombatUntil" }) do
+				local v = LocalPlayer:GetAttribute(attr)
+				if type(v) == "number" and srvNow < v then
+					return true, math.ceil(v - srvNow)
+				end
+			end
+			if LocalPlayer:GetAttribute("AntiCrystalSince") ~= nil or LocalPlayer:GetAttribute("BossFight") ~= nil or LocalPlayer:GetAttribute("BossRoom") ~= nil then
+				return true, 3
+			end
+			return false, 0
+		end
+
+		notify("Server Hop", isFloorServerListMode
+			and ("Floor %d Server List Hop (%s · lowest pop)..."):format(curFloor, prefRegion)
+			or (useInGameFirst
+				and ("Querying in-game Server List for %s (lowest pop)..."):format(prefRegion)
+				or "Scanning public Roblox server list..."), 3.5)
 
 		local th = task.spawn(function()
 			if not isAliveEpoch() then return end
 			hopCandidates = {}
 			hopInGameCandidates = {}
 
-			-- 1) PRIMARY: Official in-game ServerListRequest (real Region/Country e.g. Singapore, SG + works on Floor 1, 2 & 3!)
+			-- Wait briefly if server combat-tag blocks ServerListRequest("Join", id) (ServersClient.inCombat)
+			if useInGameFirst then
+				local blocked, remSec = isTeleportBlockedByCombat()
+				if blocked then
+					if ClientCtx.FishState and S.fish and S.fish.enabled then
+						ClientCtx.FishState.status = ("Waiting Combat (%ds) -> Floor %d Hop"):format(remSec, curFloor)
+					end
+					local waitDeadline = os.clock() + 14
+					while isAliveEpoch() and os.clock() < waitDeadline do
+						local stillBlocked = isTeleportBlockedByCombat()
+						if not stillBlocked then break end
+						hopInFlightUntil = os.clock() + 6
+						task.wait(0.35)
+					end
+				end
+			end
+
+			-- 1) PRIMARY: Official in-game ServerListRequest (real Region/Country + authoritative Floor matching across Floor 1, 2, 3 & 4!)
 			if useInGameFirst then
 				local rem = LS.getRemotes()
 				local slReq = rem and rem.ServerListRequest
@@ -369,11 +411,22 @@ do
 					local okL, resL = pcall(slReq.InvokeServer, slReq)
 					if not isAliveEpoch() then return end
 					if okL and type(resL) == "table" and type(resL.servers) == "table" and #resL.servers > 0 then
-						local ranked = rankInGameServers(resL.servers, prefRegion, hopTried)
+						local listFloor = tonumber(resL.floor) or curFloor
+						local floorMatched = {}
+						for _, srv in ipairs(resL.servers) do
+							if type(srv) == "table" then
+								local sFloor = tonumber(srv.floor) or listFloor
+								if sFloor == curFloor then
+									floorMatched[#floorMatched + 1] = srv
+								end
+							end
+						end
+						local sourcePool = (#floorMatched > 0) and floorMatched or resL.servers
+						local ranked = rankInGameServers(sourcePool, prefRegion, hopTried)
 						-- If every server was tried previously, clear tried cache once and re-rank
 						if #ranked == 0 and next(hopTried) ~= nil then
 							hopTried = {}
-							ranked = rankInGameServers(resL.servers, prefRegion, hopTried)
+							ranked = rankInGameServers(sourcePool, prefRegion, hopTried)
 						end
 						if #ranked > 0 then
 							-- In generic Server Hop with Any Region, shuffle top low-pop tier slightly so multiple alts spread out
@@ -387,12 +440,20 @@ do
 							hopInGameCandidates = ranked
 							local top = ranked[1]
 							if top.tier > 0 and prefRegion ~= "Any Region" then
-								notify("Server Hop", ("No open %s server right now — picking nearest fallback: %s (%d/%d)"):format(prefRegion, top.region, top.players, top.max), 4)
+								notify("Server Hop", ("No open %s Floor %d server — joining %s (%d/%d)"):format(prefRegion, curFloor, top.region, top.players, top.max), 4)
 							end
 							if tryNextInGameHopTarget() then
 								return
 							end
+						elseif isFloorServerListMode and curFloor > 1 then
+							hopInFlightUntil = os.clock() + 4
+							notify("Server Hop", ("No alternate open Floor %d server in Server List right now — retrying shortly."):format(curFloor), 4)
+							return
 						end
+					elseif isFloorServerListMode and curFloor > 1 then
+						hopInFlightUntil = os.clock() + 4
+						notify("Server Hop", ("Floor %d Server List unavailable right now — retrying shortly."):format(curFloor), 3.5)
+						return
 					end
 				end
 			end

@@ -509,7 +509,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.3",
+	Version        = "3.4",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -825,6 +825,8 @@ local S = {
 		webhookEnabled    = false,
 		webhookUrl        = "",                -- Dedicated session-only fish webhook
 		webhookMode       = "All Catches",     -- "All Catches" | "Rare & Records" | "Cardinal Only"
+		proxHop           = false,             -- Auto server-hop via floor-aware in-game Server List when a player enters proxHopDist
+		proxHopDist       = 150,               -- Proximity trigger radius in studs (default 150)
 	},
 
 	tame = {
@@ -986,9 +988,9 @@ local S = {
 		targetMode        = "Nearest Player",  -- "Nearest Player" | "Locked Target" | "Lowest HP" | "Selected Player"
 		selectedPlayer    = "",
 		stickyTarget      = true,              -- Keep locked onto active PvP target until dead, SafeZone, or >1.35x range
-		backOffset        = 6.0,               -- Distance behind target LookVector (studs, 4.5..7.0)
+		backOffset        = 8.0,               -- Distance behind target LookVector (studs, 6.0..8.0)
 		maxRange          = 55,                -- Maximum target acquisition & chase distance (studs)
-		burstSpeed        = 48,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, ServerMove-aware)
+		burstSpeed        = 55,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, ServerMove-aware)
 		rollKnockSnap     = true,              -- Zero-latency CombatEvent Dodge/PhantomStep/Shove micro-snap + burst chase
 		ignoreFriends     = true,              -- Skip Roblox friends & Party members (unless active 1v1 DuelWith)
 		skipSafeZone      = true,              -- Auto-release targets inside SafeArea / TownWall (unless active DuelWith)
@@ -1004,8 +1006,8 @@ local S = {
 		showWeapon        = true,              -- Show equipped + Hotbar + sniffed Bag weapon & [Z/S/A/B] tier
 		showCardinal      = true,              -- Show Cardinal Heart (LifeCrystal) & low-Lives badge
 		showDevice        = false,             -- Optional Mobile / Console platform badge
-		showChams         = true,              -- Tier / wealth tinted 3D Highlight chams
-		showBoxes         = false,             -- Keep 2D box off by default for ultra-clean Pill Card look
+		showChams         = false,             -- Subtle 3D highlight off by default for pure clean tactical ESP
+		showBoxes         = false,             -- Keep 2D box off by default for clean frameless look
 		bagSniffer        = true,              -- Passive 80-stud Workspace.WorldMenus open-inventory sniffer
 		filterMode        = "All Players",     -- "All Players" | "Rich / A+ Tier Only" | "Z/S Tier & Cardinal Only"
 		richCol           = 10000,             -- Gold highlight threshold
@@ -1030,7 +1032,7 @@ do
 		if S.parry then S.parry.enabled = false; S.parry.showHitboxes = false; S.parry.debugMenu = false end
 		if S.gather then S.gather.enabled = false; S.gather.autoBuyTool = false; S.gather.bazaarAutoSell = false end
 		if S.chop then S.chop.enabled = false; S.chop.autoBuyTool = false; S.chop.bazaarAutoSell = false end
-		if S.fish then S.fish.enabled = false; S.fish.underground = false; S.fish.autoBuyRod = false; S.fish.autoCook = false; S.fish.autoEatLuck = false; S.fish.autoFreshBait = false; S.fish.webhookOn = false end
+		if S.fish then S.fish.enabled = false; S.fish.underground = false; S.fish.autoBuyRod = false; S.fish.autoCook = false; S.fish.autoEatLuck = false; S.fish.autoFreshBait = false; S.fish.webhookOn = false; S.fish.proxHop = false end
 		if S.tame then S.tame.enabled = false; S.tame.autoPatrol = false; S.tame.autoApproach = false; S.tame.autoFeed = false; S.tame.autoMountTame = false end
 		if S.player then S.player.autoSprint = false; S.player.autoPickup = false; S.player.noclip = false; S.player.autoPot = false end
 		if S.guard then S.guard.staffGuard = false; S.guard.proxGuard = false; S.guard.webhookEnabled = false end

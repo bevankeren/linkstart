@@ -521,15 +521,26 @@ do (function()
 		return false
 	end
 
+	local function isPreviewBoxPos(pos)
+		return pos ~= nil and pos.X < -5200 and pos.Z > 5200
+	end
+
 	local lastProxAlertAt = -20
 	local lastProxHopAt = -20
+	local lastFishHopAlertAt = -20
+	local lastFishHopAt = -20
 	spawnLoop("SafetyGuards", function()
 		local combat = ClientCtx.Combat
 		local hrp = getHRP()
 		local staffPl, staffReason = nil, nil
 		local nearPlayer, nearPlayerDist = nil, math.huge
+		local fishNearPlayer, fishNearDist = nil, math.huge
 		local proxRange = tonumber(S.guard.proximityRange) or 65
 		local ignoreFriends = (S.guard.proximityIgnoreFriends ~= false)
+		local fishHopActive = (S.fish ~= nil and S.fish.enabled == true and S.fish.proxHop == true) and not (S.blatant and S.blatant.attachEnabled)
+		local fishHopRange = math.clamp(tonumber(S.fish and S.fish.proxHopDist) or 150, 40, 400)
+		local fs = ClientCtx.FishState
+		local fishRefPos = (fs and fs.undergroundActive and typeof(fs.shorePos) == "Vector3" and fs.shorePos) or (hrp and hrp.Position) or nil
 
 		for _, pl in ipairs(Players:GetPlayers()) do
 			if pl ~= LocalPlayer then
@@ -537,14 +548,29 @@ do (function()
 					local r = getStaffReason(pl)
 					if r then staffPl, staffReason = pl, r end
 				end
-				if S.guard.playerProximity and not (S.blatant and S.blatant.attachEnabled) and hrp and pl.Character then
+				local plInRealWorld = (pl:GetAttribute("TitleScreen") ~= true and pl:GetAttribute("InWorld") == true and pl:GetAttribute("IntroPlaying") ~= true)
+				if plInRealWorld and pl.Character and not (S.blatant and S.blatant.attachEnabled) then
 					if not (ignoreFriends and isFriendlyPlayer(pl)) then
 						local ph = pl.Character:FindFirstChild("HumanoidRootPart")
-						if ph then
-							local d = (ph.Position - hrp.Position).Magnitude
-							if d <= proxRange and d < nearPlayerDist then
-								nearPlayer = pl
-								nearPlayerDist = d
+						local pPos = ph and ph.Position or nil
+						if not pPos then
+							local okP, pv = pcall(pl.Character.GetPivot, pl.Character)
+							if okP and typeof(pv) == "CFrame" then pPos = pv.Position end
+						end
+						if pPos and not isPreviewBoxPos(pPos) then
+							if S.guard.playerProximity and hrp then
+								local d = (pPos - hrp.Position).Magnitude
+								if d <= proxRange and d < nearPlayerDist then
+									nearPlayer = pl
+									nearPlayerDist = d
+								end
+							end
+							if fishHopActive and fishRefPos then
+								local fd = (pPos - fishRefPos).Magnitude
+								if fd <= fishHopRange and fd < fishNearDist then
+									fishNearPlayer = pl
+									fishNearDist = fd
+								end
 							end
 						end
 					end
@@ -613,12 +639,40 @@ do (function()
 		if combat then
 			local act = tostring(S.guard.staffAction or "Pause")
 			combat.staffGuardPaused = (staffPl ~= nil and (act == "Pause" or act == "Hop"))
-			combat.playerGuardPaused = (nearPlayer ~= nil and (proxAct == "Pause" or proxAct == "Server Hop"))
-			combat.playerGuardHopping = (nearPlayer ~= nil and proxAct == "Server Hop")
+			combat.playerGuardPaused = (fishNearPlayer ~= nil) or (nearPlayer ~= nil and (proxAct == "Pause" or proxAct == "Server Hop"))
+			combat.playerGuardHopping = (fishNearPlayer ~= nil) or (nearPlayer ~= nil and proxAct == "Server Hop")
 		end
 
 		if staffPl then
 			triggerStaffResponse(staffPl, staffReason)
+		elseif fishNearPlayer then
+			local now = os.clock()
+			local curFloor = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or 1
+			local pName = tostring(fishNearPlayer.DisplayName or fishNearPlayer.Name)
+			local dInt = math.floor(fishNearDist)
+			cancelMove()
+			if type(ClientCtx.cancelActiveFishCast) == "function" then
+				pcall(ClientCtx.cancelActiveFishCast)
+			end
+			if fs then
+				fs.status = ("Player Near (%dst) -> Floor %d Hop"):format(dInt, curFloor)
+			end
+			if (now - lastFishHopAlertAt) > 10 then
+				lastFishHopAlertAt = now
+				notify("Fishing Guard", ("%s within %dst (<= %dst) -> Floor %d Server List Hop!"):format(pName, dInt, math.floor(fishHopRange), curFloor), 5)
+				if type(ClientCtx.sendWebhook) == "function" then
+					local whUrl = (tostring(S.fish.webhookUrl or "") ~= "" and S.fish.webhookUrl) or tostring(S.guard.webhookUrl or "")
+					if whUrl ~= "" then
+						ClientCtx.sendWebhook("Fishing Proximity Hop", ("> **%s** mendekat (**%dst** <= %dst) saat Auto Fish di **Floor %d** — pindah server via Server List."):format(
+							tostring(fishNearPlayer.Name), dInt, math.floor(fishHopRange), curFloor
+						), 16753920, { url = whUrl, username = "Fluffy · Fishing Guard" })
+					end
+				end
+			end
+			if (now - lastFishHopAt) > 9 and type(ClientCtx.hopServer) == "function" then
+				lastFishHopAt = now
+				ClientCtx.hopServer("floor_server_list")
+			end
 		elseif nearPlayer then
 			local now = os.clock()
 			local pLbl = ("%s (%dm)"):format(tostring(nearPlayer.DisplayName or nearPlayer.Name), math.floor(nearPlayerDist))
@@ -1025,108 +1079,102 @@ do (function()
 		box.Parent = parent
 		local stroke = Instance.new("UIStroke")
 		stroke.Thickness = 1
-		stroke.Transparency = 0.35
+		stroke.Transparency = 0.32
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Parent = box
 
-		-- Minimalist matte obsidian card (neutral glass hairline, status dot, crisp two-tier typography, inset 2px HP bar)
+		-- Frameless competitive tactical ESP container (zero dark SaaS card box, centered dark-outlined text + fixed 46x4 micro HP bar)
 		local pill = Instance.new("Frame")
-		pill.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
-		pill.BackgroundTransparency = 0.16
+		pill.BackgroundTransparency = 1
 		pill.BorderSizePixel = 0
 		pill.AnchorPoint = Vector2.new(0.5, 1)
-		pill.ClipsDescendants = true
-		pill.Size = UDim2.fromOffset(104, 22)
+		pill.ClipsDescendants = false
+		pill.Size = UDim2.fromOffset(120, 18)
 		pill.Visible = false
 		pill.Parent = parent
-		local pillCorner = Instance.new("UICorner")
-		pillCorner.CornerRadius = UDim.new(0, 6)
-		pillCorner.Parent = pill
-		local pillStroke = Instance.new("UIStroke")
-		pillStroke.Thickness = 1
-		pillStroke.Color = Color3.fromRGB(255, 255, 255)
-		pillStroke.Transparency = 0.87
-		pillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		pillStroke.Parent = pill
-
-		local dot = Instance.new("Frame")
-		dot.BorderSizePixel = 0
-		dot.Size = UDim2.fromOffset(5, 5)
-		dot.Position = UDim2.fromOffset(8, 8)
-		dot.BackgroundColor3 = Color3.fromRGB(96, 165, 250)
-		dot.Parent = pill
-		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
 
 		local pillText = Instance.new("TextLabel")
 		pillText.BackgroundTransparency = 1
 		pillText.BorderSizePixel = 0
-		pillText.Font = Enum.Font.GothamSemibold
+		pillText.Font = Enum.Font.GothamBold
+		pillText.RichText = true
 		pillText.TextSize = 11
-		pillText.TextColor3 = Color3.fromRGB(244, 246, 250)
-		pillText.TextStrokeTransparency = 1
-		pillText.TextXAlignment = Enum.TextXAlignment.Left
-		pillText.TextTruncate = Enum.TextTruncate.AtEnd
-		pillText.Size = UDim2.fromOffset(64, 15)
-		pillText.Position = UDim2.fromOffset(18, 3)
+		pillText.TextColor3 = Color3.fromRGB(246, 248, 252)
+		pillText.TextStrokeColor3 = Color3.fromRGB(6, 7, 10)
+		pillText.TextStrokeTransparency = 0.14
+		pillText.TextXAlignment = Enum.TextXAlignment.Center
+		pillText.AnchorPoint = Vector2.new(0.5, 0)
+		pillText.Position = UDim2.new(0.5, 0, 0, 0)
+		pillText.Size = UDim2.fromOffset(240, 13)
 		pillText.Parent = pill
 
-		local pillDist = Instance.new("TextLabel")
-		pillDist.BackgroundTransparency = 1
-		pillDist.BorderSizePixel = 0
-		pillDist.Font = Enum.Font.GothamMedium
-		pillDist.TextSize = 10
-		pillDist.TextColor3 = Color3.fromRGB(140, 146, 164)
-		pillDist.TextStrokeTransparency = 1
-		pillDist.TextXAlignment = Enum.TextXAlignment.Right
-		pillDist.Size = UDim2.fromOffset(36, 15)
-		pillDist.Position = UDim2.new(1, -44, 0, 3)
-		pillDist.Parent = pill
+		local pillHpBg = Instance.new("Frame")
+		pillHpBg.BackgroundColor3 = Color3.fromRGB(6, 7, 10)
+		pillHpBg.BackgroundTransparency = 0.15
+		pillHpBg.BorderSizePixel = 0
+		pillHpBg.AnchorPoint = Vector2.new(0.5, 0)
+		pillHpBg.Position = UDim2.new(0.5, 0, 0, 14)
+		pillHpBg.Size = UDim2.fromOffset(46, 4)
+		pillHpBg.Visible = false
+		pillHpBg.Parent = pill
+		local pillHpFill = Instance.new("Frame")
+		pillHpFill.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
+		pillHpFill.BorderSizePixel = 0
+		pillHpFill.Position = UDim2.fromOffset(1, 1)
+		pillHpFill.Size = UDim2.new(1, -2, 0, 2)
+		pillHpFill.Parent = pillHpBg
 
 		local pillSub = Instance.new("TextLabel")
 		pillSub.BackgroundTransparency = 1
 		pillSub.BorderSizePixel = 0
-		pillSub.Font = Enum.Font.GothamMedium
+		pillSub.Font = Enum.Font.GothamSemibold
 		pillSub.TextSize = 10
 		pillSub.RichText = true
-		pillSub.TextColor3 = Color3.fromRGB(196, 202, 216)
-		pillSub.TextStrokeTransparency = 1
-		pillSub.TextXAlignment = Enum.TextXAlignment.Left
-		pillSub.TextTruncate = Enum.TextTruncate.AtEnd
-		pillSub.Size = UDim2.fromOffset(80, 13)
-		pillSub.Position = UDim2.fromOffset(18, 17)
+		pillSub.TextColor3 = Color3.fromRGB(214, 220, 232)
+		pillSub.TextStrokeColor3 = Color3.fromRGB(6, 7, 10)
+		pillSub.TextStrokeTransparency = 0.16
+		pillSub.TextXAlignment = Enum.TextXAlignment.Center
+		pillSub.AnchorPoint = Vector2.new(0.5, 0)
+		pillSub.Position = UDim2.new(0.5, 0, 0, 19)
+		pillSub.Size = UDim2.fromOffset(260, 12)
 		pillSub.Visible = false
 		pillSub.Parent = pill
 
-		local pillHpBg = Instance.new("Frame")
-		pillHpBg.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
-		pillHpBg.BorderSizePixel = 0
-		pillHpBg.Position = UDim2.new(0, 8, 1, -4)
-		pillHpBg.Size = UDim2.fromOffset(88, 2)
-		pillHpBg.Visible = false
-		pillHpBg.Parent = pill
-		Instance.new("UICorner", pillHpBg).CornerRadius = UDim.new(1, 0)
-		local pillHpFill = Instance.new("Frame")
-		pillHpFill.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
-		pillHpFill.BorderSizePixel = 0
-		pillHpFill.Size = UDim2.fromScale(1, 1)
-		pillHpFill.Parent = pillHpBg
-		Instance.new("UICorner", pillHpFill).CornerRadius = UDim.new(1, 0)
+		-- Subtle 1px vertical leader + 3x3 head anchor pip when anti-overlap lifts a crowd label
+		local leader = Instance.new("Frame")
+		leader.BorderSizePixel = 0
+		leader.BackgroundColor3 = Color3.fromRGB(148, 163, 184)
+		leader.BackgroundTransparency = 0.56
+		leader.AnchorPoint = Vector2.new(0.5, 0)
+		leader.Size = UDim2.fromOffset(1, 12)
+		leader.Visible = false
+		leader.Parent = parent
 
-		-- Fallback plain floating text when Pill Cards style is turned off
+		local pip = Instance.new("Frame")
+		pip.BorderSizePixel = 0
+		pip.BackgroundColor3 = Color3.fromRGB(148, 163, 184)
+		pip.BackgroundTransparency = 0.25
+		pip.AnchorPoint = Vector2.new(0.5, 0.5)
+		pip.Size = UDim2.fromOffset(3, 3)
+		pip.Visible = false
+		pip.Parent = parent
+		Instance.new("UICorner", pip).CornerRadius = UDim.new(1, 0)
+
+		-- Fallback plain text label when Pill style is turned off
 		local name = Instance.new("TextLabel")
 		name.BackgroundTransparency = 1
 		name.BorderSizePixel = 0
 		name.Font = Enum.Font.GothamSemibold
-		name.TextSize = 13
-		name.TextStrokeTransparency = 0.25
-		name.TextStrokeColor3 = Color3.new(0, 0, 0)
+		name.TextSize = 12
+		name.TextStrokeTransparency = 0.18
+		name.TextStrokeColor3 = Color3.fromRGB(6, 7, 10)
 		name.AnchorPoint = Vector2.new(0.5, 1)
-		name.Size = UDim2.fromOffset(260, 18)
+		name.Size = UDim2.fromOffset(260, 16)
 		name.Visible = false
 		name.Parent = parent
 
 		local hpBg = Instance.new("Frame")
-		hpBg.BackgroundColor3 = Color3.new(0, 0, 0)
+		hpBg.BackgroundColor3 = Color3.fromRGB(6, 7, 10)
 		hpBg.BorderSizePixel = 0
 		hpBg.Visible = false
 		hpBg.Parent = parent
@@ -1147,28 +1195,28 @@ do (function()
 		tracer.Parent = parent
 
 		local slot = {
-			box        = box,
-			boxStroke  = stroke,
-			pill       = pill,
-			pillStroke = pillStroke,
-			dot        = dot,
-			pillText   = pillText,
-			pillDist   = pillDist,
-			pillSub    = pillSub,
-			pillHpBg   = pillHpBg,
-			pillHpFill = pillHpFill,
-			name       = name,
-			hpBg       = hpBg,
-			hpFill     = hpFill,
-			tracer     = tracer,
-			active     = false,
+			box           = box,
+			boxStroke     = stroke,
+			pill          = pill,
+			pillText      = pillText,
+			pillSub       = pillSub,
+			pillHpBg      = pillHpBg,
+			pillHpFill    = pillHpFill,
+			leader        = leader,
+			pip           = pip,
+			name          = name,
+			hpBg          = hpBg,
+			hpFill        = hpFill,
+			tracer        = tracer,
+			active        = false,
+			smoothLift    = nil,
 			-- Dirty-check cache (skips redundant GuiObject property writes)
 			lastBoxVis    = false,
 			lastPillVis   = false,
 			lastNameVis   = false,
 			lastPillHpVis = false,
 			lastSubVis    = false,
-			lastDistVis   = true,
+			lastLeaderVis = false,
 			lastHpVis     = false,
 			lastTracerVis = false,
 		}
@@ -1178,7 +1226,7 @@ do (function()
 
 	local function destroySlot(slot)
 		if not slot then return end
-		for _, obj in ipairs({ slot.box, slot.pill, slot.name, slot.hpBg, slot.tracer }) do
+		for _, obj in ipairs({ slot.box, slot.pill, slot.leader, slot.pip, slot.name, slot.hpBg, slot.tracer }) do
 			if obj then pcall(function() obj:Destroy() end) end
 		end
 	end
@@ -1186,9 +1234,11 @@ do (function()
 	local function hideSlot(slot)
 		if slot.lastBoxVis then slot.box.Visible = false; slot.lastBoxVis = false end
 		if slot.lastPillVis then slot.pill.Visible = false; slot.lastPillVis = false end
+		if slot.lastLeaderVis then slot.leader.Visible = false; slot.pip.Visible = false; slot.lastLeaderVis = false end
 		if slot.lastNameVis then slot.name.Visible = false; slot.lastNameVis = false end
 		if slot.lastHpVis then slot.hpBg.Visible = false; slot.lastHpVis = false end
 		if slot.lastTracerVis then slot.tracer.Visible = false; slot.lastTracerVis = false end
+		slot.smoothLift = nil
 	end
 
 	local function hideAllESP()
@@ -1215,10 +1265,7 @@ do (function()
 	local activeChams = {}
 	local activeChamCount = 0
 
-	local function drawEntitySlot(cam, key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox, maxD, subRichText, subPlainText)
-		if not cam or not worldPos then return end
-		if dist > maxD then return end
-
+	local function syncEntityCham(modelForCham, col, forceCham)
 		if modelForCham and (S.esp.chams or forceCham) then
 			local existing = chamPool[modelForCham]
 			if existing and existing.Parent then
@@ -1234,8 +1281,8 @@ do (function()
 				hl.Name = "FluffyHighlight"
 				hl.FillColor = col
 				hl.OutlineColor = col
-				hl.FillTransparency = 0.84
-				hl.OutlineTransparency = 0.38
+				hl.FillTransparency = 0.86
+				hl.OutlineTransparency = 0.42
 				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 				hl.Parent = modelForCham
 				chamPool[modelForCham] = hl
@@ -1244,22 +1291,9 @@ do (function()
 				activeChamCount = activeChamCount + 1
 			end
 		end
+	end
 
-		local sp, onScr = cam:WorldToViewportPoint(worldPos + Vector3.new(0, 2, 0))
-		if not onScr or sp.Z <= 0 then return end
-		local slot = getOrAllocSlot(key)
-		if not slot then return end
-		slot.active = true
-		slot.lastSeen = frameNow
-
-		local spX = math.floor(sp.X + 0.5)
-		local spY = math.floor(sp.Y + 0.5)
-		local scaleH = math.floor(math.clamp(1600 / math.max(sp.Z, 4), 16, 110) + 0.5)
-		local boxW = math.floor(scaleH * 0.65 + 0.5)
-		local leftX = math.floor(spX - boxW * 0.5 + 0.5)
-		local topY = math.floor(spY - scaleH * 0.4 + 0.5)
-		local showBox = (S.esp.boxes == true) and (not hideBox)
-
+	local function drawProjectedSlot(cam, slot, spX, spY, baseY, boxW, scaleH, leftX, topY, showBox, titleRich, titlePlain, col, hpFrac, showHpBar, subRichText, tagW, tagH, curLift, alphaFade, zOrd)
 		if showBox then
 			if slot.lastBoxW ~= boxW or slot.lastBoxH ~= scaleH then
 				slot.box.Size = UDim2.fromOffset(boxW, scaleH)
@@ -1282,38 +1316,48 @@ do (function()
 			slot.lastBoxVis = false
 		end
 
-		local distInt = math.floor(dist)
-		local showDist = (S.esp.distance ~= false)
-		local distStr = showDist and (tostring(distInt) .. "m") or ""
+		local anchorY = baseY - curLift
 		local hasSub = (type(subRichText) == "string" and subRichText ~= "")
-		local showPillHp = (hpFrac ~= nil and S.esp.healthBar ~= false)
-		local anchorY = showBox and (topY - 5) or (spY - 6)
 		local usePill = (S.esp.pillStyle ~= false)
 
 		if S.esp.names then
 			if usePill then
-				if slot.lastText ~= labelText then
-					slot.pillText.Text = labelText
-					slot.lastText = labelText
+				if slot.lastText ~= titleRich then
+					slot.pillText.Text = titleRich
+					slot.lastText = titleRich
 				end
-				if showDist then
-					if slot.lastDistStr ~= distStr then
-						slot.pillDist.Text = distStr
-						slot.lastDistStr = distStr
-					end
-					if not slot.lastDistVis then
-						slot.pillDist.Visible = true
-						slot.lastDistVis = true
-					end
-				elseif slot.lastDistVis then
-					slot.pillDist.Visible = false
-					slot.lastDistVis = false
+				if slot.lastTextCol ~= col then
+					slot.pillText.TextColor3 = col
+					slot.lastTextCol = col
+				end
+				if slot.lastZ ~= zOrd then
+					slot.pill.ZIndex = zOrd
+					slot.pillText.ZIndex = zOrd + 1
+					slot.pillHpBg.ZIndex = zOrd + 1
+					slot.pillHpFill.ZIndex = zOrd + 2
+					slot.pillSub.ZIndex = zOrd + 1
+					slot.lastZ = zOrd
+				end
+				if slot.lastAlpha ~= alphaFade then
+					local stAlpha = math.clamp(0.14 + alphaFade * 0.72, 0.14, 0.88)
+					slot.pillText.TextTransparency = alphaFade
+					slot.pillText.TextStrokeTransparency = stAlpha
+					slot.pillSub.TextTransparency = alphaFade
+					slot.pillSub.TextStrokeTransparency = math.clamp(0.16 + alphaFade * 0.72, 0.16, 0.90)
+					slot.pillHpBg.BackgroundTransparency = math.clamp(0.15 + alphaFade * 0.65, 0.15, 0.85)
+					slot.pillHpFill.BackgroundTransparency = alphaFade
+					slot.lastAlpha = alphaFade
 				end
 
+				local subPosY = showHpBar and 19 or 14
 				if hasSub then
 					if slot.lastSubRich ~= subRichText then
 						slot.pillSub.Text = subRichText
 						slot.lastSubRich = subRichText
+					end
+					if slot.lastSubPosY ~= subPosY then
+						slot.pillSub.Position = UDim2.new(0.5, 0, 0, subPosY)
+						slot.lastSubPosY = subPosY
 					end
 					if not slot.lastSubVis then
 						slot.pillSub.Visible = true
@@ -1324,35 +1368,21 @@ do (function()
 					slot.lastSubVis = false
 				end
 
-				local sizeSig = labelText .. "|" .. distStr .. "|" .. (subPlainText or "") .. "|" .. (showPillHp and "1" or "0")
-				if slot.lastSizeSig ~= sizeSig then
-					slot.lastSizeSig = sizeSig
-					local titlePx = measureTextPx(labelText, 11, Enum.Font.GothamSemibold)
-					local distPx = showDist and (measureTextPx(distStr, 10, Enum.Font.GothamMedium) + 10) or 0
-					local topRowW = 18 + titlePx + distPx + 8
-					local subRowW = hasSub and (18 + measureTextPx(subPlainText or "", 10, Enum.Font.GothamMedium) + 10) or 0
-					local w = math.clamp(math.max(topRowW, subRowW), 58, 280)
-					local h = hasSub and (showPillHp and 37 or 33) or (showPillHp and 24 or 21)
-					slot.pill.Size = UDim2.fromOffset(w, h)
-					slot.pillText.Size = UDim2.fromOffset(math.max(24, w - 26 - distPx), 15)
-					slot.pillDist.Size = UDim2.fromOffset(math.max(24, distPx), 15)
-					slot.pillDist.Position = UDim2.new(1, -(math.max(24, distPx) + 7), 0, 3)
-					slot.pillSub.Size = UDim2.fromOffset(w - 26, 13)
-					slot.pillHpBg.Size = UDim2.fromOffset(w - 16, 2)
-				end
-
-				if slot.lastPillCol ~= col then
-					slot.dot.BackgroundColor3 = col
-					slot.lastPillCol = col
+				if slot.lastTagW ~= tagW or slot.lastTagH ~= tagH then
+					slot.pill.Size = UDim2.fromOffset(tagW, tagH)
+					slot.pillText.Size = UDim2.fromOffset(tagW + 12, 13)
+					slot.pillSub.Size = UDim2.fromOffset(tagW + 16, 12)
+					slot.lastTagW, slot.lastTagH = tagW, tagH
 				end
 				if slot.lastPillX ~= spX or slot.lastPillY ~= anchorY then
 					slot.pill.Position = UDim2.fromOffset(spX, anchorY)
 					slot.lastPillX, slot.lastPillY = spX, anchorY
 				end
-				if showPillHp then
+
+				if showHpBar and hpFrac ~= nil then
 					local f = math.floor(math.clamp(hpFrac, 0, 1) * 100 + 0.5) / 100
 					if slot.lastPillHpF ~= f then
-						slot.pillHpFill.Size = UDim2.fromScale(f, 1)
+						slot.pillHpFill.Size = UDim2.new(f, -2, 0, 2)
 						local hpCol = (f > 0.55) and Color3.fromRGB(52, 211, 153)
 							or ((f > 0.25) and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(244, 63, 94))
 						slot.pillHpFill.BackgroundColor3 = hpCol
@@ -1366,6 +1396,32 @@ do (function()
 					slot.pillHpBg.Visible = false
 					slot.lastPillHpVis = false
 				end
+
+				if curLift >= 12 then
+					local leadTop = anchorY + 1
+					local leadLen = math.max(4, (baseY + 2) - leadTop)
+					if slot.lastLeadX ~= spX or slot.lastLeadY ~= leadTop or slot.lastLeadH ~= leadLen then
+						slot.leader.Position = UDim2.fromOffset(spX, leadTop)
+						slot.leader.Size = UDim2.fromOffset(1, leadLen)
+						slot.pip.Position = UDim2.fromOffset(spX, baseY + 2)
+						slot.lastLeadX, slot.lastLeadY, slot.lastLeadH = spX, leadTop, leadLen
+					end
+					if slot.lastLeadCol ~= col then
+						slot.leader.BackgroundColor3 = col
+						slot.pip.BackgroundColor3 = col
+						slot.lastLeadCol = col
+					end
+					if not slot.lastLeaderVis then
+						slot.leader.Visible = true
+						slot.pip.Visible = true
+						slot.lastLeaderVis = true
+					end
+				elseif slot.lastLeaderVis then
+					slot.leader.Visible = false
+					slot.pip.Visible = false
+					slot.lastLeaderVis = false
+				end
+
 				if not slot.lastPillVis then
 					slot.pill.Visible = true
 					slot.lastPillVis = true
@@ -1375,10 +1431,14 @@ do (function()
 					slot.lastNameVis = false
 				end
 			else
-				local fullText = showDist and (labelText .. " · " .. distStr) or labelText
-				if slot.lastNameText ~= fullText then
-					slot.name.Text = fullText
-					slot.lastNameText = fullText
+				if slot.lastLeaderVis then
+					slot.leader.Visible = false
+					slot.pip.Visible = false
+					slot.lastLeaderVis = false
+				end
+				if slot.lastNameText ~= titlePlain then
+					slot.name.Text = titlePlain
+					slot.lastNameText = titlePlain
 				end
 				if slot.lastNameCol ~= col then
 					slot.name.TextColor3 = col
@@ -1399,6 +1459,7 @@ do (function()
 			end
 		else
 			if slot.lastPillVis then slot.pill.Visible = false; slot.lastPillVis = false end
+			if slot.lastLeaderVis then slot.leader.Visible = false; slot.pip.Visible = false; slot.lastLeaderVis = false end
 			if slot.lastNameVis then slot.name.Visible = false; slot.lastNameVis = false end
 		end
 
@@ -1494,6 +1555,9 @@ do (function()
 					_zsByDisplayLower[dName:lower()] = { id = itemId, name = dName, tier = tier }
 				end
 			end
+		end
+		if type(setthreadidentity) == "function" then
+			pcall(setthreadidentity, 8)
 		end
 		return _wtCache, _itemMapCache, _zsByDisplayLower
 	end
@@ -1679,13 +1743,48 @@ do (function()
 	end
 	ClientCtx.getPlayerIntel = getPlayerIntel
 
+	local lastKnownWorldPos = {} -- [userId] = Vector3 (preserves guide/distance when distant active players stream out)
+
+	local function isActiveWorldPlayer(pl)
+		return pl ~= nil
+			and pl ~= LocalPlayer
+			and pl:GetAttribute("DevHidden") ~= true
+			and pl:GetAttribute("TitleScreen") ~= true
+			and pl:GetAttribute("InWorld") == true
+			and pl:GetAttribute("IntroPlaying") ~= true
+	end
+
 	local function getPlayerWorldPos(pl)
-		local ch = pl and pl.Character
-		if not ch then return nil end
-		local hrp = ch:FindFirstChild("HumanoidRootPart")
-		if hrp then return hrp.Position end
-		local okP, pv = pcall(ch.GetPivot, ch)
-		return (okP and typeof(pv) == "CFrame") and pv.Position or nil
+		if not pl then return nil, false end
+		local uid = tonumber(pl.UserId)
+		if pl:GetAttribute("TitleScreen") == true or pl:GetAttribute("InWorld") ~= true then
+			if uid then lastKnownWorldPos[uid] = nil end
+			return nil, false
+		end
+		local ch = pl.Character
+		local pos = nil
+		if ch then
+			local hrp = ch:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				pos = hrp.Position
+			else
+				local okP, pv = pcall(ch.GetPivot, ch)
+				if okP and typeof(pv) == "CFrame" then
+					pos = pv.Position
+				end
+			end
+		end
+		if pos then
+			if isPreviewBoxPos(pos) then
+				return nil, false
+			end
+			if uid then lastKnownWorldPos[uid] = pos end
+			return pos, false
+		end
+		if uid and lastKnownWorldPos[uid] then
+			return lastKnownWorldPos[uid], true
+		end
+		return nil, false
 	end
 
 	function ClientCtx.getServerRichestList(maxRows)
@@ -1694,20 +1793,23 @@ do (function()
 		local refPos = (myHrp and myHrp.Position) or (cam and cam.CFrame.Position) or Vector3.zero
 		local rows = {}
 		for _, pl in ipairs(Players:GetPlayers()) do
-			if pl ~= LocalPlayer and pl:GetAttribute("DevHidden") ~= true and pl:GetAttribute("InWorld") == true and pl:GetAttribute("IntroPlaying") ~= true then
+			if isActiveWorldPlayer(pl) then
 				if not (type(ClientCtx.getStaffReason) == "function" and ClientCtx.getStaffReason(pl) ~= nil) then
-					local intel = getPlayerIntel(pl)
-					local pos = getPlayerWorldPos(pl)
-					local dist = pos and math.floor((pos - refPos).Magnitude) or -1
-					rows[#rows + 1] = {
-						player = pl,
-						userId = pl.UserId,
-						name   = tostring(pl.DisplayName or pl.Name),
-						rawName= tostring(pl.Name),
-						intel  = intel,
-						col    = intel and intel.col or 0,
-						dist   = dist,
-					}
+					local pos, isApprox = getPlayerWorldPos(pl)
+					if pos then
+						local intel = getPlayerIntel(pl)
+						local dist = math.floor((pos - refPos).Magnitude)
+						rows[#rows + 1] = {
+							player   = pl,
+							userId   = pl.UserId,
+							name     = tostring(pl.DisplayName or pl.Name),
+							rawName  = tostring(pl.Name),
+							intel    = intel,
+							col      = intel and intel.col or 0,
+							dist     = dist,
+							approx   = isApprox == true,
+						}
+					end
 				end
 			end
 		end
@@ -1716,11 +1818,14 @@ do (function()
 			local ar = (a.intel and a.intel.tierRank) or 0
 			local br = (b.intel and b.intel.tierRank) or 0
 			if ar ~= br then return ar > br end
-			return (a.dist >= 0 and a.dist or 1e9) < (b.dist >= 0 and b.dist or 1e9)
+			return a.dist < b.dist
 		end)
 		local cap = tonumber(maxRows) or 6
 		if #rows > cap then
 			for i = cap + 1, #rows do rows[i] = nil end
+		end
+		if type(setthreadidentity) == "function" then
+			pcall(setthreadidentity, 8)
 		end
 		return rows
 	end
@@ -1851,7 +1956,9 @@ do (function()
 			ClientCtx.clearGuideTarget()
 		end
 		if pl and tonumber(pl.UserId) then
-			sniffedBagCache[tonumber(pl.UserId)] = nil
+			local uid = tonumber(pl.UserId)
+			sniffedBagCache[uid] = nil
+			lastKnownWorldPos[uid] = nil
 		end
 	end))
 
@@ -2109,7 +2216,7 @@ do (function()
 			for i = 1, math.min(#regCands, maxMobs) do appendMobEntry(regCands[i]) end
 		end
 
-		-- 2A. Blatant Advanced Player ESP (clean Pill Card layout with Col, Z/S/A Weapon, Hotbar & Cardinal intel)
+		-- 2A. Blatant Advanced Player ESP (frameless tactical layout with Col, Z/S/A Weapon, Hotbar, Cardinal & Crowd LOD)
 		local advDrawnPlayers = nil
 		if S.advEsp and S.advEsp.enabled then
 			advDrawnPlayers = {}
@@ -2117,10 +2224,10 @@ do (function()
 			local richThresh = tonumber(S.advEsp.richCol) or 10000
 			local fMode = tostring(S.advEsp.filterMode or "All Players")
 			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl ~= LocalPlayer and pl:GetAttribute("InWorld") == true and pl:GetAttribute("IntroPlaying") ~= true and pl.Character then
+				if isActiveWorldPlayer(pl) and pl.Character then
 					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
 					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
-					if ph and phum and phum.Health > 0 then
+					if ph and phum and phum.Health > 0 and not isPreviewBoxPos(ph.Position) then
 						local dist = (ph.Position - refPos).Magnitude
 						if dist <= advMaxD then
 							local intel = getPlayerIntel(pl)
@@ -2133,14 +2240,31 @@ do (function()
 							if passFilter then
 								advDrawnPlayers[pl] = true
 								local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
-								local titleTxt = ("%s  Lv.%d"):format(tostring(pl.DisplayName or pl.Name), intel.level)
+								local pNameRaw = tostring(pl.DisplayName or pl.Name)
+								local pNameSafe = pNameRaw:gsub("[<>&]", "")
+								local titlePlain = ("%s Lv.%d"):format(pNameRaw, intel.level)
+								local titleRich = ("<b>%s</b> <font color=\"#94A3B8\">Lv.%d</font>"):format(pNameSafe, intel.level)
+
 								local richParts = {}
 								local plainParts = {}
-								if S.advEsp.showCol ~= false then
-									local cStr = fmtColShort(intel.col) .. " Col"
-									local cHex = (intel.col >= richThresh) and "#FACC15" or ((intel.col >= 1500) and "#E2E8F0" or "#94A3B8")
-									richParts[#richParts + 1] = ("<font color=\"%s\">%s</font>"):format(cHex, cStr)
-									plainParts[#plainParts + 1] = cStr
+								local compactRichParts = { pNameSafe }
+								local compactPlainParts = { pNameRaw }
+
+								local valRank = 0
+								if intel.tier == "Z" or intel.hasCardinal then
+									valRank = 4
+								elseif intel.tier == "S" or intel.col >= richThresh then
+									valRank = 3
+								elseif intel.tier == "A" or intel.karma == "red" then
+									valRank = 2
+								end
+
+								if S.advEsp.showCardinal ~= false and intel.hasCardinal then
+									local cTag = (intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal"
+									richParts[#richParts + 1] = ("<font color=\"#FB7185\"><b>%s</b></font>"):format(cTag)
+									plainParts[#plainParts + 1] = cTag
+									compactRichParts[#compactRichParts + 1] = "<font color=\"#FB7185\"><b>♥</b></font>"
+									compactPlainParts[#compactPlainParts + 1] = "H"
 								end
 								if S.advEsp.showWeapon ~= false and intel.weaponName ~= "" then
 									local wSafe = intel.weaponName:gsub("[<>&]", "")
@@ -2153,35 +2277,47 @@ do (function()
 									if intel.tier then
 										richParts[#richParts + 1] = ("<font color=\"%s\"><b>%s</b> %s%s</font>"):format(tierHex, intel.tier, wSafe, extraTag)
 										plainParts[#plainParts + 1] = intel.tier .. " " .. wSafe .. extraTag
+										if intel.tierRank >= 3 then
+											compactRichParts[#compactRichParts + 1] = ("<font color=\"%s\"><b>[%s]</b></font>"):format(tierHex, intel.tier)
+											compactPlainParts[#compactPlainParts + 1] = "[" .. intel.tier .. "]"
+										end
 									else
 										richParts[#richParts + 1] = ("<font color=\"#94A3B8\">%s</font>"):format(wSafe)
 										plainParts[#plainParts + 1] = wSafe
 									end
 								end
-								if S.advEsp.showCardinal ~= false then
-									if intel.hasCardinal then
-										local cTag = (intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal"
-										richParts[#richParts + 1] = ("<font color=\"#FB7185\"><b>%s</b></font>"):format(cTag)
-										plainParts[#plainParts + 1] = cTag
-									end
-									if type(intel.lives) == "number" and intel.lives > 0 and intel.lives < 3 then
-										local lTag = tostring(intel.lives) .. "L"
-										richParts[#richParts + 1] = ("<font color=\"#F87171\">%s</font>"):format(lTag)
-										plainParts[#plainParts + 1] = lTag
+								if S.advEsp.showCol ~= false then
+									local cShort = fmtColShort(intel.col) .. "c"
+									local cHex = (intel.col >= richThresh) and "#FACC15" or ((intel.col >= 1500) and "#E2E8F0" or "#94A3B8")
+									richParts[#richParts + 1] = ("<font color=\"%s\">%s</font>"):format(cHex, cShort)
+									plainParts[#plainParts + 1] = cShort
+									if intel.col >= math.min(2000, richThresh) then
+										compactRichParts[#compactRichParts + 1] = ("<font color=\"%s\">%s</font>"):format(cHex, cShort)
+										compactPlainParts[#compactPlainParts + 1] = cShort
 									end
 								end
+								if S.advEsp.showCardinal ~= false and type(intel.lives) == "number" and intel.lives > 0 and intel.lives < 3 then
+									local lTag = tostring(intel.lives) .. "L"
+									richParts[#richParts + 1] = ("<font color=\"#F87171\">%s</font>"):format(lTag)
+									plainParts[#plainParts + 1] = lTag
+								end
 								if S.advEsp.showDevice == true and intel.device ~= "" and intel.device ~= "PC" then
-									local dTag = (intel.device == "Mobile") and "Mobile" or intel.device:sub(1, 3):upper()
+									local dTag = (intel.device == "Mobile") and "Mob" or intel.device:sub(1, 3):upper()
 									richParts[#richParts + 1] = ("<font color=\"#94A3B8\">%s</font>"):format(dTag)
 									plainParts[#plainParts + 1] = dTag
 								end
+
 								local pCol = resolveAdvPlayerColor(intel, richThresh)
-								local wantCham = (S.advEsp.showChams ~= false)
+								local wantCham = (S.advEsp.showChams == true)
 								espSnapshot[#espSnapshot + 1] = {
-									kind = "player", key = "P_" .. pl.UserId, inst = ph,
-									label = titleTxt,
-									subRich = table.concat(richParts, "<font color=\"#475569\">  ·  </font>"),
-									subPlain = table.concat(plainParts, "  ·  "),
+									kind = "player", key = "P_" .. pl.UserId, inst = ph, pl = pl,
+									label = titlePlain,
+									titleRich = titleRich,
+									compactRich = table.concat(compactRichParts, " "),
+									compactPlain = table.concat(compactPlainParts, " "),
+									subRich = table.concat(richParts, "<font color=\"#64748B\"> · </font>"),
+									subPlain = table.concat(plainParts, " · "),
+									valRank = valRank,
 									col = pCol,
 									hpFrac = frac, chamM = wantCham and pl.Character or nil,
 									forceC = wantCham, hideBox = (S.advEsp.showBoxes ~= true),
@@ -2194,21 +2330,27 @@ do (function()
 			end
 		end
 
-		-- 2B. Regular Players ESP (clean standard blue Pill Card, untouched & deduplicated from Advanced ESP)
+		-- 2B. Regular Players ESP (clean frameless tactical tag, deduplicated from Advanced ESP)
 		if (S.esp.enabled ~= false) and S.esp.players then
-			local colPlr = Color3.fromRGB(96, 165, 250)
+			local colPlr = Color3.fromRGB(147, 197, 253)
 			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl ~= LocalPlayer and (not (advDrawnPlayers and advDrawnPlayers[pl])) and pl.Character then
+				if isActiveWorldPlayer(pl) and (not (advDrawnPlayers and advDrawnPlayers[pl])) and pl.Character then
 					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
 					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
-					if ph and phum and phum.Health > 0 then
+					if ph and phum and phum.Health > 0 and not isPreviewBoxPos(ph.Position) then
 						local dist = (ph.Position - refPos).Magnitude
 						if dist <= maxD then
 							local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
 							local lv = pl:GetAttribute("Level")
-							local lbl = pl.DisplayName .. (lv and ("  Lv." .. tostring(lv)) or "")
+							local pNameRaw = tostring(pl.DisplayName or pl.Name)
+							local pNameSafe = pNameRaw:gsub("[<>&]", "")
+							local lbl = pNameRaw .. (lv and (" Lv." .. tostring(lv)) or "")
+							local tRich = lv and ("<b>%s</b> <font color=\"#94A3B8\">Lv.%s</font>"):format(pNameSafe, tostring(lv)) or ("<b>%s</b>"):format(pNameSafe)
 							espSnapshot[#espSnapshot + 1] = {
-								kind = "player", key = "P_" .. pl.UserId, inst = ph, label = lbl, col = colPlr,
+								kind = "player", key = "P_" .. pl.UserId, inst = ph, pl = pl,
+								label = lbl, titleRich = tRich,
+								compactRich = pNameSafe, compactPlain = pNameRaw,
+								col = colPlr,
 								hpFrac = frac, chamM = pl.Character, forceC = false, hideBox = false, yOff = 2.4,
 							}
 						end
@@ -2452,6 +2594,14 @@ do (function()
 			slot.active = false
 		end
 
+		-- Phase 1: Project visible entities & compute priority (Guided/Attached -> Crosshair Focus -> High-Value -> Nearest)
+		local vp = cam.ViewportSize
+		local cx, cy = vp.X * 0.5, vp.Y * 0.5
+		local guidedPl = GuideState and GuideState.targetPlayer or nil
+		local attachedPl = (ClientCtx.Blatant and S.blatant and S.blatant.attachEnabled and ClientCtx.Blatant.targetPlayer) or nil
+		local showDist = (S.esp.distance ~= false)
+		local visItems = {}
+
 		for i = 1, #espSnapshot do
 			local e = espSnapshot[i]
 			local pos = e.pos
@@ -2471,8 +2621,186 @@ do (function()
 				local limD = e.maxD or maxD
 				local dist = (pos - refPos).Magnitude
 				if dist <= limD then
+					syncEntityCham(e.chamM, e.col, e.forceC)
 					local drawPos = e.yOff and (pos + Vector3.new(0, e.yOff, 0)) or pos
-					drawEntitySlot(cam, e.key, drawPos, e.label, e.col, e.hpFrac, e.chamM, dist, frameNow, e.forceC, e.hideBox, limD, e.subRich, e.subPlain)
+					local sp, onScr = cam:WorldToViewportPoint(drawPos + Vector3.new(0, 2, 0))
+					if onScr and sp.Z > 0 then
+						local spX = math.floor(sp.X + 0.5)
+						local spY = math.floor(sp.Y + 0.5)
+						local dxC, dyC = spX - cx, spY - cy
+						local crossDist = math.sqrt(dxC * dxC + dyC * dyC)
+						local isTargetFocus = (e.pl ~= nil) and (e.pl == guidedPl or e.pl == attachedPl)
+						local isCrossFocus = (crossDist <= 118)
+						local valRank = tonumber(e.valRank) or 0
+						local isHighVal = (valRank >= 3)
+						local prio
+						if isTargetFocus then
+							prio = -1e9 + dist
+						elseif isCrossFocus then
+							prio = -5e7 + crossDist * 100 + dist
+						elseif isHighVal then
+							prio = -1e6 - (valRank * 1e4) + dist
+						elseif e.kind == "player" then
+							prio = dist
+						else
+							prio = 10000 + dist
+						end
+						visItems[#visItems + 1] = {
+							e             = e,
+							dist          = dist,
+							spX           = spX,
+							spY           = spY,
+							spZ           = sp.Z,
+							crossDist     = crossDist,
+							isTargetFocus = isTargetFocus,
+							isCrossFocus  = isCrossFocus,
+							isHighVal     = isHighVal,
+							prio          = prio,
+						}
+					end
+				end
+			end
+		end
+
+		if #visItems > 1 then
+			table.sort(visItems, function(a, b) return a.prio < b.prio end)
+		end
+
+		-- Phase 2: 2D Screen-Space Anti-Overlap De-Stacking + Crosshair/Crowd LOD
+		local placedRects = {}
+		local crossExpandedCount = 0
+		local totalVis = #visItems
+
+		for idx = 1, totalVis do
+			local it = visItems[idx]
+			local e = it.e
+			local slot = getOrAllocSlot(e.key)
+			if slot then
+				local distInt = math.floor(it.dist)
+				local distPlain = showDist and (" " .. tostring(distInt) .. "m") or ""
+				local distRich = showDist and (" <font color=\"#94A3B8\">" .. tostring(distInt) .. "m</font>") or ""
+
+				local allowCrossExpand = false
+				if it.isCrossFocus and crossExpandedCount < 3 then
+					allowCrossExpand = true
+					crossExpandedCount = crossExpandedCount + 1
+				end
+
+				local hasSubAvail = (type(e.subRich) == "string" and e.subRich ~= "")
+				local wantExpand = hasSubAvail and (it.isTargetFocus or allowCrossExpand or it.isHighVal or it.dist <= 52)
+				local useCompactTitle = (not wantExpand) and (type(e.compactRich) == "string" and e.compactRich ~= "")
+
+				local function buildLayout(expanded, compactTitle)
+					local tPlain, tRich
+					if compactTitle and type(e.compactPlain) == "string" then
+						tPlain = e.compactPlain .. distPlain
+						tRich = e.compactRich .. distRich
+					else
+						local basePlain = tostring(e.label or "")
+						local baseRich = e.titleRich or basePlain:gsub("[<>&]", "")
+						tPlain = basePlain .. (showDist and (" · " .. tostring(distInt) .. "m") or "")
+						tRich = baseRich .. (showDist and (" <font color=\"#94A3B8\">· " .. tostring(distInt) .. "m</font>") or "")
+					end
+					local showHp = (e.hpFrac ~= nil and S.esp.healthBar ~= false)
+					if showHp and (not expanded) and (not it.isTargetFocus) and (not it.isCrossFocus) and (not it.isHighVal) and it.dist > 95 and e.hpFrac >= 0.99 then
+						showHp = false
+					end
+					local sRich = expanded and e.subRich or nil
+					local sPlain = expanded and e.subPlain or nil
+					local wTop = measureTextPx(tPlain, 11, Enum.Font.GothamBold) + 8
+					local wSub = (sPlain and sPlain ~= "") and (measureTextPx(sPlain, 10, Enum.Font.GothamSemibold) + 8) or 0
+					local wHp = showHp and 48 or 0
+					local w = math.clamp(math.max(wTop, wSub, wHp), 42, 260)
+					local h = 13 + (showHp and 5 or 0) + ((sRich and sRich ~= "") and 13 or 0)
+					return tRich, tPlain, sRich, showHp, w, h
+				end
+
+				local scaleH = math.floor(math.clamp(1600 / math.max(it.spZ, 4), 16, 110) + 0.5)
+				local boxW = math.floor(scaleH * 0.65 + 0.5)
+				local leftX = math.floor(it.spX - boxW * 0.5 + 0.5)
+				local topY = math.floor(it.spY - scaleH * 0.4 + 0.5)
+				local showBox = (S.esp.boxes == true) and (not e.hideBox)
+				local baseY = showBox and (topY - 4) or (it.spY - 6)
+
+				local tRich, tPlain, sRich, showHp, tagW, tagH = buildLayout(wantExpand, useCompactTitle)
+
+				local function findHitRect(cxPos, botY, w, h)
+					local hw = w * 0.5 + 3
+					local l, r = cxPos - hw, cxPos + hw
+					local t, b = botY - h - 1, botY + 1
+					for rIdx = 1, #placedRects do
+						local rc = placedRects[rIdx]
+						if l < rc.r and r > rc.l and t < rc.b and b > rc.t then
+							return rc
+						end
+					end
+					return nil
+				end
+
+				local collided = false
+				local curBotY = baseY
+				if S.esp.names then
+					local hit0 = findHitRect(it.spX, curBotY, tagW, tagH)
+					if hit0 then
+						collided = true
+						-- Auto-compact 2-line non-focused tag on first collision before lifting vertically
+						if wantExpand and (not it.isTargetFocus) and (not allowCrossExpand) then
+							wantExpand = false
+							tRich, tPlain, sRich, showHp, tagW, tagH = buildLayout(false, type(e.compactRich) == "string" and e.compactRich ~= "")
+						end
+						for _ = 1, 10 do
+							local hit = findHitRect(it.spX, curBotY, tagW, tagH)
+							if not hit then break end
+							curBotY = hit.t - 2
+						end
+					end
+				end
+
+				local targetLift = math.max(0, baseY - curBotY)
+				local culledByCrowd = (targetLift > 122) and (not it.isTargetFocus) and (not it.isCrossFocus) and (not it.isHighVal)
+				if not culledByCrowd then
+					slot.active = true
+					slot.lastSeen = frameNow
+
+					if S.esp.names then
+						local hw = tagW * 0.5 + 3
+						placedRects[#placedRects + 1] = {
+							l = it.spX - hw,
+							r = it.spX + hw,
+							t = curBotY - tagH,
+							b = curBotY,
+						}
+					end
+
+					local prevLift = slot.smoothLift
+					local curLift
+					if prevLift == nil or math.abs(targetLift - prevLift) > 85 then
+						curLift = targetLift
+					else
+						curLift = prevLift + (targetLift - prevLift) * 0.38
+						if math.abs(targetLift - curLift) < 0.75 then
+							curLift = targetLift
+						end
+					end
+					slot.smoothLift = curLift
+					local drawLift = math.floor(curLift + 0.5)
+
+					local alphaFade = 0
+					if collided and (not it.isTargetFocus) and (not it.isCrossFocus) and (not it.isHighVal) then
+						alphaFade = 0.22
+					elseif (not it.isTargetFocus) and (not it.isCrossFocus) and (not it.isHighVal) and it.dist > 350 then
+						alphaFade = 0.14
+					end
+
+					local zOrd = math.clamp(10 + (totalVis - idx) * 3, 10, 400)
+					local titleCol = (e.kind == "player" and not it.isHighVal and not it.isTargetFocus)
+						and Color3.fromRGB(244, 246, 250)
+						or e.col
+
+					drawProjectedSlot(
+						cam, slot, it.spX, it.spY, baseY, boxW, scaleH, leftX, topY, showBox,
+						tRich, tPlain, titleCol, e.hpFrac, showHp, sRich, tagW, tagH, drawLift, alphaFade, zOrd
+					)
 				end
 			end
 		end
@@ -2481,7 +2809,7 @@ do (function()
 		local anyChams = S.esp.chams
 			or (S.esp.ores and S.esp.oreShowChams ~= false)
 			or (S.esp.trees and S.esp.treeShowChams ~= false)
-			or (S.advEsp and S.advEsp.enabled and S.advEsp.showChams ~= false)
+			or (S.advEsp and S.advEsp.enabled and S.advEsp.showChams == true)
 		for m, hl in pairs(chamPool) do
 			if (not anyChams) or (not activeChams[m]) or (not m.Parent) or (not hl.Parent) then
 				pcall(function() hl:Destroy() end)

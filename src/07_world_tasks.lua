@@ -262,6 +262,7 @@ do (function()
 		local wasUg = FS.undergroundActive
 		local shoreCF = fishUgShoreCF
 		FS.undergroundActive = false
+		FS.shorePos = nil
 		fishUgHoldCF = nil
 		ClientCtx.setPhysicsHold("FishUG", false)
 		ClientCtx.setNoclipOwner("FishUG", false)
@@ -298,6 +299,17 @@ do (function()
 		end
 	end
 	ClientCtx.releaseUndergroundFish = releaseUndergroundFish
+	function ClientCtx.cancelActiveFishCast()
+		if fishPhase ~= "idle" then
+			fishPhase = "idle"
+			FS.phase = "idle"
+			local rem = LS.getRemotes()
+			local lsr = rem and rem.LifeSkillRequest
+			if lsr then
+				pcall(lsr.FireServer, lsr, "Cancel")
+			end
+		end
+	end
 	-- BindToRenderStep (Priority.First): runs BEFORE FishingClient's RenderStepped so Perfect Catch stays true on 100% of frames!
 	_G.__FluffyFishBindSeq = (_G.__FluffyFishBindSeq or 0) + 1
 	local fishRenderBindName = "FluffyFishPerfect_" .. tostring(_G.__FluffyFishBindSeq)
@@ -3153,6 +3165,7 @@ do (function()
 				local depth = math.clamp(tonumber(S.fish.undergroundDepth) or 6.5, 4.5, 9.5)
 				local surfPos = Vector3.new(hrp.Position.X, surfY, hrp.Position.Z)
 				fishUgShoreCF = CFrame.lookAt(surfPos, Vector3.new(waterPt.X, surfY, waterPt.Z))
+				FS.shorePos = surfPos
 				local ugPos = Vector3.new(surfPos.X, surfY - depth, surfPos.Z)
 				fishUgHoldCF = CFrame.lookAt(ugPos, Vector3.new(waterPt.X, ugPos.Y, waterPt.Z))
 				fishStartCorr = (ClientCtx.MovementStatus and ClientCtx.MovementStatus.serverCorrections) or 0

@@ -503,7 +503,7 @@ do (function()
 			flatLook = flatLook.Unit
 		end
 
-		local backDist = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
+		local backDist = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
 		local backBaseAng = math.atan2(-flatLook.Z, -flatLook.X)
 
 		for idx, angOff in ipairs(FLANK_ANGLES) do
@@ -548,12 +548,12 @@ do (function()
 	end
 
 	local function schedulePvpClaims(cr, targetChar, hitsList, wu, fallbackMot, fallbackRange, seq)
-		local cfgBack = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
+		local cfgBack = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
 		local list = (type(hitsList) == "table" and #hitsList > 0) and hitsList or { { at = fallbackMot, range = fallbackRange } }
 		for hitIdx, hitDef in ipairs(list) do
 			local hitAt = tonumber(hitDef.at) or fallbackMot or 0.12
 			local delaySec = math.max(0.01, wu + hitAt)
-			local maxClaimDist = math.max((tonumber(hitDef.range) or fallbackRange or 8.5) + 3.4, cfgBack + 2.5)
+			local maxClaimDist = math.max((tonumber(hitDef.range) or fallbackRange or 8.5) + 3.4, cfgBack + 2.8)
 			regTask(task.delay(delaySec, function()
 				if not isAliveEpoch() or not isLocalAlive() then return end
 				local cNow = getChar()
@@ -643,7 +643,8 @@ do (function()
 		local wId = LocalPlayer:GetAttribute("WeaponId")
 
 		-- 1. Optional PvP Weapon Skill weaving (with melee Claim packets)
-		if S.blatant.autoSkills and now >= combat.nextSkillAt and horizDist <= 10.5 then
+		local curBackCfg = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
+		if S.blatant.autoSkills and now >= combat.nextSkillAt and horizDist <= math.max(10.5, curBackCfg + 3.0) then
 			local hs = LS.ps("HotbarState")
 			local sp = tonumber(LocalPlayer:GetAttribute("SP")) or 0
 			local baseCost = (cc and type(cc.SP) == "table" and tonumber(cc.SP.skillCost)) or 25
@@ -746,8 +747,8 @@ do (function()
 		local mv = useHeavy and heavyMv or (type(comboTbl) == "table" and comboTbl[nextIdx])
 		local h1 = mv and type(mv.hits) == "table" and mv.hits[1] or nil
 		local hitRange = (h1 and tonumber(h1.range)) or 8.0
-		local cfgBack = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
-		if horizDist > math.max(hitRange + 1.5, cfgBack + 1.2) then
+		local cfgBack = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
+		if horizDist > math.max(hitRange + 1.5, cfgBack + 1.5) then
 			return
 		end
 
@@ -945,7 +946,7 @@ do (function()
 			Blatant.status = ("Latched 1:1 -> %s"):format(Blatant.targetName)
 		elseif S.blatant.rollKnockSnap ~= false and (enemyBursting or horizDist <= 22.0) then
 			-- Hybrid Micro-Snap + High-Speed Burst Catch-Up for Roll (14.4 st), AirDash (13.6 st) & Knockback (7.5 st)
-			local cfgSpd = math.clamp(tonumber(S.blatant.burstSpeed) or 48, 28, 65)
+			local cfgSpd = math.clamp(tonumber(S.blatant.burstSpeed) or 55, 28, 65)
 			if recentCorr and ms and type(ms.speedCap) == "number" then
 				cfgSpd = math.min(cfgSpd, math.max(28, ms.speedCap + 8))
 			end
@@ -967,7 +968,7 @@ do (function()
 			Blatant.status = ("%s Catch-Up -> %s (%.1fst)"):format(tag, Blatant.targetName, math.max(0, horizDist - step))
 		else
 			-- Smooth anti-cheat-safe gap close (>22 st up to maxRange)
-			local closeSpd = math.min(34, math.clamp(tonumber(S.blatant.burstSpeed) or 48, 24, 65))
+			local closeSpd = math.min(34, math.clamp(tonumber(S.blatant.burstSpeed) or 55, 24, 65))
 			if recentCorr and ms and type(ms.speedCap) == "number" then
 				closeSpd = math.min(closeSpd, math.max(22, ms.speedCap))
 			end

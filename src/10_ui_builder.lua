@@ -1030,19 +1030,19 @@ do (function()
 				{ "Skip SafeZone Players", "skipSafeZone" },
 			}, "Consolidated PvP combat & target safety options")
 
-			S.blatant.backOffset = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
-			gbL:AddSlider("BlatantBackDistV2", {
-				Text = "Back Distance", Default = S.blatant.backOffset, Min = 4.5, Max = 7.0, Rounding = 1, Suffix = " st",
-				Tooltip = "Distance behind target (4.5 to 7.0 studs, default 6.0)",
-				Callback = function(v) S.blatant.backOffset = math.clamp(tonumber(v) or 6.0, 4.5, 7.0) end,
+			S.blatant.backOffset = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
+			gbL:AddSlider("BlatantBackDistV4", {
+				Text = "Back Distance", Default = S.blatant.backOffset, Min = 6.0, Max = 8.0, Rounding = 1, Suffix = " st",
+				Tooltip = "Distance behind target (6.0 to 8.0 studs, default 8.0)",
+				Callback = function(v) S.blatant.backOffset = math.clamp(tonumber(v) or 8.0, 6.0, 8.0) end,
 			})
 			gbL:AddSlider("BlatantMaxRange", {
 				Text = "Max Latch Range", Default = S.blatant.maxRange or 55, Min = 15, Max = 120, Rounding = 0, Suffix = " st",
 				Tooltip = "Maximum acquisition radius to lock and pull onto an enemy player",
 				Callback = function(v) S.blatant.maxRange = v end,
 			})
-			gbL:AddSlider("BlatantBurstSpd", {
-				Text = "Snap / Catch-Up Speed", Default = S.blatant.burstSpeed or 48, Min = 28, Max = 65, Rounding = 0, Suffix = " st/s",
+			gbL:AddSlider("BlatantBurstSpdV2", {
+				Text = "Snap / Catch-Up Speed", Default = S.blatant.burstSpeed or 55, Min = 28, Max = 65, Rounding = 0, Suffix = " st/s",
 				Tooltip = "Burst catch-up speed on enemy rolls & knockbacks (auto-throttled if ServerMove triggers)",
 				Callback = function(v) S.blatant.burstSpeed = v end,
 			})
@@ -1150,9 +1150,9 @@ do (function()
 					l.Text = txt
 					l.Parent = hdr
 				end
-				addHdrCol("#  PLAYER", 0.00, 0.38, Enum.TextXAlignment.Left,  10, 4)
-				addHdrCol("COL",       0.38, 0.20, Enum.TextXAlignment.Right, 2,  6)
-				addHdrCol("WEAPON",    0.58, 0.27, Enum.TextXAlignment.Left,  4,  2)
+				addHdrCol("#  PLAYER", 0.00, 0.35, Enum.TextXAlignment.Left,  10, 4)
+				addHdrCol("COL",       0.35, 0.19, Enum.TextXAlignment.Right, 2,  6)
+				addHdrCol("WEAPON",    0.54, 0.31, Enum.TextXAlignment.Left,  4,  2)
 				addHdrCol("DIST",      0.85, 0.15, Enum.TextXAlignment.Right, 0,  10)
 
 				local sep = Instance.new("Frame")
@@ -1228,12 +1228,12 @@ do (function()
 						return c
 					end
 
-					local cName = makeCell(0.00, 0.38, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 26, 4)
-					local cCol  = makeCell(0.38, 0.20, Enum.TextXAlignment.Right, Enum.Font.GothamBold,   2,  6)
+					local cName = makeCell(0.00, 0.35, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 26, 4)
+					local cCol  = makeCell(0.35, 0.19, Enum.TextXAlignment.Right, Enum.Font.GothamBold,   2,  6)
 
 					local tierBadge = Instance.new("TextLabel")
 					tierBadge.AnchorPoint = Vector2.new(0, 0.5)
-					tierBadge.Position = UDim2.new(0.58, 4, 0.5, 0)
+					tierBadge.Position = UDim2.new(0.54, 4, 0.5, 0)
 					tierBadge.Size = UDim2.fromOffset(17, 15)
 					tierBadge.BackgroundColor3 = Color3.fromRGB(42, 45, 58)
 					tierBadge.BackgroundTransparency = 0.15
@@ -1246,7 +1246,7 @@ do (function()
 					tierBadge.Parent = rowBtn
 					Instance.new("UICorner", tierBadge).CornerRadius = UDim.new(0, 4)
 
-					local cGear = makeCell(0.58, 0.27, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 25, 2)
+					local cGear = makeCell(0.54, 0.31, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 25, 2)
 					cGear.TextSize = 10
 					local cDist = makeCell(0.85, 0.15, Enum.TextXAlignment.Right, Enum.Font.GothamMedium, 0,  10)
 					cDist.TextColor3 = Color3.fromRGB(152, 158, 173)
@@ -1351,6 +1351,9 @@ do (function()
 			})
 
 			refreshBlatantPanel = function()
+				if type(setthreadidentity) == "function" then
+					pcall(setthreadidentity, 8)
+				end
 				local bl = ClientCtx.Blatant
 				local gs = ClientCtx.GuideState
 				local guidedPl = gs and gs.targetPlayer or nil
@@ -1383,6 +1386,9 @@ do (function()
 				-- Update Richest Players interactive table
 				if not tableWrap or type(ClientCtx.getServerRichestList) ~= "function" then return end
 				local list = ClientCtx.getServerRichestList(MAX_RICH_ROWS)
+				if type(setthreadidentity) == "function" then
+					pcall(setthreadidentity, 8)
+				end
 				local count = #list
 				local richThresh = tonumber(S.advEsp and S.advEsp.richCol) or 10000
 				local fmtShort = ClientCtx.fmtColShort
@@ -1445,12 +1451,12 @@ do (function()
 								rec.badge.Text = badgeTag
 								rec.badge.BackgroundColor3 = badgeBg
 								rec.badge.Visible = true
-								rec.gear.Position = UDim2.new(0.58, 25, 0, 0)
-								rec.gear.Size = UDim2.new(0.27, -27, 1, 0)
+								rec.gear.Position = UDim2.new(0.54, 25, 0, 0)
+								rec.gear.Size = UDim2.new(0.31, -27, 1, 0)
 							else
 								rec.badge.Visible = false
-								rec.gear.Position = UDim2.new(0.58, 4, 0, 0)
-								rec.gear.Size = UDim2.new(0.27, -6, 1, 0)
+								rec.gear.Position = UDim2.new(0.54, 4, 0, 0)
+								rec.gear.Size = UDim2.new(0.31, -6, 1, 0)
 							end
 							rec.gear.Text = gearTxt
 							rec.gear.TextColor3 = gearCol
@@ -1459,6 +1465,8 @@ do (function()
 								rec.dist.Text = "-"
 							elseif intel.bossRoom and entry.dist > 2500 then
 								rec.dist.Text = "Boss"
+							elseif entry.approx then
+								rec.dist.Text = "~" .. tostring(entry.dist) .. "m"
 							else
 								rec.dist.Text = tostring(entry.dist) .. "m"
 							end
@@ -1474,20 +1482,58 @@ do (function()
 				end
 
 				local effRows = math.max(count, 1)
-				if effRows ~= lastRichVisibleCount then
+				local expectedH = 24 + effRows * 28
+				local curContainerH = (typeof(richContainer) == "Instance" and richContainer:IsA("GuiObject")) and richContainer.AbsoluteSize.Y or 0
+				local needsResize = (effRows ~= lastRichVisibleCount)
+					or (tableWrap.Size.Y.Offset ~= expectedH)
+					or (curContainerH > 0 and curContainerH < (expectedH + 38))
+				if needsResize then
 					lastRichVisibleCount = effRows
-					tableWrap.Size = UDim2.new(1, 0, 0, 24 + effRows * 28)
+					tableWrap.Size = UDim2.new(1, 0, 0, expectedH)
 					if gbRich and type(gbRich.Resize) == "function" then
 						pcall(gbRich.Resize, gbRich, true)
 					end
+					if tab and type(tab.RefreshSides) == "function" then
+						pcall(tab.RefreshSides, tab)
+					end
+					task.defer(function()
+						if not isAliveEpoch() then return end
+						if gbRich and type(gbRich.Resize) == "function" then
+							pcall(gbRich.Resize, gbRich, true)
+						end
+						if tab and type(tab.RefreshSides) == "function" then
+							pcall(tab.RefreshSides, tab)
+						end
+					end)
 				end
 			end
 
+			ClientCtx.refreshBlatantPanel = refreshBlatantPanel
 			task.defer(function()
+				if isAliveEpoch() and type(refreshBlatantPanel) == "function" then
+					local okR, errR = pcall(refreshBlatantPanel)
+					if not okR then _G.__ClientRichErr = tostring(errR) end
+				end
+			end)
+			task.delay(0.85, function()
 				if isAliveEpoch() and type(refreshBlatantPanel) == "function" then
 					pcall(refreshBlatantPanel)
 				end
 			end)
+			ClientCtx.regConn(Players.PlayerAdded:Connect(function()
+				task.delay(0.5, function()
+					if isAliveEpoch() and type(refreshBlatantPanel) == "function" then
+						pcall(refreshBlatantPanel)
+					end
+				end)
+			end))
+			ClientCtx.regConn(Players.PlayerRemoving:Connect(function()
+				task.delay(0.25, function()
+					if isAliveEpoch() and type(refreshBlatantPanel) == "function" then
+						pcall(refreshBlatantPanel)
+					end
+				end)
+			end))
 		end
 
 		-- ====================================================================
@@ -1751,6 +1797,19 @@ do (function()
 			depFishUG:AddSlider("FishUndergroundDepth", {
 				Text = "Underground Depth", Default = S.fish.undergroundDepth, Min = 4.5, Max = 9.5, Rounding = 1, Suffix = "m",
 				Callback = function(v) S.fish.undergroundDepth = v end,
+			})
+			local tgFishHop = gbL:AddToggle("FishProxHop", {
+				Text = "Auto Hop When Player Near", Default = S.fish.proxHop == true,
+				Tooltip = "Automatically hops to the lowest-population server on your current Floor via the in-game Server List when another player approaches within 150 studs",
+				Callback = function(v) S.fish.proxHop = v end,
+			})
+			local depFishHop = gbL:AddDependencyBox()
+			depFishHop:SetupDependencies({ { tgFishHop, true } })
+			S.fish.proxHopDist = math.clamp(tonumber(S.fish.proxHopDist) or 150, 50, 300)
+			depFishHop:AddSlider("FishProxHopDist", {
+				Text = "Hop Trigger Distance", Default = S.fish.proxHopDist, Min = 50, Max = 300, Rounding = 0, Suffix = " st",
+				Tooltip = "Trigger Floor Server List hop when an active player enters this radius (default 150 studs)",
+				Callback = function(v) S.fish.proxHopDist = math.clamp(tonumber(v) or 150, 50, 300) end,
 			})
 			gbL:AddToggle("SessionFishAutoBuyRod", {
 				Text = "Allow rod purchase this session", Default = S.fish.autoBuyRod,
@@ -2467,7 +2526,9 @@ do (function()
 				SaveManager:SetFolder("Fluffy/LinkStart")
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
-				S.blatant.backOffset = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
+				S.blatant.backOffset = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
+				S.blatant.burstSpeed = math.clamp(tonumber(S.blatant.burstSpeed) or 55, 28, 65)
+				S.fish.proxHopDist = math.clamp(tonumber(S.fish.proxHopDist) or 150, 50, 300)
 				S.travel.glideSpeed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 				S.ui.glideSpeed = S.travel.glideSpeed
 			end)
@@ -2542,6 +2603,7 @@ do (function()
 		local lastPulseState = ""
 		local lastPulseDetail = ""
 		local lastBeatClock = 0
+		local lastRichBgSyncAt = 0
 		local function setLbl(lbl, txt)
 			if lbl and lbl.Text ~= txt then
 				lbl:SetText(txt)
@@ -2703,6 +2765,7 @@ do (function()
 							ps.fpsCap > 0 and (tostring(ps.fpsCap) .. "fps") or "Off"
 						))
 					elseif activeName == "Player Attach" and type(refreshBlatantPanel) == "function" then
+						lastRichBgSyncAt = os.clock()
 						refreshBlatantPanel()
 					elseif activeName == "Parry" and PE then
 						setLbl(ui.lblParryStats, ("Parry: %d | Dodge: %d | Hit: %d | RTT: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
@@ -2750,6 +2813,10 @@ do (function()
 				if S.tame.enabled then activeTags[#activeTags + 1] = "Tame" end
 
 				local now = os.clock()
+				if type(refreshBlatantPanel) == "function" and (now - lastRichBgSyncAt) >= 1.5 then
+					lastRichBgSyncAt = now
+					pcall(refreshBlatantPanel)
+				end
 				if #activeTags > 0 then
 					local summary = table.concat(activeTags, " + ") .. (" · %dfps · %dms"):format(fpsInt, pingMs)
 					if lastPulseState ~= "Running" or summary ~= lastPulseDetail or (now - lastBeatClock) >= 1.8 then

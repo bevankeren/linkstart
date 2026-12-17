@@ -332,7 +332,7 @@ do (function()
 			if LocalPlayer:GetAttribute("BossFight") ~= nil or (myHrp and myHrp.Position.X > 4000) then
 				return false
 			end
-			return S.parry.parryPlayers == true
+			return (S.parry.parryPlayers == true) or (S.blatant ~= nil and S.blatant.attachEnabled == true)
 		end
 		return S.parry.parryFighters == true
 	end
@@ -990,7 +990,7 @@ do (function()
 	end
 
 	local function canParryNow(char, now, item)
-		if not S.parry.parryEnabled then return false end
+		if not (S.parry.parryEnabled or (S.blatant ~= nil and S.blatant.attachEnabled == true)) then return false end
 		if char:GetAttribute("Sheathed") == true then return false end
 		if typeof(LocalPlayer:GetAttribute("WeaponId")) ~= "string" then return false end
 		if item and (item.relentless or item.deathblow) then return true end
@@ -1016,6 +1016,7 @@ do (function()
 	end
 
 	local function canDodgeNow(char, now)
+		if S.blatant ~= nil and S.blatant.attachEnabled == true then return false end
 		if not S.parry.dodgeEnabled then return false end
 		if now < nextDodgeAt then return false end
 		if char:GetAttribute("Flying") == true or (LocalPlayer and LocalPlayer:GetAttribute("Flying") == true) then return false end
@@ -1206,8 +1207,15 @@ do (function()
 				return false
 			end
 		end
+		local blatantParryOnly = (S.blatant ~= nil and S.blatant.attachEnabled == true)
+		local effMode = blatantParryOnly and "Parry Only" or S.parry.mode
+
 		-- 1) Jump-only expanding shockwave rings (Asterius Kingquake / KingsWrath): CANNOT be parried or dodged -> MUST JUMP!
 		if item.jumpOnly == true then
+			if blatantParryOnly then
+				item.skipReason = "Blatant Parry-Only"
+				return false
+			end
 			if waitForDefenseWindow(item, eta, jumpWin, "jump") then return false end
 			local st = hum:GetState()
 			if not hum:GetStateEnabled(Enum.HumanoidStateType.Jumping) or (hum.UseJumpPower and hum.JumpPower <= 0) or (not hum.UseJumpPower and hum.JumpHeight <= 0) then
@@ -1266,11 +1274,17 @@ do (function()
 			end
 		end
 
-		if isDeathblow or ((not isUnparryable) and (not overlapUnparryable) and (not isPreferDodge) and S.parry.mode == "Parry Only") then
+		if blatantParryOnly then
+			if isUnparryable then
+				item.skipReason = "Blatant Parry-Only (unparryable)"
+				return false
+			end
 			action = "Block"
-		elseif isUnparryable or overlapUnparryable or S.parry.mode == "Dodge Only" or isPreferDodge then
+		elseif isDeathblow or ((not isUnparryable) and (not overlapUnparryable) and (not isPreferDodge) and effMode == "Parry Only") then
+			action = "Block"
+		elseif isUnparryable or overlapUnparryable or effMode == "Dodge Only" or isPreferDodge then
 			action = "Dodge"
-		elseif S.parry.mode == "Block Then Dodge" then
+		elseif effMode == "Block Then Dodge" then
 			if blockingActive and item.hitAt > blockReleaseAt then
 				action = "Dodge"
 			else
@@ -1293,7 +1307,7 @@ do (function()
 				item.requestedUnsheathe = true
 				pcall(cr.FireServer, cr, "Sheathe", false)
 			end
-			if (not isDeathblow) and S.parry.mode ~= "Parry Only" and canDodgeNow(char, now) and (not (blockingActive and now < blockReleaseAt) or item.attacker ~= lastParryAttacker or isUnblockable) then
+			if (not isDeathblow) and effMode ~= "Parry Only" and canDodgeNow(char, now) and (not (blockingActive and now < blockReleaseAt) or item.attacker ~= lastParryAttacker or isUnblockable) then
 				action = "Dodge"
 				item.fallback = "Block unavailable"
 			else
@@ -1304,7 +1318,7 @@ do (function()
 
 		if action == "Dodge" and not canDodgeNow(char, now) then
 			-- Unparryable (parryable==false) can NEVER fall back to Block; parryable unblockables CAN fall back to Parry!
-			if (not isUnparryable) and S.parry.mode ~= "Dodge Only" and canParryNow(char, now, item) then
+			if (not isUnparryable) and effMode ~= "Dodge Only" and canParryNow(char, now, item) then
 				action = "Block"
 				item.fallback = "Dodge unavailable"
 			else
@@ -1333,7 +1347,7 @@ do (function()
 				or (type(mId) == "string" and (#mId <= 2 or mId == "IllfangTheKoboldLord" or mId == "AsteriusTheThunderKing" or mId == "NeriusTheEvilTreant" or mId == "TheIndolentTreent" or mId == "NatoTheKoboldVanguard" or mId == "NephilaTheHollowfangMatriarch" or mId == "BicepsArchelon"))
 			isOverworldFlankMob = (type(mId) == "string" and #mId > 2 and not isBossMob)
 		end
-		if (isFighterOrPvp or isOverworldFlankMob) and action == "Block" and (not isDeathblow) and (not item.anyFacing) and S.parry.mode ~= "Parry Only" and canDodgeNow(char, now) then
+		if (isFighterOrPvp or isOverworldFlankMob) and action == "Block" and (not isDeathblow) and (not item.anyFacing) and effMode ~= "Parry Only" and canDodgeNow(char, now) then
 			local hcf = hrp.CFrame
 			if hrp.Position and hcf and hcf.Position and hcf.LookVector and (hcf.Position - hrp.Position).Magnitude < 0.25 then
 				local flatLook = Vector3.new(hcf.LookVector.X, 0, hcf.LookVector.Z)
@@ -2246,7 +2260,7 @@ do (function()
 				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "PARRY", 0) end
 				PE.pushLog("PARRY", att, info.skill or "Melee", outcome)
 
-				if (not hasChain) and S.parry.enabled and S.parry.autoCounter and not isFriendlyOrDead(att) and cr then
+				if (not hasChain) and S.parry.enabled and S.parry.autoCounter and not (S.blatant ~= nil and S.blatant.attachEnabled == true) and not isFriendlyOrDead(att) and cr then
 					local attHandle = resolveMobHandle(att) or att
 					if typeof(attHandle) == "Instance" and (attHandle:GetAttribute("Warded") == true or attHandle:GetAttribute("Burrowed") == true) then
 						return
@@ -2254,7 +2268,7 @@ do (function()
 					local pSec = (PE.lastPingMs or 50) / 1000
 					local counterDelay = math.clamp(pSec * 0.65 + 0.06, 0.095, 0.45)
 					task.delay(counterDelay, function()
-						if (not isAliveEpoch()) or (not S.parry.enabled) or (not S.parry.autoCounter) then return end
+						if (not isAliveEpoch()) or (not S.parry.enabled) or (not S.parry.autoCounter) or (S.blatant ~= nil and S.blatant.attachEnabled == true) then return end
 						if activeClash or activePin or blockingActive then return end
 						if isFriendlyOrDead(att) then return end
 						local ah = resolveMobHandle(att) or att
