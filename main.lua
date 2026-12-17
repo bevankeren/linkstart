@@ -85,6 +85,7 @@ do
 		ClientHitbox3D = true,
 		ClientParryHud = true,
 		ClientLowPowerOverlay = true,
+		ClientGuideGui = true,
 		FluffyVersionWarning = true,
 	}
 	local roots = {}
@@ -508,7 +509,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.1",
+	Version        = "3.2",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -996,6 +997,19 @@ local S = {
 		autoSkills        = false,             -- Optional hotbar weapon skill weaving with melee "Claim"
 		syncAutoParry     = true,              -- Automatically enable Auto Parry when Blatant Player Attach turns ON
 	},
+
+	advEsp = {
+		enabled           = false,             -- Dedicated Blatant Advanced Player ESP (independent from regular Visuals ESP)
+		showCol           = true,              -- Show live replicated Gold / Col
+		showWeapon        = true,              -- Show equipped + Hotbar + sniffed Bag weapon & [Z/S/A/B] tier
+		showCardinal      = true,              -- Show Cardinal Heart (LifeCrystal) & low-Lives badge
+		showDevice        = false,             -- Optional Mobile / Console platform badge
+		showChams         = true,              -- Tier / wealth tinted 3D Highlight chams
+		bagSniffer        = true,              -- Passive 80-stud Workspace.WorldMenus open-inventory sniffer
+		filterMode        = "All Players",     -- "All Players" | "Rich / A+ Tier Only" | "Z/S Tier & Cardinal Only"
+		richCol           = 10000,             -- Gold highlight threshold
+		maxDist           = 1200,              -- Independent Advanced ESP range (studs)
+	},
 }
 ClientCtx.S = S
 
@@ -1008,6 +1022,7 @@ do
 	ClientCtx.FreeFloorMsg = "Floor 2 and 3 are premium exclusive"
 	if ClientCtx.IsFreeFloorLocked then
 		if S.blatant then S.blatant.attachEnabled = false; S.blatant.autoAttack = false; S.blatant.autoHeavy = false; S.blatant.autoSkills = false end
+		if S.advEsp then S.advEsp.enabled = false; S.advEsp.bagSniffer = false end
 		if S.level then S.level.enabled = false; S.level.autoRestock = false; S.level.autoSell = false; S.level.includeBoss = false end
 		if S.boss then S.boss.enabled = false end
 		if S.quest then S.quest.enabled = false end
@@ -12077,6 +12092,7 @@ do (function()
 		-- 4. Scan all eligible players within maxRange
 		local bestPl = nil
 		local bestScore = math.huge
+		local getIntel = ClientCtx.getPlayerIntel
 		for _, pl in ipairs(Players:GetPlayers()) do
 			if pl ~= LocalPlayer and isEligiblePvpTarget(pl) then
 				local ch = pl.Character
@@ -12085,7 +12101,19 @@ do (function()
 				if th and thum then
 					local d = (th.Position - myPos).Magnitude
 					if d <= maxR then
-						local score = (mode == "Lowest HP") and (thum.Health * 100 + d) or d
+						local score = d
+						if mode == "Lowest HP" then
+							score = thum.Health * 100 + d
+						elseif mode == "Richest Player (Col)" then
+							local col = tonumber(pl:GetAttribute("Col")) or 0
+							score = -col * 1000 + d
+						elseif mode == "Z/S Tier & Cardinal" then
+							local intel = type(getIntel) == "function" and getIntel(pl) or nil
+							local rank = (intel and intel.tierRank) or 0
+							local cardBonus = (intel and intel.hasCardinal) and 6 or 0
+							local col = (intel and intel.col) or (tonumber(pl:GetAttribute("Col")) or 0)
+							score = -(rank + cardBonus) * 1e9 - col * 100 + d
+						end
 						if score < bestScore then
 							bestScore = score
 							bestPl = pl
@@ -22761,6 +22789,480 @@ do (function()
 		end
 	end
 
+	-- ========================================================================
+	-- 4A-INTEL. PLAYER WEALTH, WEAPON TIER, PASSIVE 80M BAG SNIFFER & GUIDE ARROW
+	-- ========================================================================
+	if type(S.advEsp) ~= "table" then
+		S.advEsp = {}
+	end
+
+	local TIER_RANK = { Z = 5, S = 4, A = 3, B = 2, C = 1 }
+	local _wtCache = nil
+	local _itemMapCache = nil
+	local _zsByDisplayLower = nil
+
+	local function ensureGearCatalogs()
+		if not _wtCache then
+			local wt = LS.shared("WeaponTiers")
+			if type(wt) == "table" and type(wt.ItemTier) == "table" then
+				_wtCache = wt.ItemTier
+			end
+		end
+		if not _itemMapCache then
+			local idMod = LS.shared("ItemData")
+			if type(idMod) == "table" and type(idMod.Items) == "table" then
+				_itemMapCache = idMod.Items
+			end
+		end
+		if (not _zsByDisplayLower) and _wtCache and _itemMapCache then
+			_zsByDisplayLower = {}
+			for itemId, tier in pairs(_wtCache) do
+				if tier == "Z" or tier == "S" then
+					local def = _itemMapCache[itemId]
+					local dName = (type(def) == "table" and type(def.name) == "string" and def.name ~= "") and def.name or itemId
+					_zsByDisplayLower[dName:lower()] = { id = itemId, name = dName, tier = tier }
+				end
+			end
+		end
+		return _wtCache, _itemMapCache, _zsByDisplayLower
+	end
+
+	local function fmtColShort(n)
+		n = math.max(0, math.floor(tonumber(n) or 0))
+		if n >= 1000000 then
+			return ("%.2fM"):format(n / 1000000):gsub("%.?0+M$", "M")
+		elseif n >= 10000 then
+			return ("%.1fk"):format(n / 1000):gsub("%.0k$", "k")
+		end
+		local s = tostring(n)
+		local k
+		repeat s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2") until k == 0
+		return s
+	end
+
+	local function fmtColCommas(n)
+		local s = tostring(math.max(0, math.floor(tonumber(n) or 0)))
+		local k
+		repeat s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2") until k == 0
+		return s
+	end
+	ClientCtx.fmtColShort = fmtColShort
+	ClientCtx.fmtColCommas = fmtColCommas
+
+	-- Passive 80-stud Workspace.WorldMenus sniffer (caches unequipped Z/S weapons & Cardinal Heart stacks when nearby players open inventory)
+	local sniffedBagCache = {} -- [userId] = { cardinalCount = number, zsMap = { [id] = { name, tier } }, updatedAt = number }
+	local function normalizeMirrorText(raw)
+		if type(raw) ~= "string" or raw == "" then return "" end
+		-- Strip Link Start UIStyle Six-Per-Em hair-spaces (U+2006) & UTF-8 multiplication sign (×)
+		local clean = raw:gsub("\226\128\134", " "):gsub("\194\160", " "):gsub("\195\151", "x"):gsub("%s+", " ")
+		return (clean:match("^%s*(.-)%s*$") or "")
+	end
+
+	spawnLoop("PassiveWorldMenuSniffer", function()
+		if S.advEsp and S.advEsp.bagSniffer ~= false then
+			local wm = Workspace:FindFirstChild("WorldMenus")
+			if wm then
+				local _, _, zsByDisp = ensureGearCatalogs()
+				for _, menuPart in ipairs(wm:GetChildren()) do
+					local pl = (menuPart.Name ~= LocalPlayer.Name) and Players:FindFirstChild(menuPart.Name) or nil
+					if pl and tonumber(pl.UserId) then
+						local uid = tonumber(pl.UserId)
+						local foundCard = nil
+						local foundZS = nil
+						for _, d in ipairs(menuPart:GetDescendants()) do
+							if d:IsA("TextLabel") or d:IsA("TextButton") then
+								local txt = normalizeMirrorText(d.Text)
+								if txt ~= "" and #txt <= 64 then
+									local low = txt:lower()
+									if low:find("cardinal heart", 1, true) then
+										local qty = tonumber(low:match("x%s*(%d+)")) or 1
+										-- Also inspect sibling TextLabels in the same item row for stack count (e.g. "x3" or "3")
+										if qty == 1 and d.Parent then
+											for _, sib in ipairs(d.Parent:GetChildren()) do
+												if sib ~= d and sib:IsA("TextLabel") then
+													local st = normalizeMirrorText(sib.Text):lower()
+													local sq = tonumber(st:match("^x?%s*(%d+)$"))
+													if sq and sq >= 1 and sq <= 99 then
+														qty = sq
+														break
+													end
+												end
+											end
+										end
+										foundCard = math.max(foundCard or 0, qty)
+									elseif zsByDisp then
+										for keyLow, spec in pairs(zsByDisp) do
+											if low == keyLow or low:find(keyLow, 1, true) then
+												foundZS = foundZS or {}
+												foundZS[spec.id] = spec
+											end
+										end
+									end
+								end
+							end
+						end
+						if foundCard or foundZS then
+							local rec = sniffedBagCache[uid] or { cardinalCount = 0, zsMap = {}, updatedAt = 0 }
+							if foundCard and foundCard > rec.cardinalCount then
+								rec.cardinalCount = foundCard
+							end
+							if foundZS then
+								for id, spec in pairs(foundZS) do
+									rec.zsMap[id] = spec
+								end
+							end
+							rec.updatedAt = os.clock()
+							sniffedBagCache[uid] = rec
+						end
+					end
+				end
+			end
+		end
+		task.wait(0.85)
+	end)
+
+	local function getPlayerIntel(pl)
+		if not pl then return nil end
+		local wtMap, itemMap = ensureGearCatalogs()
+		local col = math.max(0, math.floor(tonumber(pl:GetAttribute("Col")) or 0))
+		local lv = tonumber(pl:GetAttribute("Level")) or 1
+		local lives = tonumber(pl:GetAttribute("Lives"))
+		local device = tostring(pl:GetAttribute("Device") or "")
+		local karma = tostring(pl:GetAttribute("Karma") or "green")
+		local bossRoom = pl:GetAttribute("BossRoom")
+
+		local eqId = tostring(pl:GetAttribute("WeaponId") or "")
+		local seenWeapons = {}
+		local bestId, bestName, bestTier, bestRank = "", "", nil, 0
+		local zsCount = 0
+
+		local function considerWeapon(itemId)
+			if type(itemId) ~= "string" or itemId == "" or seenWeapons[itemId] then return end
+			local def = itemMap and itemMap[itemId]
+			if def and not def.weaponType and itemId ~= eqId then return end
+			seenWeapons[itemId] = true
+			local tier = (wtMap and wtMap[itemId]) or nil
+			local rank = (tier and TIER_RANK[tier]) or 0
+			if tier == "Z" or tier == "S" then
+				zsCount = zsCount + 1
+			end
+			local dName = (type(def) == "table" and type(def.name) == "string" and def.name ~= "") and def.name or itemId
+			if bestId == "" or rank > bestRank then
+				bestId = itemId
+				bestName = dName
+				bestTier = tier
+				bestRank = rank
+			end
+		end
+
+		if eqId ~= "" then
+			considerWeapon(eqId)
+		end
+
+		local hasCardinal = false
+		local cardinalCount = 0
+		local hotbarRaw = tostring(pl:GetAttribute("Hotbar") or "")
+		if hotbarRaw ~= "" then
+			for itemId in hotbarRaw:gmatch("item:[^:,]+:([%w_]+)") do
+				if itemId == "LifeCrystal" then
+					hasCardinal = true
+					cardinalCount = math.max(cardinalCount, 1)
+				else
+					considerWeapon(itemId)
+				end
+			end
+		end
+
+		local uid = tonumber(pl.UserId)
+		local sniff = uid and sniffedBagCache[uid] or nil
+		local bagOnlyZS = false
+		if sniff then
+			if (sniff.cardinalCount or 0) > 0 then
+				hasCardinal = true
+				cardinalCount = math.max(cardinalCount, sniff.cardinalCount)
+			end
+			for id, spec in pairs(sniff.zsMap or {}) do
+				if not seenWeapons[id] then
+					bagOnlyZS = true
+					considerWeapon(id)
+				end
+			end
+		end
+
+		return {
+			col           = col,
+			level         = lv,
+			lives         = lives,
+			device        = device,
+			karma         = karma,
+			bossRoom      = bossRoom,
+			weaponId      = bestId,
+			weaponName    = bestName,
+			tier          = bestTier,
+			tierRank      = bestRank,
+			zsCount       = zsCount,
+			bagSniffedZS  = bagOnlyZS,
+			hasCardinal   = hasCardinal,
+			cardinalCount = cardinalCount,
+		}
+	end
+	ClientCtx.getPlayerIntel = getPlayerIntel
+
+	local function getPlayerWorldPos(pl)
+		local ch = pl and pl.Character
+		if not ch then return nil end
+		local hrp = ch:FindFirstChild("HumanoidRootPart")
+		if hrp then return hrp.Position end
+		local okP, pv = pcall(ch.GetPivot, ch)
+		return (okP and typeof(pv) == "CFrame") and pv.Position or nil
+	end
+
+	function ClientCtx.getServerRichestList(maxRows)
+		local cam = Workspace.CurrentCamera
+		local myHrp = getHRP()
+		local refPos = (myHrp and myHrp.Position) or (cam and cam.CFrame.Position) or Vector3.zero
+		local rows = {}
+		for _, pl in ipairs(Players:GetPlayers()) do
+			if pl ~= LocalPlayer and pl:GetAttribute("DevHidden") ~= true and pl:GetAttribute("InWorld") == true and pl:GetAttribute("IntroPlaying") ~= true then
+				if not (type(ClientCtx.getStaffReason) == "function" and ClientCtx.getStaffReason(pl) ~= nil) then
+					local intel = getPlayerIntel(pl)
+					local pos = getPlayerWorldPos(pl)
+					local dist = pos and math.floor((pos - refPos).Magnitude) or -1
+					rows[#rows + 1] = {
+						player = pl,
+						userId = pl.UserId,
+						name   = tostring(pl.DisplayName or pl.Name),
+						rawName= tostring(pl.Name),
+						intel  = intel,
+						col    = intel and intel.col or 0,
+						dist   = dist,
+					}
+				end
+			end
+		end
+		table.sort(rows, function(a, b)
+			if a.col ~= b.col then return a.col > b.col end
+			local ar = (a.intel and a.intel.tierRank) or 0
+			local br = (b.intel and b.intel.tierRank) or 0
+			if ar ~= br then return ar > br end
+			return (a.dist >= 0 and a.dist or 1e9) < (b.dist >= 0 and b.dist or 1e9)
+		end)
+		local cap = tonumber(maxRows) or 6
+		if #rows > cap then
+			for i = cap + 1, #rows do rows[i] = nil end
+		end
+		return rows
+	end
+
+	local function resolveAdvPlayerColor(intel, richThresh)
+		if intel.tier == "Z" or intel.hasCardinal then
+			return Color3.fromRGB(235, 45, 105) -- Z-Tier / Cardinal Crimson
+		elseif intel.tier == "S" or intel.col >= richThresh then
+			return Color3.fromRGB(250, 204, 21) -- Rich / S-Tier Gold
+		elseif intel.tier == "A" then
+			return Color3.fromRGB(168, 85, 247) -- A-Tier Violet
+		elseif intel.karma == "red" then
+			return Color3.fromRGB(249, 115, 22) -- Red Player Outlaw
+		end
+		return Color3.fromRGB(96, 165, 250)     -- Standard Clean Sky Blue
+	end
+
+	-- Directional Guide Arrow HUD (click any Richest Player row to toggle live guide chevron + pill)
+	local GuideState = { targetPlayer = nil }
+	ClientCtx.GuideState = GuideState
+
+	local guideGui = Instance.new("ScreenGui")
+	guideGui.Name = "ClientGuideGui"
+	guideGui.ResetOnSpawn = false
+	guideGui.IgnoreGuiInset = true
+	guideGui.DisplayOrder = 105
+	pcall(function() guideGui:SetAttribute("FluffyOwner", "LinkStart") end)
+	do
+		local parentRoot = CoreGui
+		if type(gethui) == "function" then
+			local okH, hui = pcall(gethui)
+			if okH and hui then parentRoot = hui end
+		end
+		guideGui.Parent = parentRoot
+	end
+
+	local guideAnchor = Instance.new("Frame")
+	guideAnchor.Name = "GuideAnchor"
+	guideAnchor.Size = UDim2.fromOffset(26, 26)
+	guideAnchor.AnchorPoint = Vector2.new(0.5, 0.5)
+	guideAnchor.BackgroundTransparency = 1
+	guideAnchor.Visible = false
+	guideAnchor.Parent = guideGui
+
+	local chevronWrap = Instance.new("Frame")
+	chevronWrap.Size = UDim2.fromOffset(22, 22)
+	chevronWrap.AnchorPoint = Vector2.new(0.5, 0.5)
+	chevronWrap.Position = UDim2.fromScale(0.5, 0.5)
+	chevronWrap.BackgroundTransparency = 1
+	chevronWrap.Parent = guideAnchor
+
+	local wingL = Instance.new("Frame")
+	wingL.Size = UDim2.fromOffset(4, 15)
+	wingL.AnchorPoint = Vector2.new(0.5, 0)
+	wingL.Position = UDim2.new(0.5, -4, 0, 2)
+	wingL.Rotation = 35
+	wingL.BorderSizePixel = 0
+	wingL.BackgroundColor3 = Color3.fromRGB(250, 204, 21)
+	wingL.Parent = chevronWrap
+	Instance.new("UICorner", wingL).CornerRadius = UDim.new(1, 0)
+	local wlStroke = Instance.new("UIStroke", wingL)
+	wlStroke.Thickness = 1
+	wlStroke.Transparency = 0.25
+	wlStroke.Color = Color3.fromRGB(10, 11, 15)
+
+	local wingR = Instance.new("Frame")
+	wingR.Size = UDim2.fromOffset(4, 15)
+	wingR.AnchorPoint = Vector2.new(0.5, 0)
+	wingR.Position = UDim2.new(0.5, 4, 0, 2)
+	wingR.Rotation = -35
+	wingR.BorderSizePixel = 0
+	wingR.BackgroundColor3 = Color3.fromRGB(250, 204, 21)
+	wingR.Parent = chevronWrap
+	Instance.new("UICorner", wingR).CornerRadius = UDim.new(1, 0)
+	local wrStroke = Instance.new("UIStroke", wingR)
+	wrStroke.Thickness = 1
+	wrStroke.Transparency = 0.25
+	wrStroke.Color = Color3.fromRGB(10, 11, 15)
+
+	local guidePill = Instance.new("Frame")
+	guidePill.AutomaticSize = Enum.AutomaticSize.X
+	guidePill.Size = UDim2.fromOffset(0, 22)
+	guidePill.AnchorPoint = Vector2.new(0.5, 0)
+	guidePill.Position = UDim2.new(0.5, 0, 1, 4)
+	guidePill.BackgroundColor3 = Color3.fromRGB(14, 15, 20)
+	guidePill.BackgroundTransparency = 0.12
+	guidePill.BorderSizePixel = 0
+	guidePill.Parent = guideAnchor
+	Instance.new("UICorner", guidePill).CornerRadius = UDim.new(0, 6)
+	local gpPad = Instance.new("UIPadding", guidePill)
+	gpPad.PaddingLeft = UDim.new(0, 8)
+	gpPad.PaddingRight = UDim.new(0, 8)
+	local gpStroke = Instance.new("UIStroke", guidePill)
+	gpStroke.Thickness = 1
+	gpStroke.Transparency = 0.25
+	gpStroke.Color = Color3.fromRGB(250, 204, 21)
+
+	local guideLbl = Instance.new("TextLabel")
+	guideLbl.AutomaticSize = Enum.AutomaticSize.X
+	guideLbl.Size = UDim2.fromScale(0, 1)
+	guideLbl.BackgroundTransparency = 1
+	guideLbl.Font = Enum.Font.GothamBold
+	guideLbl.TextSize = 11
+	guideLbl.TextColor3 = Color3.fromRGB(244, 245, 248)
+	guideLbl.Text = ""
+	guideLbl.Parent = guidePill
+
+	function ClientCtx.setGuideTarget(pl)
+		if pl and GuideState.targetPlayer == pl then
+			GuideState.targetPlayer = nil
+			guideAnchor.Visible = false
+			return nil
+		end
+		GuideState.targetPlayer = pl
+		if not pl then
+			guideAnchor.Visible = false
+		end
+		return pl
+	end
+
+	function ClientCtx.clearGuideTarget()
+		GuideState.targetPlayer = nil
+		guideAnchor.Visible = false
+	end
+
+	regConn(Players.PlayerRemoving:Connect(function(pl)
+		if GuideState.targetPlayer == pl then
+			ClientCtx.clearGuideTarget()
+		end
+		if pl and tonumber(pl.UserId) then
+			sniffedBagCache[tonumber(pl.UserId)] = nil
+		end
+	end))
+
+	regCleanup(function()
+		GuideState.targetPlayer = nil
+		pcall(function() guideGui:Destroy() end)
+	end)
+
+	regConn(RunService.RenderStepped:Connect(function()
+		if not isAliveEpoch() then return end
+		local tpl = GuideState.targetPlayer
+		if not tpl or tpl.Parent ~= Players then
+			if guideAnchor.Visible then guideAnchor.Visible = false end
+			GuideState.targetPlayer = nil
+			return
+		end
+		local cam = Workspace.CurrentCamera
+		local tPos = getPlayerWorldPos(tpl)
+		if not (cam and tPos) then
+			if guideAnchor.Visible then guideAnchor.Visible = false end
+			return
+		end
+
+		local myHrp = getHRP()
+		local refPos = (myHrp and myHrp.Position) or cam.CFrame.Position
+		local dist = math.floor((tPos - refPos).Magnitude)
+		local intel = getPlayerIntel(tpl)
+		local richThresh = tonumber(S.advEsp and S.advEsp.richCol) or 10000
+		local accent = intel and resolveAdvPlayerColor(intel, richThresh) or Color3.fromRGB(250, 204, 21)
+
+		wingL.BackgroundColor3 = accent
+		wingR.BackgroundColor3 = accent
+		gpStroke.Color = accent
+
+		local colTxt = fmtColShort(intel and intel.col or (tonumber(tpl:GetAttribute("Col")) or 0))
+		local tierPrefix = (intel and intel.tier) and ("[" .. intel.tier .. "] ") or ""
+		local roomSuffix = (intel and intel.bossRoom) and " (Boss)" or ""
+		guideLbl.Text = ("%s%s · %s Col · %dm%s"):format(tierPrefix, tostring(tpl.DisplayName or tpl.Name), colTxt, dist, roomSuffix)
+
+		local vp = cam.ViewportSize
+		local cx, cy = vp.X * 0.5, vp.Y * 0.5
+		local sp, _ = cam:WorldToViewportPoint(tPos + Vector3.new(0, 3.4, 0))
+		local inFront = sp.Z > 0
+		local margin = 56
+		if inFront and sp.X >= margin and sp.X <= (vp.X - margin) and sp.Y >= margin and sp.Y <= (vp.Y - margin) then
+			-- On-screen: float directly above target pointing downward
+			guideAnchor.Position = UDim2.fromOffset(sp.X, math.max(36, sp.Y - 22))
+			chevronWrap.Rotation = 180
+			guidePill.AnchorPoint = Vector2.new(0.5, 1)
+			guidePill.Position = UDim2.new(0.5, 0, 0, -3)
+		else
+			-- Off-screen or behind camera (right-handed Camera.CFrame: +X right, +Y up, -Z forward)
+			local dx, dy
+			if inFront then
+				dx = sp.X - cx
+				dy = sp.Y - cy
+			else
+				local rel = cam.CFrame:PointToObjectSpace(tPos)
+				dx = rel.X
+				dy = -rel.Y
+			end
+			local mag = math.sqrt(dx * dx + dy * dy)
+			local ux, uy = 0, 1
+			if mag > 1e-3 then
+				ux, uy = dx / mag, dy / mag
+			end
+			local orbitR = math.clamp(math.min(vp.X, vp.Y) * 0.24, 108, 175)
+			local ax = cx + ux * orbitR
+			local ay = cy + uy * orbitR
+			guideAnchor.Position = UDim2.fromOffset(ax, ay)
+			chevronWrap.Rotation = math.deg(math.atan2(ux, -uy))
+			if uy > 0.35 then
+				guidePill.AnchorPoint = Vector2.new(0.5, 1)
+				guidePill.Position = UDim2.new(0.5, 0, 0, -4)
+			else
+				guidePill.AnchorPoint = Vector2.new(0.5, 0)
+				guidePill.Position = UDim2.new(0.5, 0, 1, 4)
+			end
+		end
+		guideAnchor.Visible = true
+	end))
+
 	-- Throttled caches for static world markers (NPCs & BossDoors) and Tameable mob lookup
 	local cachedNpcMarkers = {}
 	local lastNpcScanAt = 0
@@ -22853,12 +23355,16 @@ do (function()
 
 	local function computeEspSig()
 		local e = S.esp
+		local a = S.advEsp or {}
 		return table.concat({
 			e.mobs and "1" or "0", e.bosses and "1" or "0", e.players and "1" or "0", e.tameables and "1" or "0",
 			e.ores and "1" or "0", e.trees and "1" or "0", e.herbs and "1" or "0", e.chests and "1" or "0",
 			e.gathering and "1" or "0", e.drops and "1" or "0", e.deathBags and "1" or "0", e.npcs and "1" or "0",
 			e.bossDoors and "1" or "0", e.compactMode and "1" or "0", e.chams and "1" or "0",
 			tostring(tonumber(e.maxDist) or 600), tostring(tonumber(e.maxEntities) or 40),
+			a.enabled and "1" or "0", a.showCol and "1" or "0", a.showWeapon and "1" or "0",
+			a.showCardinal and "1" or "0", a.showDevice and "1" or "0", a.showChams and "1" or "0",
+			tostring(a.filterMode or ""), tostring(tonumber(a.richCol) or 10000), tostring(tonumber(a.maxDist) or 1200),
 		})
 	end
 
@@ -22933,11 +23439,70 @@ do (function()
 			for i = 1, math.min(#regCands, maxMobs) do appendMobEntry(regCands[i]) end
 		end
 
-		-- 2. Players (blue + 3D Chams + HP Bar)
-		if S.esp.players then
+		-- 2A. Blatant Advanced Player ESP (clean Pill Card layout with Col, Z/S/A Weapon, Hotbar & Cardinal intel)
+		local advDrawnPlayers = nil
+		if S.advEsp and S.advEsp.enabled then
+			advDrawnPlayers = {}
+			local advMaxD = tonumber(S.advEsp.maxDist) or 1200
+			local richThresh = tonumber(S.advEsp.richCol) or 10000
+			local fMode = tostring(S.advEsp.filterMode or "All Players")
+			for _, pl in ipairs(Players:GetPlayers()) do
+				if pl ~= LocalPlayer and pl:GetAttribute("InWorld") == true and pl:GetAttribute("IntroPlaying") ~= true and pl.Character then
+					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
+					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
+					if ph and phum and phum.Health > 0 then
+						local dist = (ph.Position - refPos).Magnitude
+						if dist <= advMaxD then
+							local intel = getPlayerIntel(pl)
+							local passFilter = true
+							if fMode == "Z/S Tier & Cardinal Only" then
+								passFilter = (intel.tier == "Z" or intel.tier == "S" or intel.hasCardinal)
+							elseif fMode == "Rich / A+ Tier Only" then
+								passFilter = (intel.col >= richThresh or intel.tierRank >= 3 or intel.hasCardinal)
+							end
+							if passFilter then
+								advDrawnPlayers[pl] = true
+								local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
+								local parts = { ("Lv.%d %s"):format(intel.level, tostring(pl.DisplayName or pl.Name)) }
+								if S.advEsp.showCol ~= false then
+									parts[#parts + 1] = fmtColShort(intel.col) .. " Col"
+								end
+								if S.advEsp.showWeapon ~= false and intel.weaponName ~= "" then
+									local tTag = intel.tier and ("[" .. intel.tier .. "] ") or ""
+									local extraTag = (intel.zsCount > 1) and (" +" .. tostring(intel.zsCount - 1) .. "Z") or (intel.bagSniffedZS and " (Bag)" or "")
+									parts[#parts + 1] = tTag .. intel.weaponName .. extraTag
+								end
+								if S.advEsp.showCardinal ~= false then
+									if intel.hasCardinal then
+										parts[#parts + 1] = (intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal"
+									end
+									if type(intel.lives) == "number" and intel.lives > 0 and intel.lives < 3 then
+										parts[#parts + 1] = tostring(intel.lives) .. "L"
+									end
+								end
+								if S.advEsp.showDevice == true and intel.device ~= "" and intel.device ~= "PC" then
+									parts[#parts + 1] = (intel.device == "Mobile") and "MOB" or intel.device:sub(1, 3):upper()
+								end
+								local pCol = resolveAdvPlayerColor(intel, richThresh)
+								local wantCham = (S.advEsp.showChams ~= false)
+								espSnapshot[#espSnapshot + 1] = {
+									kind = "player", key = "P_" .. pl.UserId, inst = ph,
+									label = table.concat(parts, " · "), col = pCol,
+									hpFrac = frac, chamM = wantCham and pl.Character or nil,
+									forceC = wantCham, hideBox = false, maxD = advMaxD,
+								}
+							end
+						end
+					end
+				end
+			end
+		end
+
+		-- 2B. Regular Players ESP (clean standard blue Pill Card, untouched & deduplicated from Advanced ESP)
+		if (S.esp.enabled ~= false) and S.esp.players then
 			local colPlr = Color3.fromRGB(96, 165, 250)
 			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl ~= LocalPlayer and pl.Character then
+				if pl ~= LocalPlayer and (not (advDrawnPlayers and advDrawnPlayers[pl])) and pl.Character then
 					local ph = pl.Character:FindFirstChild("HumanoidRootPart")
 					local phum = pl.Character:FindFirstChildOfClass("Humanoid")
 					if ph and phum and phum.Health > 0 then
@@ -23146,11 +23711,13 @@ do (function()
 
 	RunService:BindToRenderStep(BIND_ESP, Enum.RenderPriority.Last.Value, function()
 		if not isAliveEpoch() then return end
-		local anyOn = (S.esp.enabled ~= false) and (
+		local regOn = (S.esp.enabled ~= false) and (
 			S.esp.mobs or S.esp.bosses or S.esp.players or S.esp.tameables
 			or S.esp.ores or S.esp.trees or S.esp.herbs or S.esp.chests or S.esp.gathering
 			or S.esp.drops or S.esp.deathBags or S.esp.npcs or S.esp.bossDoors
 		)
+		local advOn = (S.advEsp ~= nil and S.advEsp.enabled == true)
+		local anyOn = regOn or advOn
 		if not anyOn then
 			if not espHidden then
 				hideAllESP()
@@ -23205,15 +23772,19 @@ do (function()
 				pos = (inst and inst.Parent) and inst.Position or nil
 			end
 			if pos then
+				local limD = e.maxD or maxD
 				local dist = (pos - refPos).Magnitude
-				if dist <= maxD then
-					drawEntitySlot(cam, e.key, pos, e.label, e.col, e.hpFrac, e.chamM, dist, frameNow, e.forceC, e.hideBox, maxD)
+				if dist <= limD then
+					drawEntitySlot(cam, e.key, pos, e.label, e.col, e.hpFrac, e.chamM, dist, frameNow, e.forceC, e.hideBox, limD)
 				end
 			end
 		end
 
 		-- Prune stale/disabled 3D chams
-		local anyChams = S.esp.chams or (S.esp.ores and S.esp.oreShowChams ~= false) or (S.esp.trees and S.esp.treeShowChams ~= false)
+		local anyChams = S.esp.chams
+			or (S.esp.ores and S.esp.oreShowChams ~= false)
+			or (S.esp.trees and S.esp.treeShowChams ~= false)
+			or (S.advEsp and S.advEsp.enabled and S.advEsp.showChams ~= false)
 		for m, hl in pairs(chamPool) do
 			if (not anyChams) or (not activeChams[m]) or (not m.Parent) or (not hl.Parent) then
 				pcall(function() hl:Destroy() end)
@@ -25869,14 +26440,16 @@ do (function()
 		end
 
 		-- ====================================================================
-		-- 4B. BLATANT -> PLAYER ATTACH (1:1 PVP SPINE LOCK, ROLL/KNOCK SNAP)
+		-- 4B. BLATANT -> PLAYER ATTACH & ADVANCED ESP (SEPARATED CLEAN LAYOUT)
 		-- ====================================================================
+		local refreshBlatantPanel = nil
 		do
-			local tab = modBlatant:AddSubTab("Player Attach", "zap", "1:1 spine lock, roll/knockback snap & PvP auto-claim")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Blatant Player Attach", IconName = "zap",      Description = "1:1 zero-gap spine lock & roll/knockback snap" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "PvP Offense & Filters", IconName = "swords",   Description = "Backstab M1 claim, parry sync & safety filters" })
-			local gbS = tab:AddGroupbox({ Side = "Right", Name = "Live Attach Telemetry", IconName = "activity", Description = "Real-time spine lock, roll/knock catches & PvP claims" })
+			local tab = modBlatant:AddSubTab("Player Attach", "zap", "1:1 spine lock, richest player guide & advanced ESP")
+			local gbL    = tab:AddGroupbox({ Side = "Left",  Name = "Blatant Player Attach", IconName = "zap",   Description = "1:1 zero-gap spine lock & roll/knockback snap" })
+			local gbRich = tab:AddGroupbox({ Side = "Left",  Name = "Richest Players",       IconName = "coins", Description = "Live server wealth · click a row to toggle guide arrow" })
+			local gbAdv  = tab:AddGroupbox({ Side = "Right", Name = "Advanced ESP",          IconName = "eye",   Description = "Dedicated gold, Z/S weapon tier & open-bag ESP" })
 
+			-- LEFT TOP: BLATANT PLAYER ATTACH
 			local tgAttach = gbL:AddToggle("BlatantAttachEnabled", {
 				Text = "Blatant Player Attach", Default = false,
 				Tooltip = "Locks 1:1 onto enemy spine (-LookVector) outside forward hitboxes, with instant Roll/AirDash/Knockback snap",
@@ -25902,8 +26475,8 @@ do (function()
 
 			local ddBlatantMode = gbL:AddDropdown("BlatantTargetMode", {
 				Text = "Target Mode", Default = S.blatant.targetMode or "Nearest Player",
-				Values = { "Nearest Player", "Locked Target", "Lowest HP", "Selected Player" },
-				Tooltip = "Locked Target follows your in-game CombatClient LockOn target first",
+				Values = { "Nearest Player", "Richest Player (Col)", "Z/S Tier & Cardinal", "Locked Target", "Lowest HP", "Selected Player" },
+				Tooltip = "Richest Player targets highest Col in range; Z/S Tier & Cardinal prioritizes rare drops",
 				Callback = function(v) S.blatant.targetMode = v end,
 			})
 
@@ -25941,6 +26514,20 @@ do (function()
 				Tooltip = "Zero-latency CombatEvent Dodge / AirDash / PhantomStep / FinisherKnock micro-snap + burst catch-up",
 				Callback = function(v) S.blatant.rollKnockSnap = v end,
 			})
+			gbL:AddToggle("BlatantAutoAttack", {
+				Text = "Auto Attack (Backstab)", Default = S.blatant.autoAttack ~= false,
+				Tooltip = "Auto M1 combo with server PvP Claim packets, roll i-frame timing & Auto Parry hold",
+				Callback = function(v) S.blatant.autoAttack = v end,
+			})
+			bindFlags(gbL, "BlatantCombatOpts", "Offense & Filters", S.blatant, {
+				{ "Weave Heavy Finisher", "autoHeavy" },
+				{ "Weave Weapon Skills", "autoSkills" },
+				{ "Auto-Enable Parry", "syncAutoParry" },
+				{ "Sticky Target Lock", "stickyTarget" },
+				{ "Ignore Friends & Party", "ignoreFriends" },
+				{ "Skip SafeZone Players", "skipSafeZone" },
+			}, "Consolidated PvP combat & target safety options")
+
 			gbL:AddSlider("BlatantBackDist", {
 				Text = "Back Distance", Default = S.blatant.backOffset or 1.9, Min = 1.2, Max = 4.5, Rounding = 1, Suffix = " st",
 				Tooltip = "Distance behind enemy spine (1.8-2.2 st stays tight outside forward hitboxes & inside sword reach)",
@@ -25957,48 +26544,313 @@ do (function()
 				Callback = function(v) S.blatant.burstSpeed = v end,
 			})
 
-			local tgPvpAtk = gbR:AddToggle("BlatantAutoAttack", {
-				Text = "Auto Attack (Backstab)", Default = S.blatant.autoAttack ~= false,
-				Tooltip = "Auto M1 combo with server PvP Claim packets, roll i-frame timing & Auto Parry hold",
-				Callback = function(v) S.blatant.autoAttack = v end,
+			-- LEFT BOTTOM: 1-LINE CLEAN STATUS + CLICKABLE RICHEST PLAYERS TABLE
+			ui.lblBlatantStatus = gbRich:AddLabel("Idle")
+
+			local MAX_RICH_ROWS = 6
+			local richRowsUi = {}
+			local lastRichVisibleCount = -1
+			local richContainer = gbRich and gbRich.Container
+			local tableWrap = nil
+			local emptyLbl = nil
+
+			if typeof(richContainer) == "Instance" then
+				tableWrap = Instance.new("Frame")
+				tableWrap.Name = "RichestTable"
+				tableWrap.Size = UDim2.new(1, 0, 0, 23 + 26)
+				tableWrap.BackgroundColor3 = Color3.fromRGB(13, 14, 18)
+				tableWrap.BackgroundTransparency = 0.22
+				tableWrap.BorderSizePixel = 0
+				tableWrap.ClipsDescendants = true
+				tableWrap.Parent = richContainer
+				Instance.new("UICorner", tableWrap).CornerRadius = UDim.new(0, 6)
+				local twStroke = Instance.new("UIStroke", tableWrap)
+				twStroke.Thickness = 1
+				twStroke.Transparency = 0.35
+				twStroke.Color = Color3.fromRGB(44, 47, 56)
+
+				local hdr = Instance.new("Frame")
+				hdr.Size = UDim2.new(1, 0, 0, 22)
+				hdr.BackgroundColor3 = Color3.fromRGB(22, 24, 31)
+				hdr.BackgroundTransparency = 0.15
+				hdr.BorderSizePixel = 0
+				hdr.Parent = tableWrap
+
+				local function addHdrCol(txt, posX, widthScale, align, padL, padR)
+					local l = Instance.new("TextLabel")
+					l.Position = UDim2.new(posX, padL or 0, 0, 0)
+					l.Size = UDim2.new(widthScale, -((padL or 0) + (padR or 0)), 1, 0)
+					l.BackgroundTransparency = 1
+					l.Font = Enum.Font.GothamBold
+					l.TextSize = 10
+					l.TextColor3 = Color3.fromRGB(138, 143, 158)
+					l.TextXAlignment = align
+					l.Text = txt
+					l.Parent = hdr
+				end
+				addHdrCol("PLAYER", 0.00, 0.38, Enum.TextXAlignment.Left,  10, 4)
+				addHdrCol("GOLD",   0.38, 0.21, Enum.TextXAlignment.Right, 2,  6)
+				addHdrCol("GEAR",   0.59, 0.25, Enum.TextXAlignment.Left,  4,  2)
+				addHdrCol("DIST",   0.84, 0.16, Enum.TextXAlignment.Right, 0,  10)
+
+				local sep = Instance.new("Frame")
+				sep.Position = UDim2.fromOffset(0, 22)
+				sep.Size = UDim2.new(1, 0, 0, 1)
+				sep.BorderSizePixel = 0
+				sep.BackgroundColor3 = Color3.fromRGB(38, 41, 50)
+				sep.Parent = tableWrap
+
+				emptyLbl = Instance.new("TextLabel")
+				emptyLbl.Position = UDim2.fromOffset(10, 23)
+				emptyLbl.Size = UDim2.new(1, -20, 0, 26)
+				emptyLbl.BackgroundTransparency = 1
+				emptyLbl.Font = Enum.Font.GothamMedium
+				emptyLbl.TextSize = 11
+				emptyLbl.TextColor3 = Color3.fromRGB(130, 135, 148)
+				emptyLbl.TextXAlignment = Enum.TextXAlignment.Left
+				emptyLbl.Text = "No other players in server"
+				emptyLbl.Visible = true
+				emptyLbl.Parent = tableWrap
+
+				for idx = 1, MAX_RICH_ROWS do
+					local rowBtn = Instance.new("TextButton")
+					rowBtn.Name = "Row" .. tostring(idx)
+					rowBtn.Position = UDim2.fromOffset(0, 23 + (idx - 1) * 26)
+					rowBtn.Size = UDim2.new(1, 0, 0, 26)
+					rowBtn.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+					rowBtn.BackgroundTransparency = 1
+					rowBtn.BorderSizePixel = 0
+					rowBtn.AutoButtonColor = false
+					rowBtn.Text = ""
+					rowBtn.Visible = false
+					rowBtn.Parent = tableWrap
+
+					local bar = Instance.new("Frame")
+					bar.Size = UDim2.fromOffset(2, 14)
+					bar.Position = UDim2.fromOffset(3, 6)
+					bar.BorderSizePixel = 0
+					bar.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
+					bar.Visible = false
+					bar.Parent = rowBtn
+					Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+					local function makeCell(posX, widthScale, align, font, padL, padR)
+						local c = Instance.new("TextLabel")
+						c.Position = UDim2.new(posX, padL or 0, 0, 0)
+						c.Size = UDim2.new(widthScale, -((padL or 0) + (padR or 0)), 1, 0)
+						c.BackgroundTransparency = 1
+						c.Font = font
+						c.TextSize = 11
+						c.TextTruncate = Enum.TextTruncate.AtEnd
+						c.TextXAlignment = align
+						c.TextColor3 = Color3.fromRGB(235, 237, 244)
+						c.Text = ""
+						c.Parent = rowBtn
+						return c
+					end
+
+					local cName = makeCell(0.00, 0.38, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 10, 4)
+					local cCol  = makeCell(0.38, 0.21, Enum.TextXAlignment.Right, Enum.Font.GothamBold,   2,  6)
+					local cGear = makeCell(0.59, 0.25, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 4,  2)
+					cGear.TextSize = 10
+					local cDist = makeCell(0.84, 0.16, Enum.TextXAlignment.Right, Enum.Font.GothamMedium, 0,  10)
+					cDist.TextColor3 = Color3.fromRGB(152, 158, 173)
+
+					local rec = {
+						btn = rowBtn, bar = bar, name = cName, col = cCol, gear = cGear, dist = cDist,
+						player = nil, hovered = false, guided = false,
+					}
+					local function syncRowBg()
+						if rec.guided then
+							rowBtn.BackgroundColor3 = Color3.fromRGB(22, 46, 38)
+							rowBtn.BackgroundTransparency = rec.hovered and 0.30 or 0.48
+							bar.Visible = true
+						elseif rec.hovered then
+							rowBtn.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
+							rowBtn.BackgroundTransparency = 0.45
+							bar.Visible = false
+						else
+							rowBtn.BackgroundTransparency = (idx % 2 == 0) and 0.86 or 1
+							rowBtn.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+							bar.Visible = false
+						end
+					end
+					rec.syncBg = syncRowBg
+
+					rowBtn.MouseEnter:Connect(function() rec.hovered = true; syncRowBg() end)
+					rowBtn.MouseLeave:Connect(function() rec.hovered = false; syncRowBg() end)
+					rowBtn.MouseButton1Click:Connect(function()
+						if isFreeFloorLocked then
+							notifyFreeFloorLocked()
+							return
+						end
+						local tpl = rec.player
+						if not tpl or type(ClientCtx.setGuideTarget) ~= "function" then return end
+						local active = ClientCtx.setGuideTarget(tpl)
+						if active then
+							local colVal = tonumber(tpl:GetAttribute("Col")) or 0
+							local fmtFn = ClientCtx.fmtColCommas
+							local cStr = type(fmtFn) == "function" and fmtFn(colVal) or tostring(colVal)
+							notify("Guide Arrow", ("Guiding -> %s (%s Col)"):format(tostring(tpl.DisplayName or tpl.Name), cStr), 2.5)
+						else
+							notify("Guide Arrow", "Guide cleared.", 1.8)
+						end
+						if type(refreshBlatantPanel) == "function" then
+							pcall(refreshBlatantPanel)
+						end
+					end)
+
+					richRowsUi[idx] = rec
+				end
+			end
+
+			-- RIGHT: SEPARATE CLEAN ADVANCED ESP
+			local tgAdvEsp = gbAdv:AddToggle("AdvEspEnabled", {
+				Text = "Advanced Player ESP", Default = S.advEsp.enabled == true,
+				Tooltip = "Independent clean Pill Card ESP showing player Gold/Col, Z/S/A Weapon Tiers, Hotbar & Cardinal Heart",
+				Callback = function(v) S.advEsp.enabled = v end,
 			})
-			local depPvpAtk = gbR:AddDependencyBox()
-			depPvpAtk:SetupDependencies({ { tgPvpAtk, true } })
-			depPvpAtk:AddToggle("BlatantAutoHeavy", {
-				Text = "Weave Heavy Finisher", Default = S.blatant.autoHeavy == true,
-				Tooltip = "Replaces final combo hit with weapon Heavy attack when off cooldown",
-				Callback = function(v) S.blatant.autoHeavy = v end,
+			ClientCtx.Toggles.AdvEspEnabled = tgAdvEsp
+			tgAdvEsp:AddKeyPicker("AdvEspKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Advanced ESP" })
+
+			bindFlags(gbAdv, "AdvEspDetails", "ESP Elements", S.advEsp, {
+				{ "Gold / Col", "showCol" },
+				{ "Weapon & Tier (Held + Hotbar)", "showWeapon" },
+				{ "Cardinal Heart & Lives", "showCardinal" },
+				{ "Device Tag (Mobile)", "showDevice" },
+				{ "3D Tier / Wealth Chams", "showChams" },
+				{ "Passive 80m Open-Bag Sniffer", "bagSniffer" },
+			}, "Choose which wealth & gear details appear on Advanced ESP pills")
+
+			gbAdv:AddDropdown("AdvEspFilter", {
+				Text = "Player Filter", Default = S.advEsp.filterMode or "All Players",
+				Values = { "All Players", "Rich / A+ Tier Only", "Z/S Tier & Cardinal Only" },
+				Tooltip = "Hide low-value players to focus exclusively on rich targets or Z/S weapon holders",
+				Callback = function(v) S.advEsp.filterMode = v end,
 			})
-			depPvpAtk:AddToggle("BlatantAutoSkills", {
-				Text = "Weave Weapon Skills", Default = S.blatant.autoSkills == true,
-				Tooltip = "Casts ready hotbar weapon skills (slots 1-5) with melee PvP Claim packets",
-				Callback = function(v) S.blatant.autoSkills = v end,
+			gbAdv:AddSlider("AdvEspRichCol", {
+				Text = "Rich Gold Threshold", Default = S.advEsp.richCol or 10000, Min = 1000, Max = 100000, Rounding = 0, Suffix = " Col",
+				Tooltip = "Players at or above this Col amount receive Gold accent & chams",
+				Callback = function(v) S.advEsp.richCol = v end,
+			})
+			gbAdv:AddSlider("AdvEspMaxDist", {
+				Text = "Max Distance", Default = S.advEsp.maxDist or 1200, Min = 150, Max = 3000, Rounding = 0, Suffix = "m",
+				Tooltip = "Independent render distance for Advanced Player ESP",
+				Callback = function(v) S.advEsp.maxDist = v end,
+			})
+			gbAdv:AddButton({
+				Text = "Clear Active Guide Arrow",
+				Tooltip = "Removes the directional guide arrow selected from the Richest Players table",
+				Func = function()
+					if type(ClientCtx.clearGuideTarget) == "function" then
+						ClientCtx.clearGuideTarget()
+					end
+					if type(refreshBlatantPanel) == "function" then
+						pcall(refreshBlatantPanel)
+					end
+				end,
 			})
 
-			gbR:AddToggle("BlatantSyncParry", {
-				Text = "Auto-Enable Defense (Parry)", Default = S.blatant.syncAutoParry ~= false,
-				Tooltip = "Automatically turns ON Auto Parry when Blatant Player Attach starts (blocks 360 AoEs & nearby mobs)",
-				Callback = function(v) S.blatant.syncAutoParry = v end,
-			})
-			gbR:AddToggle("BlatantSticky", {
-				Text = "Sticky Target Lock", Default = S.blatant.stickyTarget ~= false,
-				Tooltip = "Keeps locked onto current PvP target during dashes/rolls until dead or out of range",
-				Callback = function(v) S.blatant.stickyTarget = v end,
-			})
-			gbR:AddToggle("BlatantIgnoreFriends", {
-				Text = "Ignore Friends & Party", Default = S.blatant.ignoreFriends ~= false,
-				Tooltip = "Never latches onto Roblox friends or Party members unless in an active 1v1 Duel",
-				Callback = function(v) S.blatant.ignoreFriends = v end,
-			})
-			gbR:AddToggle("BlatantSkipSafe", {
-				Text = "Skip SafeZone Players", Default = S.blatant.skipSafeZone ~= false,
-				Tooltip = "Skips players inside SafeArea / TownWalls so you never stick to immortal targets",
-				Callback = function(v) S.blatant.skipSafeZone = v end,
-			})
+			refreshBlatantPanel = function()
+				local bl = ClientCtx.Blatant
+				local gs = ClientCtx.GuideState
+				local guidedPl = gs and gs.targetPlayer or nil
 
-			ui.lblBlatantStatus = gbS:AddLabel("Status: Idle")
-			ui.lblBlatantTarget = gbS:AddLabel("Target: None")
-			ui.lblBlatantStats  = gbS:AddLabel("Rolls: 0 | Knocks: 0 | Claims: 0 | Hits: 0")
+				-- 1-line crisp status (zero telemetry clutter)
+				local lineTxt = "Idle"
+				if bl and S.blatant.attachEnabled then
+					if bl.targetPlayer and bl.targetMaxHp > 0 then
+						local hpPct = math.floor((bl.targetHp / math.max(1, bl.targetMaxHp)) * 100)
+						lineTxt = ("%s · %d%% HP · %.1fst"):format(tostring(bl.status or "Active"), hpPct, tonumber(bl.targetDist) or 0)
+					else
+						lineTxt = tostring(bl.status or "Scanning Players...")
+					end
+				elseif guidedPl and guidedPl.Parent == Players then
+					lineTxt = ("Guiding -> %s (click row to clear)"):format(tostring(guidedPl.DisplayName or guidedPl.Name))
+				end
+				if ui.lblBlatantStatus and ui.lblBlatantStatus.Text ~= lineTxt then
+					ui.lblBlatantStatus:SetText(lineTxt)
+				end
+
+				-- Update Richest Players interactive table
+				if not tableWrap or type(ClientCtx.getServerRichestList) ~= "function" then return end
+				local list = ClientCtx.getServerRichestList(MAX_RICH_ROWS)
+				local count = #list
+				local richThresh = tonumber(S.advEsp and S.advEsp.richCol) or 10000
+				local fmtCommas = ClientCtx.fmtColCommas
+
+				if emptyLbl then
+					emptyLbl.Visible = (count == 0)
+				end
+
+				for idx = 1, MAX_RICH_ROWS do
+					local rec = richRowsUi[idx]
+					local entry = list[idx]
+					if rec then
+						if entry then
+							local intel = entry.intel or {}
+							local isGuided = (guidedPl ~= nil and entry.player == guidedPl)
+							rec.player = entry.player
+							rec.guided = isGuided
+							rec.name.Text = isGuided and ("➤ " .. entry.name) or (tostring(idx) .. ". " .. entry.name)
+							rec.name.TextColor3 = isGuided and Color3.fromRGB(52, 211, 153) or Color3.fromRGB(236, 238, 245)
+
+							rec.col.Text = type(fmtCommas) == "function" and fmtCommas(entry.col) or tostring(entry.col)
+							rec.col.TextColor3 = (entry.col >= richThresh) and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(208, 212, 224)
+
+							local gearTxt = "-"
+							local gearCol = Color3.fromRGB(132, 137, 150)
+							if intel.hasCardinal and (intel.tier ~= "Z") then
+								gearTxt = (intel.cardinalCount and intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal Heart"
+								gearCol = Color3.fromRGB(244, 63, 114)
+							elseif intel.weaponName and intel.weaponName ~= "" then
+								gearTxt = (intel.tier and ("[" .. intel.tier .. "] ") or "") .. intel.weaponName
+								if intel.tier == "Z" then
+									gearCol = Color3.fromRGB(244, 63, 114)
+								elseif intel.tier == "S" then
+									gearCol = Color3.fromRGB(250, 204, 21)
+								elseif intel.tier == "A" then
+									gearCol = Color3.fromRGB(184, 118, 252)
+								elseif intel.tier == "B" then
+									gearCol = Color3.fromRGB(96, 165, 250)
+								end
+							end
+							rec.gear.Text = gearTxt
+							rec.gear.TextColor3 = gearCol
+
+							if entry.dist < 0 then
+								rec.dist.Text = "-"
+							elseif intel.bossRoom and entry.dist > 2500 then
+								rec.dist.Text = "Boss"
+							else
+								rec.dist.Text = tostring(entry.dist) .. "m"
+							end
+
+							rec.btn.Visible = true
+							rec.syncBg()
+						else
+							rec.player = nil
+							rec.guided = false
+							rec.btn.Visible = false
+						end
+					end
+				end
+
+				local effRows = math.max(count, 1)
+				if effRows ~= lastRichVisibleCount then
+					lastRichVisibleCount = effRows
+					tableWrap.Size = UDim2.new(1, 0, 0, 23 + effRows * 26)
+					if gbRich and type(gbRich.Resize) == "function" then
+						pcall(gbRich.Resize, gbRich, true)
+					end
+				end
+			end
+
+			task.defer(function()
+				if isAliveEpoch() and type(refreshBlatantPanel) == "function" then
+					pcall(refreshBlatantPanel)
+				end
+			end)
 		end
 
 		-- ====================================================================
@@ -27212,18 +28064,8 @@ do (function()
 							ps.windowFocused and "Yes" or "Bg",
 							ps.fpsCap > 0 and (tostring(ps.fpsCap) .. "fps") or "Off"
 						))
-					elseif activeName == "Player Attach" and ClientCtx.Blatant then
-						local bl = ClientCtx.Blatant
-						setLbl(ui.lblBlatantStatus, "Status: " .. tostring(bl.status or "Idle"))
-						if bl.targetPlayer and bl.targetMaxHp > 0 then
-							local hpPct = math.floor((bl.targetHp / math.max(1, bl.targetMaxHp)) * 100)
-							setLbl(ui.lblBlatantTarget, ("Target: %s · %d%% HP · %.1fst"):format(tostring(bl.targetName), hpPct, tonumber(bl.targetDist) or 0))
-						else
-							setLbl(ui.lblBlatantTarget, "Target: None")
-						end
-						setLbl(ui.lblBlatantStats, ("Rolls: %d | Knocks: %d | Claims: %d | Hits: %d"):format(
-							bl.rollsCaught or 0, bl.knocksCaught or 0, bl.claimsSent or 0, bl.hitsConfirmed or 0
-						))
+					elseif activeName == "Player Attach" and type(refreshBlatantPanel) == "function" then
+						refreshBlatantPanel()
 					elseif activeName == "Parry" and PE then
 						setLbl(ui.lblParryStats, ("Parry: %d | Dodge: %d | Hit: %d | RTT: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
 					elseif activeName == "Leveling" and ClientCtx.Leveler then

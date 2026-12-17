@@ -85,6 +85,7 @@ do
 		ClientHitbox3D = true,
 		ClientParryHud = true,
 		ClientLowPowerOverlay = true,
+		ClientGuideGui = true,
 		FluffyVersionWarning = true,
 	}
 	local roots = {}
@@ -508,7 +509,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.1",
+	Version        = "3.2",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -996,6 +997,19 @@ local S = {
 		autoSkills        = false,             -- Optional hotbar weapon skill weaving with melee "Claim"
 		syncAutoParry     = true,              -- Automatically enable Auto Parry when Blatant Player Attach turns ON
 	},
+
+	advEsp = {
+		enabled           = false,             -- Dedicated Blatant Advanced Player ESP (independent from regular Visuals ESP)
+		showCol           = true,              -- Show live replicated Gold / Col
+		showWeapon        = true,              -- Show equipped + Hotbar + sniffed Bag weapon & [Z/S/A/B] tier
+		showCardinal      = true,              -- Show Cardinal Heart (LifeCrystal) & low-Lives badge
+		showDevice        = false,             -- Optional Mobile / Console platform badge
+		showChams         = true,              -- Tier / wealth tinted 3D Highlight chams
+		bagSniffer        = true,              -- Passive 80-stud Workspace.WorldMenus open-inventory sniffer
+		filterMode        = "All Players",     -- "All Players" | "Rich / A+ Tier Only" | "Z/S Tier & Cardinal Only"
+		richCol           = 10000,             -- Gold highlight threshold
+		maxDist           = 1200,              -- Independent Advanced ESP range (studs)
+	},
 }
 ClientCtx.S = S
 
@@ -1008,6 +1022,7 @@ do
 	ClientCtx.FreeFloorMsg = "Floor 2 and 3 are premium exclusive"
 	if ClientCtx.IsFreeFloorLocked then
 		if S.blatant then S.blatant.attachEnabled = false; S.blatant.autoAttack = false; S.blatant.autoHeavy = false; S.blatant.autoSkills = false end
+		if S.advEsp then S.advEsp.enabled = false; S.advEsp.bagSniffer = false end
 		if S.level then S.level.enabled = false; S.level.autoRestock = false; S.level.autoSell = false; S.level.includeBoss = false end
 		if S.boss then S.boss.enabled = false end
 		if S.quest then S.quest.enabled = false end

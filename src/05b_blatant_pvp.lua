@@ -355,6 +355,7 @@ do (function()
 		-- 4. Scan all eligible players within maxRange
 		local bestPl = nil
 		local bestScore = math.huge
+		local getIntel = ClientCtx.getPlayerIntel
 		for _, pl in ipairs(Players:GetPlayers()) do
 			if pl ~= LocalPlayer and isEligiblePvpTarget(pl) then
 				local ch = pl.Character
@@ -363,7 +364,19 @@ do (function()
 				if th and thum then
 					local d = (th.Position - myPos).Magnitude
 					if d <= maxR then
-						local score = (mode == "Lowest HP") and (thum.Health * 100 + d) or d
+						local score = d
+						if mode == "Lowest HP" then
+							score = thum.Health * 100 + d
+						elseif mode == "Richest Player (Col)" then
+							local col = tonumber(pl:GetAttribute("Col")) or 0
+							score = -col * 1000 + d
+						elseif mode == "Z/S Tier & Cardinal" then
+							local intel = type(getIntel) == "function" and getIntel(pl) or nil
+							local rank = (intel and intel.tierRank) or 0
+							local cardBonus = (intel and intel.hasCardinal) and 6 or 0
+							local col = (intel and intel.col) or (tonumber(pl:GetAttribute("Col")) or 0)
+							score = -(rank + cardBonus) * 1e9 - col * 100 + d
+						end
 						if score < bestScore then
 							bestScore = score
 							bestPl = pl
