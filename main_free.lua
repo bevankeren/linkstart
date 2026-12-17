@@ -509,7 +509,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.2",
+	Version        = "3.3",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -986,7 +986,7 @@ local S = {
 		targetMode        = "Nearest Player",  -- "Nearest Player" | "Locked Target" | "Lowest HP" | "Selected Player"
 		selectedPlayer    = "",
 		stickyTarget      = true,              -- Keep locked onto active PvP target until dead, SafeZone, or >1.35x range
-		backOffset        = 1.9,               -- Tight spine distance behind enemy LookVector (studs)
+		backOffset        = 6.0,               -- Distance behind target LookVector (studs, 4.5..7.0)
 		maxRange          = 55,                -- Maximum target acquisition & chase distance (studs)
 		burstSpeed        = 48,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, ServerMove-aware)
 		rollKnockSnap     = true,              -- Zero-latency CombatEvent Dodge/PhantomStep/Shove micro-snap + burst chase
@@ -1005,6 +1005,7 @@ local S = {
 		showCardinal      = true,              -- Show Cardinal Heart (LifeCrystal) & low-Lives badge
 		showDevice        = false,             -- Optional Mobile / Console platform badge
 		showChams         = true,              -- Tier / wealth tinted 3D Highlight chams
+		showBoxes         = false,             -- Keep 2D box off by default for ultra-clean Pill Card look
 		bagSniffer        = true,              -- Passive 80-stud Workspace.WorldMenus open-inventory sniffer
 		filterMode        = "All Players",     -- "All Players" | "Rich / A+ Tier Only" | "Z/S Tier & Cardinal Only"
 		richCol           = 10000,             -- Gold highlight threshold
@@ -12240,7 +12241,7 @@ do (function()
 			flatLook = flatLook.Unit
 		end
 
-		local backDist = math.clamp(tonumber(S.blatant.backOffset) or 1.9, 1.1, 4.5)
+		local backDist = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
 		local backBaseAng = math.atan2(-flatLook.Z, -flatLook.X)
 
 		for idx, angOff in ipairs(FLANK_ANGLES) do
@@ -12252,10 +12253,10 @@ do (function()
 				local hit = Workspace:Raycast(tPos, dir * (backDist + 0.65), worldRp)
 				if hit then
 					local clearDist = (hit.Position - tPos).Magnitude - 0.65
-					if idx == 1 and clearDist >= 1.05 then
-						-- Enemy has their back near a wall: squeeze tighter onto their spine before flanking
+					if idx == 1 and clearDist >= 2.0 then
+						-- Target has their back near a wall: pull closer before flanking
 						tryDist = clearDist
-					elseif clearDist < 1.05 then
+					elseif clearDist < 2.0 then
 						tryDist = -1
 					else
 						tryDist = math.min(backDist, clearDist)
@@ -12280,16 +12281,17 @@ do (function()
 		end
 
 		-- Fallback: stay at target's own verified elevation
-		local fbPos = tPos - flatLook * math.min(backDist, 1.5)
+		local fbPos = tPos - flatLook * math.min(backDist, 4.5)
 		return Vector3.new(fbPos.X, tPos.Y, fbPos.Z), tPos
 	end
 
 	local function schedulePvpClaims(cr, targetChar, hitsList, wu, fallbackMot, fallbackRange, seq)
+		local cfgBack = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
 		local list = (type(hitsList) == "table" and #hitsList > 0) and hitsList or { { at = fallbackMot, range = fallbackRange } }
 		for hitIdx, hitDef in ipairs(list) do
 			local hitAt = tonumber(hitDef.at) or fallbackMot or 0.12
 			local delaySec = math.max(0.01, wu + hitAt)
-			local maxClaimDist = (tonumber(hitDef.range) or fallbackRange or 8.5) + 3.4
+			local maxClaimDist = math.max((tonumber(hitDef.range) or fallbackRange or 8.5) + 3.4, cfgBack + 2.5)
 			regTask(task.delay(delaySec, function()
 				if not isAliveEpoch() or not isLocalAlive() then return end
 				local cNow = getChar()
@@ -12482,7 +12484,8 @@ do (function()
 		local mv = useHeavy and heavyMv or (type(comboTbl) == "table" and comboTbl[nextIdx])
 		local h1 = mv and type(mv.hits) == "table" and mv.hits[1] or nil
 		local hitRange = (h1 and tonumber(h1.range)) or 8.0
-		if horizDist > (hitRange + 1.2) then
+		local cfgBack = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
+		if horizDist > math.max(hitRange + 1.5, cfgBack + 1.2) then
 			return
 		end
 
@@ -22383,18 +22386,19 @@ do (function()
 
 	local textWidthCache = {}
 	local textWidthCount = 0
-	local function measurePillWidth(txt)
-		local cached = textWidthCache[txt]
+	local function measureTextPx(txt, fontSize, fontEnum)
+		local key = tostring(fontSize) .. "|" .. txt
+		local cached = textWidthCache[key]
 		if cached then return cached end
-		local ok, sz = pcall(TextService.GetTextSize, TextService, txt, 12, Enum.Font.GothamSemibold, Vector2.new(400, 20))
-		local w = math.clamp(math.ceil((ok and sz and sz.X or (#txt * 6.5)) + 18), 48, 320)
-		if textWidthCount >= 256 then
+		local ok, sz = pcall(TextService.GetTextSize, TextService, txt, fontSize, fontEnum, Vector2.new(500, 24))
+		local px = math.ceil((ok and sz and sz.X) or (#txt * (fontSize * 0.54)))
+		if textWidthCount >= 320 then
 			table.clear(textWidthCache)
 			textWidthCount = 0
 		end
-		textWidthCache[txt] = w
+		textWidthCache[key] = px
 		textWidthCount = textWidthCount + 1
-		return w
+		return px
 	end
 
 	local function getEspGui()
@@ -22431,63 +22435,93 @@ do (function()
 		box.Visible = false
 		box.Parent = parent
 		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 1.4
+		stroke.Thickness = 1
+		stroke.Transparency = 0.35
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Parent = box
 
-		-- Explicit pixel-sized dark pill card (NO AutomaticSize.X -> fixes full-screen HP bar stretch bug & eliminates C++ layout passes!)
+		-- Minimalist matte obsidian card (neutral glass hairline, status dot, crisp two-tier typography, inset 2px HP bar)
 		local pill = Instance.new("Frame")
-		pill.BackgroundColor3 = Color3.fromRGB(14, 17, 24)
-		pill.BackgroundTransparency = 0.22
+		pill.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
+		pill.BackgroundTransparency = 0.16
 		pill.BorderSizePixel = 0
 		pill.AnchorPoint = Vector2.new(0.5, 1)
 		pill.ClipsDescendants = true
-		pill.Size = UDim2.fromOffset(96, 21)
+		pill.Size = UDim2.fromOffset(104, 22)
 		pill.Visible = false
 		pill.Parent = parent
 		local pillCorner = Instance.new("UICorner")
-		pillCorner.CornerRadius = UDim.new(0, 5)
+		pillCorner.CornerRadius = UDim.new(0, 6)
 		pillCorner.Parent = pill
 		local pillStroke = Instance.new("UIStroke")
 		pillStroke.Thickness = 1
-		pillStroke.Transparency = 0.35
+		pillStroke.Color = Color3.fromRGB(255, 255, 255)
+		pillStroke.Transparency = 0.87
 		pillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		pillStroke.Parent = pill
-		local accent = Instance.new("Frame")
-		accent.BorderSizePixel = 0
-		accent.Size = UDim2.new(0, 3, 1, 0)
-		accent.Position = UDim2.fromOffset(0, 0)
-		accent.Parent = pill
-		local accentCorner = Instance.new("UICorner")
-		accentCorner.CornerRadius = UDim.new(0, 4)
-		accentCorner.Parent = accent
+
+		local dot = Instance.new("Frame")
+		dot.BorderSizePixel = 0
+		dot.Size = UDim2.fromOffset(5, 5)
+		dot.Position = UDim2.fromOffset(8, 8)
+		dot.BackgroundColor3 = Color3.fromRGB(96, 165, 250)
+		dot.Parent = pill
+		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
 
 		local pillText = Instance.new("TextLabel")
 		pillText.BackgroundTransparency = 1
 		pillText.BorderSizePixel = 0
 		pillText.Font = Enum.Font.GothamSemibold
-		pillText.TextSize = 12
+		pillText.TextSize = 11
 		pillText.TextColor3 = Color3.fromRGB(244, 246, 250)
-		pillText.TextStrokeTransparency = 0.65
-		pillText.TextStrokeColor3 = Color3.new(0, 0, 0)
+		pillText.TextStrokeTransparency = 1
 		pillText.TextXAlignment = Enum.TextXAlignment.Left
 		pillText.TextTruncate = Enum.TextTruncate.AtEnd
-		pillText.Size = UDim2.fromOffset(86, 18)
-		pillText.Position = UDim2.fromOffset(7, 0)
+		pillText.Size = UDim2.fromOffset(64, 15)
+		pillText.Position = UDim2.fromOffset(18, 3)
 		pillText.Parent = pill
 
+		local pillDist = Instance.new("TextLabel")
+		pillDist.BackgroundTransparency = 1
+		pillDist.BorderSizePixel = 0
+		pillDist.Font = Enum.Font.GothamMedium
+		pillDist.TextSize = 10
+		pillDist.TextColor3 = Color3.fromRGB(140, 146, 164)
+		pillDist.TextStrokeTransparency = 1
+		pillDist.TextXAlignment = Enum.TextXAlignment.Right
+		pillDist.Size = UDim2.fromOffset(36, 15)
+		pillDist.Position = UDim2.new(1, -44, 0, 3)
+		pillDist.Parent = pill
+
+		local pillSub = Instance.new("TextLabel")
+		pillSub.BackgroundTransparency = 1
+		pillSub.BorderSizePixel = 0
+		pillSub.Font = Enum.Font.GothamMedium
+		pillSub.TextSize = 10
+		pillSub.RichText = true
+		pillSub.TextColor3 = Color3.fromRGB(196, 202, 216)
+		pillSub.TextStrokeTransparency = 1
+		pillSub.TextXAlignment = Enum.TextXAlignment.Left
+		pillSub.TextTruncate = Enum.TextTruncate.AtEnd
+		pillSub.Size = UDim2.fromOffset(80, 13)
+		pillSub.Position = UDim2.fromOffset(18, 17)
+		pillSub.Visible = false
+		pillSub.Parent = pill
+
 		local pillHpBg = Instance.new("Frame")
-		pillHpBg.BackgroundColor3 = Color3.fromRGB(25, 29, 38)
+		pillHpBg.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
 		pillHpBg.BorderSizePixel = 0
-		pillHpBg.Position = UDim2.new(0, 3, 1, -3)
-		pillHpBg.Size = UDim2.fromOffset(90, 3)
+		pillHpBg.Position = UDim2.new(0, 8, 1, -4)
+		pillHpBg.Size = UDim2.fromOffset(88, 2)
 		pillHpBg.Visible = false
 		pillHpBg.Parent = pill
+		Instance.new("UICorner", pillHpBg).CornerRadius = UDim.new(1, 0)
 		local pillHpFill = Instance.new("Frame")
-		pillHpFill.BackgroundColor3 = Color3.fromRGB(74, 222, 128)
+		pillHpFill.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
 		pillHpFill.BorderSizePixel = 0
 		pillHpFill.Size = UDim2.fromScale(1, 1)
 		pillHpFill.Parent = pillHpBg
+		Instance.new("UICorner", pillHpFill).CornerRadius = UDim.new(1, 0)
 
 		-- Fallback plain floating text when Pill Cards style is turned off
 		local name = Instance.new("TextLabel")
@@ -22528,8 +22562,10 @@ do (function()
 			boxStroke  = stroke,
 			pill       = pill,
 			pillStroke = pillStroke,
-			accent     = accent,
+			dot        = dot,
 			pillText   = pillText,
+			pillDist   = pillDist,
+			pillSub    = pillSub,
 			pillHpBg   = pillHpBg,
 			pillHpFill = pillHpFill,
 			name       = name,
@@ -22542,6 +22578,8 @@ do (function()
 			lastPillVis   = false,
 			lastNameVis   = false,
 			lastPillHpVis = false,
+			lastSubVis    = false,
+			lastDistVis   = true,
 			lastHpVis     = false,
 			lastTracerVis = false,
 		}
@@ -22588,7 +22626,7 @@ do (function()
 	local activeChams = {}
 	local activeChamCount = 0
 
-	local function drawEntitySlot(cam, key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox, maxD)
+	local function drawEntitySlot(cam, key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox, maxD, subRichText, subPlainText)
 		if not cam or not worldPos then return end
 		if dist > maxD then return end
 
@@ -22599,15 +22637,16 @@ do (function()
 				activeChamCount = activeChamCount + 1
 				if chamCols[modelForCham] ~= col then
 					existing.FillColor = col
+					existing.OutlineColor = col
 					chamCols[modelForCham] = col
 				end
 			elseif activeChamCount < MAX_CHAMS then
 				local hl = Instance.new("Highlight")
 				hl.Name = "FluffyHighlight"
 				hl.FillColor = col
-				hl.OutlineColor = Color3.new(1, 1, 1)
-				hl.FillTransparency = forceCham and 0.60 or 0.72
-				hl.OutlineTransparency = 0.15
+				hl.OutlineColor = col
+				hl.FillTransparency = 0.84
+				hl.OutlineTransparency = 0.38
 				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 				hl.Parent = modelForCham
 				chamPool[modelForCham] = hl
@@ -22655,37 +22694,79 @@ do (function()
 		end
 
 		local distInt = math.floor(dist)
-		local fullText = S.esp.distance and (labelText .. " · " .. distInt .. "m") or labelText
-		local anchorY = showBox and (topY - 4) or (spY - 6)
+		local showDist = (S.esp.distance ~= false)
+		local distStr = showDist and (tostring(distInt) .. "m") or ""
+		local hasSub = (type(subRichText) == "string" and subRichText ~= "")
+		local showPillHp = (hpFrac ~= nil and S.esp.healthBar ~= false)
+		local anchorY = showBox and (topY - 5) or (spY - 6)
 		local usePill = (S.esp.pillStyle ~= false)
 
 		if S.esp.names then
 			if usePill then
-				if slot.lastText ~= fullText then
-					slot.pillText.Text = fullText
-					slot.lastText = fullText
-					local w = measurePillWidth(fullText)
-					if slot.lastPillW ~= w then
-						slot.pill.Size = UDim2.fromOffset(w, 21)
-						slot.pillText.Size = UDim2.fromOffset(w - 10, 18)
-						slot.pillHpBg.Size = UDim2.fromOffset(w - 6, 3)
-						slot.lastPillW = w
-					end
+				if slot.lastText ~= labelText then
+					slot.pillText.Text = labelText
+					slot.lastText = labelText
 				end
+				if showDist then
+					if slot.lastDistStr ~= distStr then
+						slot.pillDist.Text = distStr
+						slot.lastDistStr = distStr
+					end
+					if not slot.lastDistVis then
+						slot.pillDist.Visible = true
+						slot.lastDistVis = true
+					end
+				elseif slot.lastDistVis then
+					slot.pillDist.Visible = false
+					slot.lastDistVis = false
+				end
+
+				if hasSub then
+					if slot.lastSubRich ~= subRichText then
+						slot.pillSub.Text = subRichText
+						slot.lastSubRich = subRichText
+					end
+					if not slot.lastSubVis then
+						slot.pillSub.Visible = true
+						slot.lastSubVis = true
+					end
+				elseif slot.lastSubVis then
+					slot.pillSub.Visible = false
+					slot.lastSubVis = false
+				end
+
+				local sizeSig = labelText .. "|" .. distStr .. "|" .. (subPlainText or "") .. "|" .. (showPillHp and "1" or "0")
+				if slot.lastSizeSig ~= sizeSig then
+					slot.lastSizeSig = sizeSig
+					local titlePx = measureTextPx(labelText, 11, Enum.Font.GothamSemibold)
+					local distPx = showDist and (measureTextPx(distStr, 10, Enum.Font.GothamMedium) + 10) or 0
+					local topRowW = 18 + titlePx + distPx + 8
+					local subRowW = hasSub and (18 + measureTextPx(subPlainText or "", 10, Enum.Font.GothamMedium) + 10) or 0
+					local w = math.clamp(math.max(topRowW, subRowW), 58, 280)
+					local h = hasSub and (showPillHp and 37 or 33) or (showPillHp and 24 or 21)
+					slot.pill.Size = UDim2.fromOffset(w, h)
+					slot.pillText.Size = UDim2.fromOffset(math.max(24, w - 26 - distPx), 15)
+					slot.pillDist.Size = UDim2.fromOffset(math.max(24, distPx), 15)
+					slot.pillDist.Position = UDim2.new(1, -(math.max(24, distPx) + 7), 0, 3)
+					slot.pillSub.Size = UDim2.fromOffset(w - 26, 13)
+					slot.pillHpBg.Size = UDim2.fromOffset(w - 16, 2)
+				end
+
 				if slot.lastPillCol ~= col then
-					slot.pillStroke.Color = col
-					slot.accent.BackgroundColor3 = col
+					slot.dot.BackgroundColor3 = col
 					slot.lastPillCol = col
 				end
 				if slot.lastPillX ~= spX or slot.lastPillY ~= anchorY then
 					slot.pill.Position = UDim2.fromOffset(spX, anchorY)
 					slot.lastPillX, slot.lastPillY = spX, anchorY
 				end
-				if hpFrac and S.esp.healthBar then
+				if showPillHp then
 					local f = math.floor(math.clamp(hpFrac, 0, 1) * 100 + 0.5) / 100
 					if slot.lastPillHpF ~= f then
 						slot.pillHpFill.Size = UDim2.fromScale(f, 1)
-						slot.pillHpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
+						local hpCol = (f > 0.55) and Color3.fromRGB(52, 211, 153)
+							or ((f > 0.25) and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(244, 63, 94))
+						slot.pillHpFill.BackgroundColor3 = hpCol
 						slot.lastPillHpF = f
 					end
 					if not slot.lastPillHpVis then
@@ -22705,6 +22786,7 @@ do (function()
 					slot.lastNameVis = false
 				end
 			else
+				local fullText = showDist and (labelText .. " · " .. distStr) or labelText
 				if slot.lastNameText ~= fullText then
 					slot.name.Text = fullText
 					slot.lastNameText = fullText
@@ -23088,70 +23170,70 @@ do (function()
 
 	local guideAnchor = Instance.new("Frame")
 	guideAnchor.Name = "GuideAnchor"
-	guideAnchor.Size = UDim2.fromOffset(26, 26)
+	guideAnchor.Size = UDim2.fromOffset(28, 28)
 	guideAnchor.AnchorPoint = Vector2.new(0.5, 0.5)
-	guideAnchor.BackgroundTransparency = 1
+	guideAnchor.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
+	guideAnchor.BackgroundTransparency = 0.16
+	guideAnchor.BorderSizePixel = 0
 	guideAnchor.Visible = false
 	guideAnchor.Parent = guideGui
+	Instance.new("UICorner", guideAnchor).CornerRadius = UDim.new(1, 0)
+	local gaRing = Instance.new("UIStroke", guideAnchor)
+	gaRing.Thickness = 1
+	gaRing.Transparency = 0.85
+	gaRing.Color = Color3.fromRGB(255, 255, 255)
 
 	local chevronWrap = Instance.new("Frame")
-	chevronWrap.Size = UDim2.fromOffset(22, 22)
+	chevronWrap.Size = UDim2.fromOffset(18, 18)
 	chevronWrap.AnchorPoint = Vector2.new(0.5, 0.5)
 	chevronWrap.Position = UDim2.fromScale(0.5, 0.5)
 	chevronWrap.BackgroundTransparency = 1
 	chevronWrap.Parent = guideAnchor
 
 	local wingL = Instance.new("Frame")
-	wingL.Size = UDim2.fromOffset(4, 15)
+	wingL.Size = UDim2.fromOffset(2, 9)
 	wingL.AnchorPoint = Vector2.new(0.5, 0)
-	wingL.Position = UDim2.new(0.5, -4, 0, 2)
+	wingL.Position = UDim2.new(0.5, -2.5, 0, 4)
 	wingL.Rotation = 35
 	wingL.BorderSizePixel = 0
 	wingL.BackgroundColor3 = Color3.fromRGB(250, 204, 21)
 	wingL.Parent = chevronWrap
 	Instance.new("UICorner", wingL).CornerRadius = UDim.new(1, 0)
-	local wlStroke = Instance.new("UIStroke", wingL)
-	wlStroke.Thickness = 1
-	wlStroke.Transparency = 0.25
-	wlStroke.Color = Color3.fromRGB(10, 11, 15)
 
 	local wingR = Instance.new("Frame")
-	wingR.Size = UDim2.fromOffset(4, 15)
+	wingR.Size = UDim2.fromOffset(2, 9)
 	wingR.AnchorPoint = Vector2.new(0.5, 0)
-	wingR.Position = UDim2.new(0.5, 4, 0, 2)
+	wingR.Position = UDim2.new(0.5, 2.5, 0, 4)
 	wingR.Rotation = -35
 	wingR.BorderSizePixel = 0
 	wingR.BackgroundColor3 = Color3.fromRGB(250, 204, 21)
 	wingR.Parent = chevronWrap
 	Instance.new("UICorner", wingR).CornerRadius = UDim.new(1, 0)
-	local wrStroke = Instance.new("UIStroke", wingR)
-	wrStroke.Thickness = 1
-	wrStroke.Transparency = 0.25
-	wrStroke.Color = Color3.fromRGB(10, 11, 15)
 
 	local guidePill = Instance.new("Frame")
 	guidePill.AutomaticSize = Enum.AutomaticSize.X
 	guidePill.Size = UDim2.fromOffset(0, 22)
 	guidePill.AnchorPoint = Vector2.new(0.5, 0)
-	guidePill.Position = UDim2.new(0.5, 0, 1, 4)
-	guidePill.BackgroundColor3 = Color3.fromRGB(14, 15, 20)
-	guidePill.BackgroundTransparency = 0.12
+	guidePill.Position = UDim2.new(0.5, 0, 1, 5)
+	guidePill.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
+	guidePill.BackgroundTransparency = 0.14
 	guidePill.BorderSizePixel = 0
 	guidePill.Parent = guideAnchor
 	Instance.new("UICorner", guidePill).CornerRadius = UDim.new(0, 6)
 	local gpPad = Instance.new("UIPadding", guidePill)
-	gpPad.PaddingLeft = UDim.new(0, 8)
-	gpPad.PaddingRight = UDim.new(0, 8)
+	gpPad.PaddingLeft = UDim.new(0, 9)
+	gpPad.PaddingRight = UDim.new(0, 9)
 	local gpStroke = Instance.new("UIStroke", guidePill)
 	gpStroke.Thickness = 1
-	gpStroke.Transparency = 0.25
-	gpStroke.Color = Color3.fromRGB(250, 204, 21)
+	gpStroke.Transparency = 0.87
+	gpStroke.Color = Color3.fromRGB(255, 255, 255)
 
 	local guideLbl = Instance.new("TextLabel")
 	guideLbl.AutomaticSize = Enum.AutomaticSize.X
 	guideLbl.Size = UDim2.fromScale(0, 1)
 	guideLbl.BackgroundTransparency = 1
-	guideLbl.Font = Enum.Font.GothamBold
+	guideLbl.Font = Enum.Font.GothamMedium
+	guideLbl.RichText = true
 	guideLbl.TextSize = 11
 	guideLbl.TextColor3 = Color3.fromRGB(244, 245, 248)
 	guideLbl.Text = ""
@@ -23213,12 +23295,11 @@ do (function()
 
 		wingL.BackgroundColor3 = accent
 		wingR.BackgroundColor3 = accent
-		gpStroke.Color = accent
 
 		local colTxt = fmtColShort(intel and intel.col or (tonumber(tpl:GetAttribute("Col")) or 0))
-		local tierPrefix = (intel and intel.tier) and ("[" .. intel.tier .. "] ") or ""
-		local roomSuffix = (intel and intel.bossRoom) and " (Boss)" or ""
-		guideLbl.Text = ("%s%s · %s Col · %dm%s"):format(tierPrefix, tostring(tpl.DisplayName or tpl.Name), colTxt, dist, roomSuffix)
+		local pNameSafe = tostring(tpl.DisplayName or tpl.Name):gsub("[<>&]", "")
+		local roomSuffix = (intel and intel.bossRoom) and " · Boss" or ""
+		guideLbl.Text = ("<b>%s</b>  <font color=\"#FACC15\">%sc</font> <font color=\"#8C92A4\">· %dm%s</font>"):format(pNameSafe, colTxt, dist, roomSuffix)
 
 		local vp = cam.ViewportSize
 		local cx, cy = vp.X * 0.5, vp.Y * 0.5
@@ -23363,7 +23444,7 @@ do (function()
 			e.bossDoors and "1" or "0", e.compactMode and "1" or "0", e.chams and "1" or "0",
 			tostring(tonumber(e.maxDist) or 600), tostring(tonumber(e.maxEntities) or 40),
 			a.enabled and "1" or "0", a.showCol and "1" or "0", a.showWeapon and "1" or "0",
-			a.showCardinal and "1" or "0", a.showDevice and "1" or "0", a.showChams and "1" or "0",
+			a.showCardinal and "1" or "0", a.showDevice and "1" or "0", a.showChams and "1" or "0", a.showBoxes and "1" or "0",
 			tostring(a.filterMode or ""), tostring(tonumber(a.richCol) or 10000), tostring(tonumber(a.maxDist) or 1200),
 		})
 	end
@@ -23463,33 +23544,59 @@ do (function()
 							if passFilter then
 								advDrawnPlayers[pl] = true
 								local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
-								local parts = { ("Lv.%d %s"):format(intel.level, tostring(pl.DisplayName or pl.Name)) }
+								local titleTxt = ("%s  Lv.%d"):format(tostring(pl.DisplayName or pl.Name), intel.level)
+								local richParts = {}
+								local plainParts = {}
 								if S.advEsp.showCol ~= false then
-									parts[#parts + 1] = fmtColShort(intel.col) .. " Col"
+									local cStr = fmtColShort(intel.col) .. " Col"
+									local cHex = (intel.col >= richThresh) and "#FACC15" or ((intel.col >= 1500) and "#E2E8F0" or "#94A3B8")
+									richParts[#richParts + 1] = ("<font color=\"%s\">%s</font>"):format(cHex, cStr)
+									plainParts[#plainParts + 1] = cStr
 								end
 								if S.advEsp.showWeapon ~= false and intel.weaponName ~= "" then
-									local tTag = intel.tier and ("[" .. intel.tier .. "] ") or ""
+									local wSafe = intel.weaponName:gsub("[<>&]", "")
 									local extraTag = (intel.zsCount > 1) and (" +" .. tostring(intel.zsCount - 1) .. "Z") or (intel.bagSniffedZS and " (Bag)" or "")
-									parts[#parts + 1] = tTag .. intel.weaponName .. extraTag
+									local tierHex = (intel.tier == "Z" and "#FB7185")
+										or (intel.tier == "S" and "#FBBF24")
+										or (intel.tier == "A" and "#C084FC")
+										or (intel.tier == "B" and "#60A5FA")
+										or "#94A3B8"
+									if intel.tier then
+										richParts[#richParts + 1] = ("<font color=\"%s\"><b>%s</b> %s%s</font>"):format(tierHex, intel.tier, wSafe, extraTag)
+										plainParts[#plainParts + 1] = intel.tier .. " " .. wSafe .. extraTag
+									else
+										richParts[#richParts + 1] = ("<font color=\"#94A3B8\">%s</font>"):format(wSafe)
+										plainParts[#plainParts + 1] = wSafe
+									end
 								end
 								if S.advEsp.showCardinal ~= false then
 									if intel.hasCardinal then
-										parts[#parts + 1] = (intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal"
+										local cTag = (intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal"
+										richParts[#richParts + 1] = ("<font color=\"#FB7185\"><b>%s</b></font>"):format(cTag)
+										plainParts[#plainParts + 1] = cTag
 									end
 									if type(intel.lives) == "number" and intel.lives > 0 and intel.lives < 3 then
-										parts[#parts + 1] = tostring(intel.lives) .. "L"
+										local lTag = tostring(intel.lives) .. "L"
+										richParts[#richParts + 1] = ("<font color=\"#F87171\">%s</font>"):format(lTag)
+										plainParts[#plainParts + 1] = lTag
 									end
 								end
 								if S.advEsp.showDevice == true and intel.device ~= "" and intel.device ~= "PC" then
-									parts[#parts + 1] = (intel.device == "Mobile") and "MOB" or intel.device:sub(1, 3):upper()
+									local dTag = (intel.device == "Mobile") and "Mobile" or intel.device:sub(1, 3):upper()
+									richParts[#richParts + 1] = ("<font color=\"#94A3B8\">%s</font>"):format(dTag)
+									plainParts[#plainParts + 1] = dTag
 								end
 								local pCol = resolveAdvPlayerColor(intel, richThresh)
 								local wantCham = (S.advEsp.showChams ~= false)
 								espSnapshot[#espSnapshot + 1] = {
 									kind = "player", key = "P_" .. pl.UserId, inst = ph,
-									label = table.concat(parts, " · "), col = pCol,
+									label = titleTxt,
+									subRich = table.concat(richParts, "<font color=\"#475569\">  ·  </font>"),
+									subPlain = table.concat(plainParts, "  ·  "),
+									col = pCol,
 									hpFrac = frac, chamM = wantCham and pl.Character or nil,
-									forceC = wantCham, hideBox = false, maxD = advMaxD,
+									forceC = wantCham, hideBox = (S.advEsp.showBoxes ~= true),
+									maxD = advMaxD, yOff = 2.6,
 								}
 							end
 						end
@@ -23510,10 +23617,10 @@ do (function()
 						if dist <= maxD then
 							local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
 							local lv = pl:GetAttribute("Level")
-							local lbl = "[PLR] " .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
+							local lbl = pl.DisplayName .. (lv and ("  Lv." .. tostring(lv)) or "")
 							espSnapshot[#espSnapshot + 1] = {
 								kind = "player", key = "P_" .. pl.UserId, inst = ph, label = lbl, col = colPlr,
-								hpFrac = frac, chamM = pl.Character, forceC = false, hideBox = false,
+								hpFrac = frac, chamM = pl.Character, forceC = false, hideBox = false, yOff = 2.4,
 							}
 						end
 					end
@@ -23775,7 +23882,8 @@ do (function()
 				local limD = e.maxD or maxD
 				local dist = (pos - refPos).Magnitude
 				if dist <= limD then
-					drawEntitySlot(cam, e.key, pos, e.label, e.col, e.hpFrac, e.chamM, dist, frameNow, e.forceC, e.hideBox, limD)
+					local drawPos = e.yOff and (pos + Vector3.new(0, e.yOff, 0)) or pos
+					drawEntitySlot(cam, e.key, drawPos, e.label, e.col, e.hpFrac, e.chamM, dist, frameNow, e.forceC, e.hideBox, limD, e.subRich, e.subPlain)
 				end
 			end
 		end
@@ -26528,10 +26636,11 @@ do (function()
 				{ "Skip SafeZone Players", "skipSafeZone" },
 			}, "Consolidated PvP combat & target safety options")
 
-			gbL:AddSlider("BlatantBackDist", {
-				Text = "Back Distance", Default = S.blatant.backOffset or 1.9, Min = 1.2, Max = 4.5, Rounding = 1, Suffix = " st",
-				Tooltip = "Distance behind enemy spine (1.8-2.2 st stays tight outside forward hitboxes & inside sword reach)",
-				Callback = function(v) S.blatant.backOffset = v end,
+			S.blatant.backOffset = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
+			gbL:AddSlider("BlatantBackDistV2", {
+				Text = "Back Distance", Default = S.blatant.backOffset, Min = 4.5, Max = 7.0, Rounding = 1, Suffix = " st",
+				Tooltip = "Distance behind target (4.5 to 7.0 studs, default 6.0)",
+				Callback = function(v) S.blatant.backOffset = math.clamp(tonumber(v) or 6.0, 4.5, 7.0) end,
 			})
 			gbL:AddSlider("BlatantMaxRange", {
 				Text = "Max Latch Range", Default = S.blatant.maxRange or 55, Min = 15, Max = 120, Rounding = 0, Suffix = " st",
@@ -26544,35 +26653,94 @@ do (function()
 				Callback = function(v) S.blatant.burstSpeed = v end,
 			})
 
-			-- LEFT BOTTOM: 1-LINE CLEAN STATUS + CLICKABLE RICHEST PLAYERS TABLE
-			ui.lblBlatantStatus = gbRich:AddLabel("Idle")
-
+			-- LEFT BOTTOM: SLEEK 1-LINE STATUS BAR + CLICKABLE RICHEST PLAYERS TABLE
 			local MAX_RICH_ROWS = 6
 			local richRowsUi = {}
 			local lastRichVisibleCount = -1
 			local richContainer = gbRich and gbRich.Container
+			local statusDot = nil
+			local statusText = nil
+			local clearGuideMiniBtn = nil
 			local tableWrap = nil
 			local emptyLbl = nil
 
 			if typeof(richContainer) == "Instance" then
+				local statusBar = Instance.new("Frame")
+				statusBar.Name = "StatusPillBar"
+				statusBar.Size = UDim2.new(1, 0, 0, 28)
+				statusBar.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+				statusBar.BackgroundTransparency = 0.15
+				statusBar.BorderSizePixel = 0
+				statusBar.Parent = richContainer
+				Instance.new("UICorner", statusBar).CornerRadius = UDim.new(0, 6)
+				local sbStroke = Instance.new("UIStroke", statusBar)
+				sbStroke.Thickness = 1
+				sbStroke.Transparency = 0.35
+				sbStroke.Color = Color3.fromRGB(46, 50, 62)
+
+				statusDot = Instance.new("Frame")
+				statusDot.Size = UDim2.fromOffset(7, 7)
+				statusDot.AnchorPoint = Vector2.new(0, 0.5)
+				statusDot.Position = UDim2.new(0, 10, 0.5, 0)
+				statusDot.BorderSizePixel = 0
+				statusDot.BackgroundColor3 = Color3.fromRGB(115, 122, 138)
+				statusDot.Parent = statusBar
+				Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
+
+				statusText = Instance.new("TextLabel")
+				statusText.Position = UDim2.fromOffset(24, 0)
+				statusText.Size = UDim2.new(1, -76, 1, 0)
+				statusText.BackgroundTransparency = 1
+				statusText.Font = Enum.Font.GothamMedium
+				statusText.TextSize = 11
+				statusText.TextColor3 = Color3.fromRGB(228, 232, 242)
+				statusText.TextXAlignment = Enum.TextXAlignment.Left
+				statusText.TextTruncate = Enum.TextTruncate.AtEnd
+				statusText.Text = "Idle · Click a player row to guide"
+				statusText.Parent = statusBar
+
+				clearGuideMiniBtn = Instance.new("TextButton")
+				clearGuideMiniBtn.Size = UDim2.fromOffset(44, 18)
+				clearGuideMiniBtn.AnchorPoint = Vector2.new(1, 0.5)
+				clearGuideMiniBtn.Position = UDim2.new(1, -6, 0.5, 0)
+				clearGuideMiniBtn.BackgroundColor3 = Color3.fromRGB(36, 40, 52)
+				clearGuideMiniBtn.BackgroundTransparency = 0.15
+				clearGuideMiniBtn.BorderSizePixel = 0
+				clearGuideMiniBtn.Font = Enum.Font.GothamBold
+				clearGuideMiniBtn.TextSize = 9
+				clearGuideMiniBtn.TextColor3 = Color3.fromRGB(215, 220, 232)
+				clearGuideMiniBtn.Text = "CLEAR"
+				clearGuideMiniBtn.AutoButtonColor = false
+				clearGuideMiniBtn.Visible = false
+				clearGuideMiniBtn.Parent = statusBar
+				Instance.new("UICorner", clearGuideMiniBtn).CornerRadius = UDim.new(0, 4)
+				clearGuideMiniBtn.MouseButton1Click:Connect(function()
+					if type(ClientCtx.clearGuideTarget) == "function" then
+						ClientCtx.clearGuideTarget()
+					end
+					if type(refreshBlatantPanel) == "function" then
+						pcall(refreshBlatantPanel)
+					end
+				end)
+
 				tableWrap = Instance.new("Frame")
 				tableWrap.Name = "RichestTable"
-				tableWrap.Size = UDim2.new(1, 0, 0, 23 + 26)
-				tableWrap.BackgroundColor3 = Color3.fromRGB(13, 14, 18)
-				tableWrap.BackgroundTransparency = 0.22
+				tableWrap.Size = UDim2.new(1, 0, 0, 24 + 28)
+				tableWrap.BackgroundColor3 = Color3.fromRGB(13, 14, 19)
+				tableWrap.BackgroundTransparency = 0.18
 				tableWrap.BorderSizePixel = 0
 				tableWrap.ClipsDescendants = true
 				tableWrap.Parent = richContainer
-				Instance.new("UICorner", tableWrap).CornerRadius = UDim.new(0, 6)
+				Instance.new("UICorner", tableWrap).CornerRadius = UDim.new(0, 7)
 				local twStroke = Instance.new("UIStroke", tableWrap)
 				twStroke.Thickness = 1
-				twStroke.Transparency = 0.35
-				twStroke.Color = Color3.fromRGB(44, 47, 56)
+				twStroke.Transparency = 0.32
+				twStroke.Color = Color3.fromRGB(46, 50, 62)
 
 				local hdr = Instance.new("Frame")
-				hdr.Size = UDim2.new(1, 0, 0, 22)
-				hdr.BackgroundColor3 = Color3.fromRGB(22, 24, 31)
-				hdr.BackgroundTransparency = 0.15
+				hdr.Size = UDim2.new(1, 0, 0, 23)
+				hdr.BackgroundColor3 = Color3.fromRGB(22, 24, 32)
+				hdr.BackgroundTransparency = 0.10
 				hdr.BorderSizePixel = 0
 				hdr.Parent = tableWrap
 
@@ -26582,41 +26750,47 @@ do (function()
 					l.Size = UDim2.new(widthScale, -((padL or 0) + (padR or 0)), 1, 0)
 					l.BackgroundTransparency = 1
 					l.Font = Enum.Font.GothamBold
-					l.TextSize = 10
-					l.TextColor3 = Color3.fromRGB(138, 143, 158)
+					l.TextSize = 9
+					l.TextColor3 = Color3.fromRGB(132, 138, 154)
 					l.TextXAlignment = align
 					l.Text = txt
 					l.Parent = hdr
 				end
-				addHdrCol("PLAYER", 0.00, 0.38, Enum.TextXAlignment.Left,  10, 4)
-				addHdrCol("GOLD",   0.38, 0.21, Enum.TextXAlignment.Right, 2,  6)
-				addHdrCol("GEAR",   0.59, 0.25, Enum.TextXAlignment.Left,  4,  2)
-				addHdrCol("DIST",   0.84, 0.16, Enum.TextXAlignment.Right, 0,  10)
+				addHdrCol("#  PLAYER", 0.00, 0.38, Enum.TextXAlignment.Left,  10, 4)
+				addHdrCol("COL",       0.38, 0.20, Enum.TextXAlignment.Right, 2,  6)
+				addHdrCol("WEAPON",    0.58, 0.27, Enum.TextXAlignment.Left,  4,  2)
+				addHdrCol("DIST",      0.85, 0.15, Enum.TextXAlignment.Right, 0,  10)
 
 				local sep = Instance.new("Frame")
-				sep.Position = UDim2.fromOffset(0, 22)
+				sep.Position = UDim2.fromOffset(0, 23)
 				sep.Size = UDim2.new(1, 0, 0, 1)
 				sep.BorderSizePixel = 0
-				sep.BackgroundColor3 = Color3.fromRGB(38, 41, 50)
+				sep.BackgroundColor3 = Color3.fromRGB(38, 42, 52)
 				sep.Parent = tableWrap
 
 				emptyLbl = Instance.new("TextLabel")
-				emptyLbl.Position = UDim2.fromOffset(10, 23)
-				emptyLbl.Size = UDim2.new(1, -20, 0, 26)
+				emptyLbl.Position = UDim2.fromOffset(10, 24)
+				emptyLbl.Size = UDim2.new(1, -20, 0, 28)
 				emptyLbl.BackgroundTransparency = 1
 				emptyLbl.Font = Enum.Font.GothamMedium
 				emptyLbl.TextSize = 11
 				emptyLbl.TextColor3 = Color3.fromRGB(130, 135, 148)
 				emptyLbl.TextXAlignment = Enum.TextXAlignment.Left
-				emptyLbl.Text = "No other players in server"
+				emptyLbl.Text = "No active players in world"
 				emptyLbl.Visible = true
 				emptyLbl.Parent = tableWrap
+
+				local RANK_COLORS = {
+					[1] = Color3.fromRGB(250, 204, 21),
+					[2] = Color3.fromRGB(203, 213, 225),
+					[3] = Color3.fromRGB(217, 149, 88),
+				}
 
 				for idx = 1, MAX_RICH_ROWS do
 					local rowBtn = Instance.new("TextButton")
 					rowBtn.Name = "Row" .. tostring(idx)
-					rowBtn.Position = UDim2.fromOffset(0, 23 + (idx - 1) * 26)
-					rowBtn.Size = UDim2.new(1, 0, 0, 26)
+					rowBtn.Position = UDim2.fromOffset(0, 24 + (idx - 1) * 28)
+					rowBtn.Size = UDim2.new(1, 0, 0, 28)
 					rowBtn.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
 					rowBtn.BackgroundTransparency = 1
 					rowBtn.BorderSizePixel = 0
@@ -26626,13 +26800,24 @@ do (function()
 					rowBtn.Parent = tableWrap
 
 					local bar = Instance.new("Frame")
-					bar.Size = UDim2.fromOffset(2, 14)
+					bar.Size = UDim2.fromOffset(3, 16)
 					bar.Position = UDim2.fromOffset(3, 6)
 					bar.BorderSizePixel = 0
 					bar.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
 					bar.Visible = false
 					bar.Parent = rowBtn
 					Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+					local cRank = Instance.new("TextLabel")
+					cRank.Position = UDim2.fromOffset(9, 0)
+					cRank.Size = UDim2.new(0, 16, 1, 0)
+					cRank.BackgroundTransparency = 1
+					cRank.Font = Enum.Font.GothamBold
+					cRank.TextSize = 10
+					cRank.TextXAlignment = Enum.TextXAlignment.Left
+					cRank.TextColor3 = RANK_COLORS[idx] or Color3.fromRGB(122, 128, 144)
+					cRank.Text = tostring(idx)
+					cRank.Parent = rowBtn
 
 					local function makeCell(posX, widthScale, align, font, padL, padR)
 						local c = Instance.new("TextLabel")
@@ -26649,28 +26834,45 @@ do (function()
 						return c
 					end
 
-					local cName = makeCell(0.00, 0.38, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 10, 4)
-					local cCol  = makeCell(0.38, 0.21, Enum.TextXAlignment.Right, Enum.Font.GothamBold,   2,  6)
-					local cGear = makeCell(0.59, 0.25, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 4,  2)
+					local cName = makeCell(0.00, 0.38, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 26, 4)
+					local cCol  = makeCell(0.38, 0.20, Enum.TextXAlignment.Right, Enum.Font.GothamBold,   2,  6)
+
+					local tierBadge = Instance.new("TextLabel")
+					tierBadge.AnchorPoint = Vector2.new(0, 0.5)
+					tierBadge.Position = UDim2.new(0.58, 4, 0.5, 0)
+					tierBadge.Size = UDim2.fromOffset(17, 15)
+					tierBadge.BackgroundColor3 = Color3.fromRGB(42, 45, 58)
+					tierBadge.BackgroundTransparency = 0.15
+					tierBadge.BorderSizePixel = 0
+					tierBadge.Font = Enum.Font.GothamBold
+					tierBadge.TextSize = 9
+					tierBadge.TextColor3 = Color3.fromRGB(245, 247, 252)
+					tierBadge.Text = "-"
+					tierBadge.Visible = false
+					tierBadge.Parent = rowBtn
+					Instance.new("UICorner", tierBadge).CornerRadius = UDim.new(0, 4)
+
+					local cGear = makeCell(0.58, 0.27, Enum.TextXAlignment.Left,  Enum.Font.GothamMedium, 25, 2)
 					cGear.TextSize = 10
-					local cDist = makeCell(0.84, 0.16, Enum.TextXAlignment.Right, Enum.Font.GothamMedium, 0,  10)
+					local cDist = makeCell(0.85, 0.15, Enum.TextXAlignment.Right, Enum.Font.GothamMedium, 0,  10)
 					cDist.TextColor3 = Color3.fromRGB(152, 158, 173)
 
 					local rec = {
-						btn = rowBtn, bar = bar, name = cName, col = cCol, gear = cGear, dist = cDist,
+						btn = rowBtn, bar = bar, rank = cRank, baseRankCol = RANK_COLORS[idx] or Color3.fromRGB(122, 128, 144),
+						name = cName, col = cCol, badge = tierBadge, gear = cGear, dist = cDist,
 						player = nil, hovered = false, guided = false,
 					}
 					local function syncRowBg()
 						if rec.guided then
-							rowBtn.BackgroundColor3 = Color3.fromRGB(22, 46, 38)
-							rowBtn.BackgroundTransparency = rec.hovered and 0.30 or 0.48
+							rowBtn.BackgroundColor3 = Color3.fromRGB(20, 48, 38)
+							rowBtn.BackgroundTransparency = rec.hovered and 0.25 or 0.42
 							bar.Visible = true
 						elseif rec.hovered then
-							rowBtn.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
-							rowBtn.BackgroundTransparency = 0.45
+							rowBtn.BackgroundColor3 = Color3.fromRGB(36, 40, 52)
+							rowBtn.BackgroundTransparency = 0.40
 							bar.Visible = false
 						else
-							rowBtn.BackgroundTransparency = (idx % 2 == 0) and 0.86 or 1
+							rowBtn.BackgroundTransparency = (idx % 2 == 0) and 0.84 or 1
 							rowBtn.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
 							bar.Visible = false
 						end
@@ -26702,6 +26904,8 @@ do (function()
 
 					richRowsUi[idx] = rec
 				end
+			else
+				ui.lblBlatantStatus = gbRich:AddLabel("Idle")
 			end
 
 			-- RIGHT: SEPARATE CLEAN ADVANCED ESP
@@ -26719,6 +26923,7 @@ do (function()
 				{ "Cardinal Heart & Lives", "showCardinal" },
 				{ "Device Tag (Mobile)", "showDevice" },
 				{ "3D Tier / Wealth Chams", "showChams" },
+				{ "2D Bounding Boxes", "showBoxes" },
 				{ "Passive 80m Open-Bag Sniffer", "bagSniffer" },
 			}, "Choose which wealth & gear details appear on Advanced ESP pills")
 
@@ -26756,28 +26961,37 @@ do (function()
 				local gs = ClientCtx.GuideState
 				local guidedPl = gs and gs.targetPlayer or nil
 
-				-- 1-line crisp status (zero telemetry clutter)
-				local lineTxt = "Idle"
+				-- 1-line crisp Status Pill Bar
+				local lineTxt = "Idle · Click a player row to guide"
+				local dotCol = Color3.fromRGB(115, 122, 138)
+				local hasGuide = (guidedPl ~= nil and guidedPl.Parent == Players)
 				if bl and S.blatant.attachEnabled then
+					dotCol = Color3.fromRGB(52, 211, 153)
 					if bl.targetPlayer and bl.targetMaxHp > 0 then
 						local hpPct = math.floor((bl.targetHp / math.max(1, bl.targetMaxHp)) * 100)
 						lineTxt = ("%s · %d%% HP · %.1fst"):format(tostring(bl.status or "Active"), hpPct, tonumber(bl.targetDist) or 0)
 					else
 						lineTxt = tostring(bl.status or "Scanning Players...")
 					end
-				elseif guidedPl and guidedPl.Parent == Players then
-					lineTxt = ("Guiding -> %s (click row to clear)"):format(tostring(guidedPl.DisplayName or guidedPl.Name))
+				elseif hasGuide then
+					dotCol = Color3.fromRGB(250, 204, 21)
+					lineTxt = ("Guiding -> %s"):format(tostring(guidedPl.DisplayName or guidedPl.Name))
 				end
-				if ui.lblBlatantStatus and ui.lblBlatantStatus.Text ~= lineTxt then
+				if statusText then
+					statusText.Text = lineTxt
+					statusText.Size = hasGuide and UDim2.new(1, -80, 1, 0) or UDim2.new(1, -32, 1, 0)
+				elseif ui.lblBlatantStatus and ui.lblBlatantStatus.Text ~= lineTxt then
 					ui.lblBlatantStatus:SetText(lineTxt)
 				end
+				if statusDot then statusDot.BackgroundColor3 = dotCol end
+				if clearGuideMiniBtn then clearGuideMiniBtn.Visible = hasGuide end
 
 				-- Update Richest Players interactive table
 				if not tableWrap or type(ClientCtx.getServerRichestList) ~= "function" then return end
 				local list = ClientCtx.getServerRichestList(MAX_RICH_ROWS)
 				local count = #list
 				local richThresh = tonumber(S.advEsp and S.advEsp.richCol) or 10000
-				local fmtCommas = ClientCtx.fmtColCommas
+				local fmtShort = ClientCtx.fmtColShort
 
 				if emptyLbl then
 					emptyLbl.Visible = (count == 0)
@@ -26792,28 +27006,57 @@ do (function()
 							local isGuided = (guidedPl ~= nil and entry.player == guidedPl)
 							rec.player = entry.player
 							rec.guided = isGuided
-							rec.name.Text = isGuided and ("➤ " .. entry.name) or (tostring(idx) .. ". " .. entry.name)
-							rec.name.TextColor3 = isGuided and Color3.fromRGB(52, 211, 153) or Color3.fromRGB(236, 238, 245)
+							rec.rank.Text = isGuided and "➤" or tostring(idx)
+							rec.rank.TextColor3 = isGuided and Color3.fromRGB(52, 211, 153) or rec.baseRankCol
+							rec.name.Text = entry.name
+							rec.name.TextColor3 = isGuided and Color3.fromRGB(110, 231, 183) or Color3.fromRGB(238, 240, 246)
 
-							rec.col.Text = type(fmtCommas) == "function" and fmtCommas(entry.col) or tostring(entry.col)
-							rec.col.TextColor3 = (entry.col >= richThresh) and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(208, 212, 224)
+							rec.col.Text = (type(fmtShort) == "function" and fmtShort(entry.col) or tostring(entry.col)) .. "c"
+							rec.col.TextColor3 = (entry.col >= richThresh) and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(210, 215, 226)
 
+							local badgeTag = nil
+							local badgeBg = Color3.fromRGB(48, 52, 66)
 							local gearTxt = "-"
-							local gearCol = Color3.fromRGB(132, 137, 150)
+							local gearCol = Color3.fromRGB(142, 148, 162)
+
 							if intel.hasCardinal and (intel.tier ~= "Z") then
-								gearTxt = (intel.cardinalCount and intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal Heart"
-								gearCol = Color3.fromRGB(244, 63, 114)
+								badgeTag = "♥"
+								badgeBg = Color3.fromRGB(225, 30, 95)
+								gearTxt = (intel.cardinalCount and intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal"
+								gearCol = Color3.fromRGB(248, 113, 145)
 							elseif intel.weaponName and intel.weaponName ~= "" then
-								gearTxt = (intel.tier and ("[" .. intel.tier .. "] ") or "") .. intel.weaponName
+								gearTxt = intel.weaponName
 								if intel.tier == "Z" then
-									gearCol = Color3.fromRGB(244, 63, 114)
+									badgeTag = "Z"
+									badgeBg = Color3.fromRGB(225, 30, 95)
+									gearCol = Color3.fromRGB(248, 113, 145)
 								elseif intel.tier == "S" then
-									gearCol = Color3.fromRGB(250, 204, 21)
+									badgeTag = "S"
+									badgeBg = Color3.fromRGB(217, 138, 6)
+									gearCol = Color3.fromRGB(252, 211, 77)
 								elseif intel.tier == "A" then
-									gearCol = Color3.fromRGB(184, 118, 252)
+									badgeTag = "A"
+									badgeBg = Color3.fromRGB(139, 72, 218)
+									gearCol = Color3.fromRGB(204, 158, 255)
 								elseif intel.tier == "B" then
-									gearCol = Color3.fromRGB(96, 165, 250)
+									badgeTag = "B"
+									badgeBg = Color3.fromRGB(48, 116, 214)
+									gearCol = Color3.fromRGB(147, 197, 253)
+								else
+									gearCol = Color3.fromRGB(186, 192, 206)
 								end
+							end
+
+							if badgeTag then
+								rec.badge.Text = badgeTag
+								rec.badge.BackgroundColor3 = badgeBg
+								rec.badge.Visible = true
+								rec.gear.Position = UDim2.new(0.58, 25, 0, 0)
+								rec.gear.Size = UDim2.new(0.27, -27, 1, 0)
+							else
+								rec.badge.Visible = false
+								rec.gear.Position = UDim2.new(0.58, 4, 0, 0)
+								rec.gear.Size = UDim2.new(0.27, -6, 1, 0)
 							end
 							rec.gear.Text = gearTxt
 							rec.gear.TextColor3 = gearCol
@@ -26839,7 +27082,7 @@ do (function()
 				local effRows = math.max(count, 1)
 				if effRows ~= lastRichVisibleCount then
 					lastRichVisibleCount = effRows
-					tableWrap.Size = UDim2.new(1, 0, 0, 23 + effRows * 26)
+					tableWrap.Size = UDim2.new(1, 0, 0, 24 + effRows * 28)
 					if gbRich and type(gbRich.Resize) == "function" then
 						pcall(gbRich.Resize, gbRich, true)
 					end
@@ -27830,6 +28073,7 @@ do (function()
 				SaveManager:SetFolder("Fluffy/LinkStart")
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
+				S.blatant.backOffset = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
 				S.travel.glideSpeed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 				S.ui.glideSpeed = S.travel.glideSpeed
 			end)

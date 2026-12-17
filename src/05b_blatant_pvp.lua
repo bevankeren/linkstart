@@ -503,7 +503,7 @@ do (function()
 			flatLook = flatLook.Unit
 		end
 
-		local backDist = math.clamp(tonumber(S.blatant.backOffset) or 1.9, 1.1, 4.5)
+		local backDist = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
 		local backBaseAng = math.atan2(-flatLook.Z, -flatLook.X)
 
 		for idx, angOff in ipairs(FLANK_ANGLES) do
@@ -515,10 +515,10 @@ do (function()
 				local hit = Workspace:Raycast(tPos, dir * (backDist + 0.65), worldRp)
 				if hit then
 					local clearDist = (hit.Position - tPos).Magnitude - 0.65
-					if idx == 1 and clearDist >= 1.05 then
-						-- Enemy has their back near a wall: squeeze tighter onto their spine before flanking
+					if idx == 1 and clearDist >= 2.0 then
+						-- Target has their back near a wall: pull closer before flanking
 						tryDist = clearDist
-					elseif clearDist < 1.05 then
+					elseif clearDist < 2.0 then
 						tryDist = -1
 					else
 						tryDist = math.min(backDist, clearDist)
@@ -543,16 +543,17 @@ do (function()
 		end
 
 		-- Fallback: stay at target's own verified elevation
-		local fbPos = tPos - flatLook * math.min(backDist, 1.5)
+		local fbPos = tPos - flatLook * math.min(backDist, 4.5)
 		return Vector3.new(fbPos.X, tPos.Y, fbPos.Z), tPos
 	end
 
 	local function schedulePvpClaims(cr, targetChar, hitsList, wu, fallbackMot, fallbackRange, seq)
+		local cfgBack = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
 		local list = (type(hitsList) == "table" and #hitsList > 0) and hitsList or { { at = fallbackMot, range = fallbackRange } }
 		for hitIdx, hitDef in ipairs(list) do
 			local hitAt = tonumber(hitDef.at) or fallbackMot or 0.12
 			local delaySec = math.max(0.01, wu + hitAt)
-			local maxClaimDist = (tonumber(hitDef.range) or fallbackRange or 8.5) + 3.4
+			local maxClaimDist = math.max((tonumber(hitDef.range) or fallbackRange or 8.5) + 3.4, cfgBack + 2.5)
 			regTask(task.delay(delaySec, function()
 				if not isAliveEpoch() or not isLocalAlive() then return end
 				local cNow = getChar()
@@ -745,7 +746,8 @@ do (function()
 		local mv = useHeavy and heavyMv or (type(comboTbl) == "table" and comboTbl[nextIdx])
 		local h1 = mv and type(mv.hits) == "table" and mv.hits[1] or nil
 		local hitRange = (h1 and tonumber(h1.range)) or 8.0
-		if horizDist > (hitRange + 1.2) then
+		local cfgBack = math.clamp(tonumber(S.blatant.backOffset) or 6.0, 4.5, 7.0)
+		if horizDist > math.max(hitRange + 1.5, cfgBack + 1.2) then
 			return
 		end
 

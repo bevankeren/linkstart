@@ -975,18 +975,19 @@ do (function()
 
 	local textWidthCache = {}
 	local textWidthCount = 0
-	local function measurePillWidth(txt)
-		local cached = textWidthCache[txt]
+	local function measureTextPx(txt, fontSize, fontEnum)
+		local key = tostring(fontSize) .. "|" .. txt
+		local cached = textWidthCache[key]
 		if cached then return cached end
-		local ok, sz = pcall(TextService.GetTextSize, TextService, txt, 12, Enum.Font.GothamSemibold, Vector2.new(400, 20))
-		local w = math.clamp(math.ceil((ok and sz and sz.X or (#txt * 6.5)) + 18), 48, 320)
-		if textWidthCount >= 256 then
+		local ok, sz = pcall(TextService.GetTextSize, TextService, txt, fontSize, fontEnum, Vector2.new(500, 24))
+		local px = math.ceil((ok and sz and sz.X) or (#txt * (fontSize * 0.54)))
+		if textWidthCount >= 320 then
 			table.clear(textWidthCache)
 			textWidthCount = 0
 		end
-		textWidthCache[txt] = w
+		textWidthCache[key] = px
 		textWidthCount = textWidthCount + 1
-		return w
+		return px
 	end
 
 	local function getEspGui()
@@ -1023,63 +1024,93 @@ do (function()
 		box.Visible = false
 		box.Parent = parent
 		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 1.4
+		stroke.Thickness = 1
+		stroke.Transparency = 0.35
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Parent = box
 
-		-- Explicit pixel-sized dark pill card (NO AutomaticSize.X -> fixes full-screen HP bar stretch bug & eliminates C++ layout passes!)
+		-- Minimalist matte obsidian card (neutral glass hairline, status dot, crisp two-tier typography, inset 2px HP bar)
 		local pill = Instance.new("Frame")
-		pill.BackgroundColor3 = Color3.fromRGB(14, 17, 24)
-		pill.BackgroundTransparency = 0.22
+		pill.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
+		pill.BackgroundTransparency = 0.16
 		pill.BorderSizePixel = 0
 		pill.AnchorPoint = Vector2.new(0.5, 1)
 		pill.ClipsDescendants = true
-		pill.Size = UDim2.fromOffset(96, 21)
+		pill.Size = UDim2.fromOffset(104, 22)
 		pill.Visible = false
 		pill.Parent = parent
 		local pillCorner = Instance.new("UICorner")
-		pillCorner.CornerRadius = UDim.new(0, 5)
+		pillCorner.CornerRadius = UDim.new(0, 6)
 		pillCorner.Parent = pill
 		local pillStroke = Instance.new("UIStroke")
 		pillStroke.Thickness = 1
-		pillStroke.Transparency = 0.35
+		pillStroke.Color = Color3.fromRGB(255, 255, 255)
+		pillStroke.Transparency = 0.87
 		pillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		pillStroke.Parent = pill
-		local accent = Instance.new("Frame")
-		accent.BorderSizePixel = 0
-		accent.Size = UDim2.new(0, 3, 1, 0)
-		accent.Position = UDim2.fromOffset(0, 0)
-		accent.Parent = pill
-		local accentCorner = Instance.new("UICorner")
-		accentCorner.CornerRadius = UDim.new(0, 4)
-		accentCorner.Parent = accent
+
+		local dot = Instance.new("Frame")
+		dot.BorderSizePixel = 0
+		dot.Size = UDim2.fromOffset(5, 5)
+		dot.Position = UDim2.fromOffset(8, 8)
+		dot.BackgroundColor3 = Color3.fromRGB(96, 165, 250)
+		dot.Parent = pill
+		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
 
 		local pillText = Instance.new("TextLabel")
 		pillText.BackgroundTransparency = 1
 		pillText.BorderSizePixel = 0
 		pillText.Font = Enum.Font.GothamSemibold
-		pillText.TextSize = 12
+		pillText.TextSize = 11
 		pillText.TextColor3 = Color3.fromRGB(244, 246, 250)
-		pillText.TextStrokeTransparency = 0.65
-		pillText.TextStrokeColor3 = Color3.new(0, 0, 0)
+		pillText.TextStrokeTransparency = 1
 		pillText.TextXAlignment = Enum.TextXAlignment.Left
 		pillText.TextTruncate = Enum.TextTruncate.AtEnd
-		pillText.Size = UDim2.fromOffset(86, 18)
-		pillText.Position = UDim2.fromOffset(7, 0)
+		pillText.Size = UDim2.fromOffset(64, 15)
+		pillText.Position = UDim2.fromOffset(18, 3)
 		pillText.Parent = pill
 
+		local pillDist = Instance.new("TextLabel")
+		pillDist.BackgroundTransparency = 1
+		pillDist.BorderSizePixel = 0
+		pillDist.Font = Enum.Font.GothamMedium
+		pillDist.TextSize = 10
+		pillDist.TextColor3 = Color3.fromRGB(140, 146, 164)
+		pillDist.TextStrokeTransparency = 1
+		pillDist.TextXAlignment = Enum.TextXAlignment.Right
+		pillDist.Size = UDim2.fromOffset(36, 15)
+		pillDist.Position = UDim2.new(1, -44, 0, 3)
+		pillDist.Parent = pill
+
+		local pillSub = Instance.new("TextLabel")
+		pillSub.BackgroundTransparency = 1
+		pillSub.BorderSizePixel = 0
+		pillSub.Font = Enum.Font.GothamMedium
+		pillSub.TextSize = 10
+		pillSub.RichText = true
+		pillSub.TextColor3 = Color3.fromRGB(196, 202, 216)
+		pillSub.TextStrokeTransparency = 1
+		pillSub.TextXAlignment = Enum.TextXAlignment.Left
+		pillSub.TextTruncate = Enum.TextTruncate.AtEnd
+		pillSub.Size = UDim2.fromOffset(80, 13)
+		pillSub.Position = UDim2.fromOffset(18, 17)
+		pillSub.Visible = false
+		pillSub.Parent = pill
+
 		local pillHpBg = Instance.new("Frame")
-		pillHpBg.BackgroundColor3 = Color3.fromRGB(25, 29, 38)
+		pillHpBg.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
 		pillHpBg.BorderSizePixel = 0
-		pillHpBg.Position = UDim2.new(0, 3, 1, -3)
-		pillHpBg.Size = UDim2.fromOffset(90, 3)
+		pillHpBg.Position = UDim2.new(0, 8, 1, -4)
+		pillHpBg.Size = UDim2.fromOffset(88, 2)
 		pillHpBg.Visible = false
 		pillHpBg.Parent = pill
+		Instance.new("UICorner", pillHpBg).CornerRadius = UDim.new(1, 0)
 		local pillHpFill = Instance.new("Frame")
-		pillHpFill.BackgroundColor3 = Color3.fromRGB(74, 222, 128)
+		pillHpFill.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
 		pillHpFill.BorderSizePixel = 0
 		pillHpFill.Size = UDim2.fromScale(1, 1)
 		pillHpFill.Parent = pillHpBg
+		Instance.new("UICorner", pillHpFill).CornerRadius = UDim.new(1, 0)
 
 		-- Fallback plain floating text when Pill Cards style is turned off
 		local name = Instance.new("TextLabel")
@@ -1120,8 +1151,10 @@ do (function()
 			boxStroke  = stroke,
 			pill       = pill,
 			pillStroke = pillStroke,
-			accent     = accent,
+			dot        = dot,
 			pillText   = pillText,
+			pillDist   = pillDist,
+			pillSub    = pillSub,
 			pillHpBg   = pillHpBg,
 			pillHpFill = pillHpFill,
 			name       = name,
@@ -1134,6 +1167,8 @@ do (function()
 			lastPillVis   = false,
 			lastNameVis   = false,
 			lastPillHpVis = false,
+			lastSubVis    = false,
+			lastDistVis   = true,
 			lastHpVis     = false,
 			lastTracerVis = false,
 		}
@@ -1180,7 +1215,7 @@ do (function()
 	local activeChams = {}
 	local activeChamCount = 0
 
-	local function drawEntitySlot(cam, key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox, maxD)
+	local function drawEntitySlot(cam, key, worldPos, labelText, col, hpFrac, modelForCham, dist, frameNow, forceCham, hideBox, maxD, subRichText, subPlainText)
 		if not cam or not worldPos then return end
 		if dist > maxD then return end
 
@@ -1191,15 +1226,16 @@ do (function()
 				activeChamCount = activeChamCount + 1
 				if chamCols[modelForCham] ~= col then
 					existing.FillColor = col
+					existing.OutlineColor = col
 					chamCols[modelForCham] = col
 				end
 			elseif activeChamCount < MAX_CHAMS then
 				local hl = Instance.new("Highlight")
 				hl.Name = "FluffyHighlight"
 				hl.FillColor = col
-				hl.OutlineColor = Color3.new(1, 1, 1)
-				hl.FillTransparency = forceCham and 0.60 or 0.72
-				hl.OutlineTransparency = 0.15
+				hl.OutlineColor = col
+				hl.FillTransparency = 0.84
+				hl.OutlineTransparency = 0.38
 				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 				hl.Parent = modelForCham
 				chamPool[modelForCham] = hl
@@ -1247,37 +1283,79 @@ do (function()
 		end
 
 		local distInt = math.floor(dist)
-		local fullText = S.esp.distance and (labelText .. " · " .. distInt .. "m") or labelText
-		local anchorY = showBox and (topY - 4) or (spY - 6)
+		local showDist = (S.esp.distance ~= false)
+		local distStr = showDist and (tostring(distInt) .. "m") or ""
+		local hasSub = (type(subRichText) == "string" and subRichText ~= "")
+		local showPillHp = (hpFrac ~= nil and S.esp.healthBar ~= false)
+		local anchorY = showBox and (topY - 5) or (spY - 6)
 		local usePill = (S.esp.pillStyle ~= false)
 
 		if S.esp.names then
 			if usePill then
-				if slot.lastText ~= fullText then
-					slot.pillText.Text = fullText
-					slot.lastText = fullText
-					local w = measurePillWidth(fullText)
-					if slot.lastPillW ~= w then
-						slot.pill.Size = UDim2.fromOffset(w, 21)
-						slot.pillText.Size = UDim2.fromOffset(w - 10, 18)
-						slot.pillHpBg.Size = UDim2.fromOffset(w - 6, 3)
-						slot.lastPillW = w
-					end
+				if slot.lastText ~= labelText then
+					slot.pillText.Text = labelText
+					slot.lastText = labelText
 				end
+				if showDist then
+					if slot.lastDistStr ~= distStr then
+						slot.pillDist.Text = distStr
+						slot.lastDistStr = distStr
+					end
+					if not slot.lastDistVis then
+						slot.pillDist.Visible = true
+						slot.lastDistVis = true
+					end
+				elseif slot.lastDistVis then
+					slot.pillDist.Visible = false
+					slot.lastDistVis = false
+				end
+
+				if hasSub then
+					if slot.lastSubRich ~= subRichText then
+						slot.pillSub.Text = subRichText
+						slot.lastSubRich = subRichText
+					end
+					if not slot.lastSubVis then
+						slot.pillSub.Visible = true
+						slot.lastSubVis = true
+					end
+				elseif slot.lastSubVis then
+					slot.pillSub.Visible = false
+					slot.lastSubVis = false
+				end
+
+				local sizeSig = labelText .. "|" .. distStr .. "|" .. (subPlainText or "") .. "|" .. (showPillHp and "1" or "0")
+				if slot.lastSizeSig ~= sizeSig then
+					slot.lastSizeSig = sizeSig
+					local titlePx = measureTextPx(labelText, 11, Enum.Font.GothamSemibold)
+					local distPx = showDist and (measureTextPx(distStr, 10, Enum.Font.GothamMedium) + 10) or 0
+					local topRowW = 18 + titlePx + distPx + 8
+					local subRowW = hasSub and (18 + measureTextPx(subPlainText or "", 10, Enum.Font.GothamMedium) + 10) or 0
+					local w = math.clamp(math.max(topRowW, subRowW), 58, 280)
+					local h = hasSub and (showPillHp and 37 or 33) or (showPillHp and 24 or 21)
+					slot.pill.Size = UDim2.fromOffset(w, h)
+					slot.pillText.Size = UDim2.fromOffset(math.max(24, w - 26 - distPx), 15)
+					slot.pillDist.Size = UDim2.fromOffset(math.max(24, distPx), 15)
+					slot.pillDist.Position = UDim2.new(1, -(math.max(24, distPx) + 7), 0, 3)
+					slot.pillSub.Size = UDim2.fromOffset(w - 26, 13)
+					slot.pillHpBg.Size = UDim2.fromOffset(w - 16, 2)
+				end
+
 				if slot.lastPillCol ~= col then
-					slot.pillStroke.Color = col
-					slot.accent.BackgroundColor3 = col
+					slot.dot.BackgroundColor3 = col
 					slot.lastPillCol = col
 				end
 				if slot.lastPillX ~= spX or slot.lastPillY ~= anchorY then
 					slot.pill.Position = UDim2.fromOffset(spX, anchorY)
 					slot.lastPillX, slot.lastPillY = spX, anchorY
 				end
-				if hpFrac and S.esp.healthBar then
+				if showPillHp then
 					local f = math.floor(math.clamp(hpFrac, 0, 1) * 100 + 0.5) / 100
 					if slot.lastPillHpF ~= f then
 						slot.pillHpFill.Size = UDim2.fromScale(f, 1)
-						slot.pillHpFill.BackgroundColor3 = Color3.fromRGB(math.floor(245 * (1 - f)), math.floor(215 * f), 85)
+						local hpCol = (f > 0.55) and Color3.fromRGB(52, 211, 153)
+							or ((f > 0.25) and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(244, 63, 94))
+						slot.pillHpFill.BackgroundColor3 = hpCol
 						slot.lastPillHpF = f
 					end
 					if not slot.lastPillHpVis then
@@ -1297,6 +1375,7 @@ do (function()
 					slot.lastNameVis = false
 				end
 			else
+				local fullText = showDist and (labelText .. " · " .. distStr) or labelText
 				if slot.lastNameText ~= fullText then
 					slot.name.Text = fullText
 					slot.lastNameText = fullText
@@ -1680,70 +1759,70 @@ do (function()
 
 	local guideAnchor = Instance.new("Frame")
 	guideAnchor.Name = "GuideAnchor"
-	guideAnchor.Size = UDim2.fromOffset(26, 26)
+	guideAnchor.Size = UDim2.fromOffset(28, 28)
 	guideAnchor.AnchorPoint = Vector2.new(0.5, 0.5)
-	guideAnchor.BackgroundTransparency = 1
+	guideAnchor.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
+	guideAnchor.BackgroundTransparency = 0.16
+	guideAnchor.BorderSizePixel = 0
 	guideAnchor.Visible = false
 	guideAnchor.Parent = guideGui
+	Instance.new("UICorner", guideAnchor).CornerRadius = UDim.new(1, 0)
+	local gaRing = Instance.new("UIStroke", guideAnchor)
+	gaRing.Thickness = 1
+	gaRing.Transparency = 0.85
+	gaRing.Color = Color3.fromRGB(255, 255, 255)
 
 	local chevronWrap = Instance.new("Frame")
-	chevronWrap.Size = UDim2.fromOffset(22, 22)
+	chevronWrap.Size = UDim2.fromOffset(18, 18)
 	chevronWrap.AnchorPoint = Vector2.new(0.5, 0.5)
 	chevronWrap.Position = UDim2.fromScale(0.5, 0.5)
 	chevronWrap.BackgroundTransparency = 1
 	chevronWrap.Parent = guideAnchor
 
 	local wingL = Instance.new("Frame")
-	wingL.Size = UDim2.fromOffset(4, 15)
+	wingL.Size = UDim2.fromOffset(2, 9)
 	wingL.AnchorPoint = Vector2.new(0.5, 0)
-	wingL.Position = UDim2.new(0.5, -4, 0, 2)
+	wingL.Position = UDim2.new(0.5, -2.5, 0, 4)
 	wingL.Rotation = 35
 	wingL.BorderSizePixel = 0
 	wingL.BackgroundColor3 = Color3.fromRGB(250, 204, 21)
 	wingL.Parent = chevronWrap
 	Instance.new("UICorner", wingL).CornerRadius = UDim.new(1, 0)
-	local wlStroke = Instance.new("UIStroke", wingL)
-	wlStroke.Thickness = 1
-	wlStroke.Transparency = 0.25
-	wlStroke.Color = Color3.fromRGB(10, 11, 15)
 
 	local wingR = Instance.new("Frame")
-	wingR.Size = UDim2.fromOffset(4, 15)
+	wingR.Size = UDim2.fromOffset(2, 9)
 	wingR.AnchorPoint = Vector2.new(0.5, 0)
-	wingR.Position = UDim2.new(0.5, 4, 0, 2)
+	wingR.Position = UDim2.new(0.5, 2.5, 0, 4)
 	wingR.Rotation = -35
 	wingR.BorderSizePixel = 0
 	wingR.BackgroundColor3 = Color3.fromRGB(250, 204, 21)
 	wingR.Parent = chevronWrap
 	Instance.new("UICorner", wingR).CornerRadius = UDim.new(1, 0)
-	local wrStroke = Instance.new("UIStroke", wingR)
-	wrStroke.Thickness = 1
-	wrStroke.Transparency = 0.25
-	wrStroke.Color = Color3.fromRGB(10, 11, 15)
 
 	local guidePill = Instance.new("Frame")
 	guidePill.AutomaticSize = Enum.AutomaticSize.X
 	guidePill.Size = UDim2.fromOffset(0, 22)
 	guidePill.AnchorPoint = Vector2.new(0.5, 0)
-	guidePill.Position = UDim2.new(0.5, 0, 1, 4)
-	guidePill.BackgroundColor3 = Color3.fromRGB(14, 15, 20)
-	guidePill.BackgroundTransparency = 0.12
+	guidePill.Position = UDim2.new(0.5, 0, 1, 5)
+	guidePill.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
+	guidePill.BackgroundTransparency = 0.14
 	guidePill.BorderSizePixel = 0
 	guidePill.Parent = guideAnchor
 	Instance.new("UICorner", guidePill).CornerRadius = UDim.new(0, 6)
 	local gpPad = Instance.new("UIPadding", guidePill)
-	gpPad.PaddingLeft = UDim.new(0, 8)
-	gpPad.PaddingRight = UDim.new(0, 8)
+	gpPad.PaddingLeft = UDim.new(0, 9)
+	gpPad.PaddingRight = UDim.new(0, 9)
 	local gpStroke = Instance.new("UIStroke", guidePill)
 	gpStroke.Thickness = 1
-	gpStroke.Transparency = 0.25
-	gpStroke.Color = Color3.fromRGB(250, 204, 21)
+	gpStroke.Transparency = 0.87
+	gpStroke.Color = Color3.fromRGB(255, 255, 255)
 
 	local guideLbl = Instance.new("TextLabel")
 	guideLbl.AutomaticSize = Enum.AutomaticSize.X
 	guideLbl.Size = UDim2.fromScale(0, 1)
 	guideLbl.BackgroundTransparency = 1
-	guideLbl.Font = Enum.Font.GothamBold
+	guideLbl.Font = Enum.Font.GothamMedium
+	guideLbl.RichText = true
 	guideLbl.TextSize = 11
 	guideLbl.TextColor3 = Color3.fromRGB(244, 245, 248)
 	guideLbl.Text = ""
@@ -1805,12 +1884,11 @@ do (function()
 
 		wingL.BackgroundColor3 = accent
 		wingR.BackgroundColor3 = accent
-		gpStroke.Color = accent
 
 		local colTxt = fmtColShort(intel and intel.col or (tonumber(tpl:GetAttribute("Col")) or 0))
-		local tierPrefix = (intel and intel.tier) and ("[" .. intel.tier .. "] ") or ""
-		local roomSuffix = (intel and intel.bossRoom) and " (Boss)" or ""
-		guideLbl.Text = ("%s%s · %s Col · %dm%s"):format(tierPrefix, tostring(tpl.DisplayName or tpl.Name), colTxt, dist, roomSuffix)
+		local pNameSafe = tostring(tpl.DisplayName or tpl.Name):gsub("[<>&]", "")
+		local roomSuffix = (intel and intel.bossRoom) and " · Boss" or ""
+		guideLbl.Text = ("<b>%s</b>  <font color=\"#FACC15\">%sc</font> <font color=\"#8C92A4\">· %dm%s</font>"):format(pNameSafe, colTxt, dist, roomSuffix)
 
 		local vp = cam.ViewportSize
 		local cx, cy = vp.X * 0.5, vp.Y * 0.5
@@ -1955,7 +2033,7 @@ do (function()
 			e.bossDoors and "1" or "0", e.compactMode and "1" or "0", e.chams and "1" or "0",
 			tostring(tonumber(e.maxDist) or 600), tostring(tonumber(e.maxEntities) or 40),
 			a.enabled and "1" or "0", a.showCol and "1" or "0", a.showWeapon and "1" or "0",
-			a.showCardinal and "1" or "0", a.showDevice and "1" or "0", a.showChams and "1" or "0",
+			a.showCardinal and "1" or "0", a.showDevice and "1" or "0", a.showChams and "1" or "0", a.showBoxes and "1" or "0",
 			tostring(a.filterMode or ""), tostring(tonumber(a.richCol) or 10000), tostring(tonumber(a.maxDist) or 1200),
 		})
 	end
@@ -2055,33 +2133,59 @@ do (function()
 							if passFilter then
 								advDrawnPlayers[pl] = true
 								local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
-								local parts = { ("Lv.%d %s"):format(intel.level, tostring(pl.DisplayName or pl.Name)) }
+								local titleTxt = ("%s  Lv.%d"):format(tostring(pl.DisplayName or pl.Name), intel.level)
+								local richParts = {}
+								local plainParts = {}
 								if S.advEsp.showCol ~= false then
-									parts[#parts + 1] = fmtColShort(intel.col) .. " Col"
+									local cStr = fmtColShort(intel.col) .. " Col"
+									local cHex = (intel.col >= richThresh) and "#FACC15" or ((intel.col >= 1500) and "#E2E8F0" or "#94A3B8")
+									richParts[#richParts + 1] = ("<font color=\"%s\">%s</font>"):format(cHex, cStr)
+									plainParts[#plainParts + 1] = cStr
 								end
 								if S.advEsp.showWeapon ~= false and intel.weaponName ~= "" then
-									local tTag = intel.tier and ("[" .. intel.tier .. "] ") or ""
+									local wSafe = intel.weaponName:gsub("[<>&]", "")
 									local extraTag = (intel.zsCount > 1) and (" +" .. tostring(intel.zsCount - 1) .. "Z") or (intel.bagSniffedZS and " (Bag)" or "")
-									parts[#parts + 1] = tTag .. intel.weaponName .. extraTag
+									local tierHex = (intel.tier == "Z" and "#FB7185")
+										or (intel.tier == "S" and "#FBBF24")
+										or (intel.tier == "A" and "#C084FC")
+										or (intel.tier == "B" and "#60A5FA")
+										or "#94A3B8"
+									if intel.tier then
+										richParts[#richParts + 1] = ("<font color=\"%s\"><b>%s</b> %s%s</font>"):format(tierHex, intel.tier, wSafe, extraTag)
+										plainParts[#plainParts + 1] = intel.tier .. " " .. wSafe .. extraTag
+									else
+										richParts[#richParts + 1] = ("<font color=\"#94A3B8\">%s</font>"):format(wSafe)
+										plainParts[#plainParts + 1] = wSafe
+									end
 								end
 								if S.advEsp.showCardinal ~= false then
 									if intel.hasCardinal then
-										parts[#parts + 1] = (intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal"
+										local cTag = (intel.cardinalCount > 1) and ("Cardinal x" .. tostring(intel.cardinalCount)) or "Cardinal"
+										richParts[#richParts + 1] = ("<font color=\"#FB7185\"><b>%s</b></font>"):format(cTag)
+										plainParts[#plainParts + 1] = cTag
 									end
 									if type(intel.lives) == "number" and intel.lives > 0 and intel.lives < 3 then
-										parts[#parts + 1] = tostring(intel.lives) .. "L"
+										local lTag = tostring(intel.lives) .. "L"
+										richParts[#richParts + 1] = ("<font color=\"#F87171\">%s</font>"):format(lTag)
+										plainParts[#plainParts + 1] = lTag
 									end
 								end
 								if S.advEsp.showDevice == true and intel.device ~= "" and intel.device ~= "PC" then
-									parts[#parts + 1] = (intel.device == "Mobile") and "MOB" or intel.device:sub(1, 3):upper()
+									local dTag = (intel.device == "Mobile") and "Mobile" or intel.device:sub(1, 3):upper()
+									richParts[#richParts + 1] = ("<font color=\"#94A3B8\">%s</font>"):format(dTag)
+									plainParts[#plainParts + 1] = dTag
 								end
 								local pCol = resolveAdvPlayerColor(intel, richThresh)
 								local wantCham = (S.advEsp.showChams ~= false)
 								espSnapshot[#espSnapshot + 1] = {
 									kind = "player", key = "P_" .. pl.UserId, inst = ph,
-									label = table.concat(parts, " · "), col = pCol,
+									label = titleTxt,
+									subRich = table.concat(richParts, "<font color=\"#475569\">  ·  </font>"),
+									subPlain = table.concat(plainParts, "  ·  "),
+									col = pCol,
 									hpFrac = frac, chamM = wantCham and pl.Character or nil,
-									forceC = wantCham, hideBox = false, maxD = advMaxD,
+									forceC = wantCham, hideBox = (S.advEsp.showBoxes ~= true),
+									maxD = advMaxD, yOff = 2.6,
 								}
 							end
 						end
@@ -2102,10 +2206,10 @@ do (function()
 						if dist <= maxD then
 							local frac = (phum.MaxHealth > 0) and (phum.Health / phum.MaxHealth) or 1
 							local lv = pl:GetAttribute("Level")
-							local lbl = "[PLR] " .. (lv and ("Lv." .. tostring(lv) .. " ") or "") .. pl.DisplayName
+							local lbl = pl.DisplayName .. (lv and ("  Lv." .. tostring(lv)) or "")
 							espSnapshot[#espSnapshot + 1] = {
 								kind = "player", key = "P_" .. pl.UserId, inst = ph, label = lbl, col = colPlr,
-								hpFrac = frac, chamM = pl.Character, forceC = false, hideBox = false,
+								hpFrac = frac, chamM = pl.Character, forceC = false, hideBox = false, yOff = 2.4,
 							}
 						end
 					end
@@ -2367,7 +2471,8 @@ do (function()
 				local limD = e.maxD or maxD
 				local dist = (pos - refPos).Magnitude
 				if dist <= limD then
-					drawEntitySlot(cam, e.key, pos, e.label, e.col, e.hpFrac, e.chamM, dist, frameNow, e.forceC, e.hideBox, limD)
+					local drawPos = e.yOff and (pos + Vector3.new(0, e.yOff, 0)) or pos
+					drawEntitySlot(cam, e.key, drawPos, e.label, e.col, e.hpFrac, e.chamM, dist, frameNow, e.forceC, e.hideBox, limD, e.subRich, e.subPlain)
 				end
 			end
 		end

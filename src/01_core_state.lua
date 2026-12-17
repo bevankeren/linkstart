@@ -509,7 +509,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.2",
+	Version        = "3.3",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -986,7 +986,7 @@ local S = {
 		targetMode        = "Nearest Player",  -- "Nearest Player" | "Locked Target" | "Lowest HP" | "Selected Player"
 		selectedPlayer    = "",
 		stickyTarget      = true,              -- Keep locked onto active PvP target until dead, SafeZone, or >1.35x range
-		backOffset        = 1.9,               -- Tight spine distance behind enemy LookVector (studs)
+		backOffset        = 6.0,               -- Distance behind target LookVector (studs, 4.5..7.0)
 		maxRange          = 55,                -- Maximum target acquisition & chase distance (studs)
 		burstSpeed        = 48,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, ServerMove-aware)
 		rollKnockSnap     = true,              -- Zero-latency CombatEvent Dodge/PhantomStep/Shove micro-snap + burst chase
@@ -1005,6 +1005,7 @@ local S = {
 		showCardinal      = true,              -- Show Cardinal Heart (LifeCrystal) & low-Lives badge
 		showDevice        = false,             -- Optional Mobile / Console platform badge
 		showChams         = true,              -- Tier / wealth tinted 3D Highlight chams
+		showBoxes         = false,             -- Keep 2D box off by default for ultra-clean Pill Card look
 		bagSniffer        = true,              -- Passive 80-stud Workspace.WorldMenus open-inventory sniffer
 		filterMode        = "All Players",     -- "All Players" | "Rich / A+ Tier Only" | "Z/S Tier & Cardinal Only"
 		richCol           = 10000,             -- Gold highlight threshold
