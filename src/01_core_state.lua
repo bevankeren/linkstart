@@ -508,7 +508,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.0",
+	Version        = "3.1",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -979,6 +979,23 @@ local S = {
 		blackOverlay      = false,             -- Sleek dark live AFK stats screen while 3D rendering is off
 		autoMinimizeUi    = false,             -- Auto-minimize Fluffy UI to compact pill after boot / autoload
 	},
+
+	blatant = {
+		attachEnabled     = false,             -- Master 1:1 PvP back-latch toggle (session-only, never autoloaded ON)
+		targetMode        = "Nearest Player",  -- "Nearest Player" | "Locked Target" | "Lowest HP" | "Selected Player"
+		selectedPlayer    = "",
+		stickyTarget      = true,              -- Keep locked onto active PvP target until dead, SafeZone, or >1.35x range
+		backOffset        = 1.9,               -- Tight spine distance behind enemy LookVector (studs)
+		maxRange          = 55,                -- Maximum target acquisition & chase distance (studs)
+		burstSpeed        = 48,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, ServerMove-aware)
+		rollKnockSnap     = true,              -- Zero-latency CombatEvent Dodge/PhantomStep/Shove micro-snap + burst chase
+		ignoreFriends     = true,              -- Skip Roblox friends & Party members (unless active 1v1 DuelWith)
+		skipSafeZone      = true,              -- Auto-release targets inside SafeArea / TownWall (unless active DuelWith)
+		autoAttack        = true,              -- Auto PvP M1 combo chain with server-validated "Attack" + "Claim"
+		autoHeavy         = false,             -- Weave Heavy finisher on final combo hit when off cooldown
+		autoSkills        = false,             -- Optional hotbar weapon skill weaving with melee "Claim"
+		syncAutoParry     = true,              -- Automatically enable Auto Parry when Blatant Player Attach turns ON
+	},
 }
 ClientCtx.S = S
 
@@ -990,6 +1007,7 @@ do
 	ClientCtx.IsFreeFloorLocked = isFree and isFloor2Or3
 	ClientCtx.FreeFloorMsg = "Floor 2 and 3 are premium exclusive"
 	if ClientCtx.IsFreeFloorLocked then
+		if S.blatant then S.blatant.attachEnabled = false; S.blatant.autoAttack = false; S.blatant.autoHeavy = false; S.blatant.autoSkills = false end
 		if S.level then S.level.enabled = false; S.level.autoRestock = false; S.level.autoSell = false; S.level.includeBoss = false end
 		if S.boss then S.boss.enabled = false end
 		if S.quest then S.quest.enabled = false end
@@ -2285,6 +2303,7 @@ task.spawn(function()
 				setPhysicsHold("Glide", false)
 				setNoclipOwner("Glide", false)
 				setNoclipOwner("Combat", false)
+				setNoclipOwner("Blatant", false)
 			else
 				_movePausedUntil = now + 0.35
 			end
@@ -3218,6 +3237,8 @@ ClientCtx.setFlatFacing     = setFlatFacing
 ClientCtx.setTravelSprint   = setTravelSprint
 ClientCtx.cancelMove        = cancelMove
 ClientCtx.isMoveActive      = isMoveActive
+ClientCtx.isMoveQuarantined = function() return os.clock() < _movePausedUntil end
+ClientCtx.buildWorldRaycastParams = buildWorldRaycastParams
 ClientCtx.moveToCFrame      = moveToCFrame
 ClientCtx.moveToXZ          = moveToXZ
 

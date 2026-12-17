@@ -227,7 +227,7 @@ do (function()
 			if type(ClientCtx.clearNoclipOwners) == "function" then
 				pcall(ClientCtx.clearNoclipOwners)
 			elseif type(ClientCtx.setNoclipOwner) == "function" then
-				for _, owner in ipairs({ "Glide", "Combat", "FishUG" }) do
+				for _, owner in ipairs({ "Glide", "Combat", "FishUG", "Blatant" }) do
 					pcall(ClientCtx.setNoclipOwner, owner, false)
 				end
 			end
@@ -537,7 +537,7 @@ do (function()
 					local r = getStaffReason(pl)
 					if r then staffPl, staffReason = pl, r end
 				end
-				if S.guard.playerProximity and hrp and pl.Character then
+				if S.guard.playerProximity and not (S.blatant and S.blatant.attachEnabled) and hrp and pl.Character then
 					if not (ignoreFriends and isFriendlyPlayer(pl)) then
 						local ph = pl.Character:FindFirstChild("HumanoidRootPart")
 						if ph then

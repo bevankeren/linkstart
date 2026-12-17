@@ -341,6 +341,7 @@ do (function()
 		-- ICON RAIL MODULES (CONTEXTUAL SUB-TABS PER MODULE)
 		-- ====================================================================
 		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, floor boss & auto parry" })
+		local modBlatant  = Window:AddTab({ Name = "Blatant",  Icon = "zap",      Description = "1:1 PvP back-latch, roll/knock snap & auto-claim" })
 		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })
 		local modPlayer   = Window:AddTab({ Name = "Player",   Icon = "user",     Description = "Character, safety guards & ESP visuals" })
 		local modSettings = Window:AddTab({ Name = "Settings", Icon = "settings", Description = "Interface, low-power, themes & configs" })
@@ -478,6 +479,7 @@ do (function()
 
 		if isFreeFloorLocked then
 			modCombat   = wrapFreeFloorModule(modCombat,   { Farm = true })
+			modBlatant  = wrapFreeFloorModule(modBlatant,  {})
 			modWorld    = wrapFreeFloorModule(modWorld,    {})
 			modPlayer   = wrapFreeFloorModule(modPlayer,   {})
 			modSettings = wrapFreeFloorModule(modSettings, { General = true, ["Themes & Configs"] = true })
@@ -498,6 +500,9 @@ do (function()
 					S.farm.enabled = v
 					if v and S.level.enabled and ClientCtx.Toggles.LevelEnabled then
 						pcall(ClientCtx.Toggles.LevelEnabled.SetValue, ClientCtx.Toggles.LevelEnabled, false)
+					end
+					if v and S.blatant and S.blatant.attachEnabled and ClientCtx.Toggles.BlatantAttachEnabled then
+						pcall(ClientCtx.Toggles.BlatantAttachEnabled.SetValue, ClientCtx.Toggles.BlatantAttachEnabled, false)
 					end
 					if not v then ClientCtx.cancelMove() end
 				end,
@@ -585,6 +590,9 @@ do (function()
 					if v then
 						if S.farm.enabled and ClientCtx.Toggles.FarmEnabled then
 							pcall(ClientCtx.Toggles.FarmEnabled.SetValue, ClientCtx.Toggles.FarmEnabled, false)
+						end
+						if S.blatant and S.blatant.attachEnabled and ClientCtx.Toggles.BlatantAttachEnabled then
+							pcall(ClientCtx.Toggles.BlatantAttachEnabled.SetValue, ClientCtx.Toggles.BlatantAttachEnabled, false)
 						end
 						if S.quest.enabled and ClientCtx.Toggles.QuestEnabled then
 							pcall(ClientCtx.Toggles.QuestEnabled.SetValue, ClientCtx.Toggles.QuestEnabled, false)
@@ -931,6 +939,139 @@ do (function()
 				end
 			end
 			syncingTreeEsp = false
+		end
+
+		-- ====================================================================
+		-- 4B. BLATANT -> PLAYER ATTACH (1:1 PVP SPINE LOCK, ROLL/KNOCK SNAP)
+		-- ====================================================================
+		do
+			local tab = modBlatant:AddSubTab("Player Attach", "zap", "1:1 spine lock, roll/knockback snap & PvP auto-claim")
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Blatant Player Attach", IconName = "zap",      Description = "1:1 zero-gap spine lock & roll/knockback snap" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "PvP Offense & Filters", IconName = "swords",   Description = "Backstab M1 claim, parry sync & safety filters" })
+			local gbS = tab:AddGroupbox({ Side = "Right", Name = "Live Attach Telemetry", IconName = "activity", Description = "Real-time spine lock, roll/knock catches & PvP claims" })
+
+			local tgAttach = gbL:AddToggle("BlatantAttachEnabled", {
+				Text = "Blatant Player Attach", Default = false,
+				Tooltip = "Locks 1:1 onto enemy spine (-LookVector) outside forward hitboxes, with instant Roll/AirDash/Knockback snap",
+				Callback = function(v)
+					S.blatant.attachEnabled = v
+					if v then
+						local T = ClientCtx.Toggles
+						for _, otherId in ipairs({ "FarmEnabled", "LevelEnabled", "BossEnabled", "GatherEnabled", "ChopEnabled", "FishEnabled", "TameEnabled" }) do
+							if T[otherId] and T[otherId].Value == true then
+								pcall(T[otherId].SetValue, T[otherId], false)
+							end
+						end
+						if S.blatant.syncAutoParry ~= false and not S.parry.enabled and T.ParryEnabled then
+							pcall(T.ParryEnabled.SetValue, T.ParryEnabled, true)
+						end
+					else
+						ClientCtx.cancelMove()
+					end
+				end,
+			})
+			ClientCtx.Toggles.BlatantAttachEnabled = tgAttach
+			tgAttach:AddKeyPicker("BlatantAttachKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Latch Behind Player" })
+
+			local ddBlatantMode = gbL:AddDropdown("BlatantTargetMode", {
+				Text = "Target Mode", Default = S.blatant.targetMode or "Nearest Player",
+				Values = { "Nearest Player", "Locked Target", "Lowest HP", "Selected Player" },
+				Tooltip = "Locked Target follows your in-game CombatClient LockOn target first",
+				Callback = function(v) S.blatant.targetMode = v end,
+			})
+
+			local playerOpts = type(ClientCtx.getPvpPlayerDropdownValues) == "function"
+				and ClientCtx.getPvpPlayerDropdownValues()
+				or { "(No Other Players)" }
+			if S.blatant.selectedPlayer == "" or not table.find(playerOpts, S.blatant.selectedPlayer) then
+				S.blatant.selectedPlayer = playerOpts[1]
+			end
+
+			local depSelPl = gbL:AddDependencyBox()
+			depSelPl:SetupDependencies({ { ddBlatantMode, "Selected Player" } })
+			local ddSelPl = depSelPl:AddDropdown("BlatantPlayerSelect", {
+				Text = "Select Player", Values = playerOpts, Default = S.blatant.selectedPlayer,
+				Searchable = true, MaxVisibleDropdownItems = 6,
+				Callback = function(v) S.blatant.selectedPlayer = tostring(v or "") end,
+			})
+			local function refreshPvpPlayerDropdown()
+				if type(ClientCtx.getPvpPlayerDropdownValues) ~= "function" then return end
+				local nextList = ClientCtx.getPvpPlayerDropdownValues()
+				if ddSelPl and type(ddSelPl.SetValues) == "function" then
+					pcall(ddSelPl.SetValues, ddSelPl, nextList)
+				end
+			end
+			depSelPl:AddButton({ Text = "Refresh Player List", Func = refreshPvpPlayerDropdown })
+			ClientCtx.regConn(Players.PlayerAdded:Connect(function()
+				task.delay(0.2, function() if isAliveEpoch() then refreshPvpPlayerDropdown() end end)
+			end))
+			ClientCtx.regConn(Players.PlayerRemoving:Connect(function()
+				task.delay(0.2, function() if isAliveEpoch() then refreshPvpPlayerDropdown() end end)
+			end))
+
+			gbL:AddToggle("BlatantRollSnap", {
+				Text = "Roll & Knockback Snap", Default = S.blatant.rollKnockSnap ~= false,
+				Tooltip = "Zero-latency CombatEvent Dodge / AirDash / PhantomStep / FinisherKnock micro-snap + burst catch-up",
+				Callback = function(v) S.blatant.rollKnockSnap = v end,
+			})
+			gbL:AddSlider("BlatantBackDist", {
+				Text = "Back Distance", Default = S.blatant.backOffset or 1.9, Min = 1.2, Max = 4.5, Rounding = 1, Suffix = " st",
+				Tooltip = "Distance behind enemy spine (1.8-2.2 st stays tight outside forward hitboxes & inside sword reach)",
+				Callback = function(v) S.blatant.backOffset = v end,
+			})
+			gbL:AddSlider("BlatantMaxRange", {
+				Text = "Max Latch Range", Default = S.blatant.maxRange or 55, Min = 15, Max = 120, Rounding = 0, Suffix = " st",
+				Tooltip = "Maximum acquisition radius to lock and pull onto an enemy player",
+				Callback = function(v) S.blatant.maxRange = v end,
+			})
+			gbL:AddSlider("BlatantBurstSpd", {
+				Text = "Snap / Catch-Up Speed", Default = S.blatant.burstSpeed or 48, Min = 28, Max = 65, Rounding = 0, Suffix = " st/s",
+				Tooltip = "Burst catch-up speed on enemy rolls & knockbacks (auto-throttled if ServerMove triggers)",
+				Callback = function(v) S.blatant.burstSpeed = v end,
+			})
+
+			local tgPvpAtk = gbR:AddToggle("BlatantAutoAttack", {
+				Text = "Auto Attack (Backstab)", Default = S.blatant.autoAttack ~= false,
+				Tooltip = "Auto M1 combo with server PvP Claim packets, roll i-frame timing & Auto Parry hold",
+				Callback = function(v) S.blatant.autoAttack = v end,
+			})
+			local depPvpAtk = gbR:AddDependencyBox()
+			depPvpAtk:SetupDependencies({ { tgPvpAtk, true } })
+			depPvpAtk:AddToggle("BlatantAutoHeavy", {
+				Text = "Weave Heavy Finisher", Default = S.blatant.autoHeavy == true,
+				Tooltip = "Replaces final combo hit with weapon Heavy attack when off cooldown",
+				Callback = function(v) S.blatant.autoHeavy = v end,
+			})
+			depPvpAtk:AddToggle("BlatantAutoSkills", {
+				Text = "Weave Weapon Skills", Default = S.blatant.autoSkills == true,
+				Tooltip = "Casts ready hotbar weapon skills (slots 1-5) with melee PvP Claim packets",
+				Callback = function(v) S.blatant.autoSkills = v end,
+			})
+
+			gbR:AddToggle("BlatantSyncParry", {
+				Text = "Auto-Enable Defense (Parry)", Default = S.blatant.syncAutoParry ~= false,
+				Tooltip = "Automatically turns ON Auto Parry when Blatant Player Attach starts (blocks 360 AoEs & nearby mobs)",
+				Callback = function(v) S.blatant.syncAutoParry = v end,
+			})
+			gbR:AddToggle("BlatantSticky", {
+				Text = "Sticky Target Lock", Default = S.blatant.stickyTarget ~= false,
+				Tooltip = "Keeps locked onto current PvP target during dashes/rolls until dead or out of range",
+				Callback = function(v) S.blatant.stickyTarget = v end,
+			})
+			gbR:AddToggle("BlatantIgnoreFriends", {
+				Text = "Ignore Friends & Party", Default = S.blatant.ignoreFriends ~= false,
+				Tooltip = "Never latches onto Roblox friends or Party members unless in an active 1v1 Duel",
+				Callback = function(v) S.blatant.ignoreFriends = v end,
+			})
+			gbR:AddToggle("BlatantSkipSafe", {
+				Text = "Skip SafeZone Players", Default = S.blatant.skipSafeZone ~= false,
+				Tooltip = "Skips players inside SafeArea / TownWalls so you never stick to immortal targets",
+				Callback = function(v) S.blatant.skipSafeZone = v end,
+			})
+
+			ui.lblBlatantStatus = gbS:AddLabel("Status: Idle")
+			ui.lblBlatantTarget = gbS:AddLabel("Target: None")
+			ui.lblBlatantStats  = gbS:AddLabel("Rolls: 0 | Knocks: 0 | Claims: 0 | Hits: 0")
 		end
 
 		-- ====================================================================
@@ -1901,7 +2042,7 @@ do (function()
 				SaveManager:IgnoreThemeSettings()
 				-- New IDs keep older autoload files from granting session-only permissions.
 				SaveManager:SetIgnoreIndexes({
-					"MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect", "QuickOreEsp",
+					"MenuKeybind", "KeybindMenuOpen", "TabLayoutSelect", "DPIScaleSelect", "QuickOreEsp", "BlatantAttachEnabled",
 					"SessionGearChanges", "SessionBuyTool", "SessionLevelAutoSell", "SessionLevelStatBuild",
 					"SessionLevelAutoRestock", "SessionBazaarAutoSell", "SessionFishAutoBuyRod", "SessionFishAutoCook",
 					"SessionFishAutoEatLuck", "SessionFishAutoFreshBait", "SessionFishWebhookOn", "SessionWebhookOn",
@@ -2144,6 +2285,18 @@ do (function()
 							ps.windowFocused and "Yes" or "Bg",
 							ps.fpsCap > 0 and (tostring(ps.fpsCap) .. "fps") or "Off"
 						))
+					elseif activeName == "Player Attach" and ClientCtx.Blatant then
+						local bl = ClientCtx.Blatant
+						setLbl(ui.lblBlatantStatus, "Status: " .. tostring(bl.status or "Idle"))
+						if bl.targetPlayer and bl.targetMaxHp > 0 then
+							local hpPct = math.floor((bl.targetHp / math.max(1, bl.targetMaxHp)) * 100)
+							setLbl(ui.lblBlatantTarget, ("Target: %s · %d%% HP · %.1fst"):format(tostring(bl.targetName), hpPct, tonumber(bl.targetDist) or 0))
+						else
+							setLbl(ui.lblBlatantTarget, "Target: None")
+						end
+						setLbl(ui.lblBlatantStats, ("Rolls: %d | Knocks: %d | Claims: %d | Hits: %d"):format(
+							bl.rollsCaught or 0, bl.knocksCaught or 0, bl.claimsSent or 0, bl.hitsConfirmed or 0
+						))
 					elseif activeName == "Parry" and PE then
 						setLbl(ui.lblParryStats, ("Parry: %d | Dodge: %d | Hit: %d | RTT: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
 					elseif activeName == "Leveling" and ClientCtx.Leveler then
@@ -2180,6 +2333,7 @@ do (function()
 
 				local activeTags = {}
 				if S.level.enabled then activeTags[#activeTags + 1] = "Leveling" end
+				if S.blatant and S.blatant.attachEnabled then activeTags[#activeTags + 1] = "Attach" end
 				if S.farm.enabled then activeTags[#activeTags + 1] = "Farm" end
 				if S.quest.enabled then activeTags[#activeTags + 1] = "Quest" end
 				if S.parry.enabled then activeTags[#activeTags + 1] = "Parry" end
