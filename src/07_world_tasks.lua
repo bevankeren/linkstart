@@ -608,15 +608,20 @@ do (function()
 						end
 					end
 				end
-			elseif evName == "GatherRefused" and (S.gather.enabled or (S.chop and S.chop.enabled)) then
-				if lastTriedGatherNode then
-					local fails = (nodeFailCount[lastTriedGatherNode] or 0) + 1
-					nodeFailCount[lastTriedGatherNode] = fails
-					nodeCooldownUntil[lastTriedGatherNode] = os.clock() + math.min(60, 14 * fails)
+			elseif evName == "GatherRefused" and (S.gather.enabled or (S.chop and S.chop.enabled) or (S.level and S.level.enabled)) then
+				if ClientCtx.Leveler then
+					ClientCtx.Leveler.lastGatherRefusedAt = os.clock()
 				end
-				activeGatherNode = nil
-				activeGatherSince = 0
-				getActiveSkillState().status = tostring(arg1 or "Refused")
+				if S.gather.enabled or (S.chop and S.chop.enabled) then
+					if lastTriedGatherNode then
+						local fails = (nodeFailCount[lastTriedGatherNode] or 0) + 1
+						nodeFailCount[lastTriedGatherNode] = fails
+						nodeCooldownUntil[lastTriedGatherNode] = os.clock() + math.min(60, 14 * fails)
+					end
+					activeGatherNode = nil
+					activeGatherSince = 0
+					getActiveSkillState().status = tostring(arg1 or "Refused")
+				end
 			elseif evName == "Refused" and S.fish.enabled then
 				fishPhase = "idle"
 				fishPhaseAt = os.clock()

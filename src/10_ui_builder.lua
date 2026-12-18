@@ -2779,7 +2779,8 @@ do (function()
 						setLbl(ui.lblLevelStatus, "Status: " .. tostring(lvState.status or "Idle"))
 						setLbl(ui.lblLevelTarget, "Target: " .. tostring(lvState.targetText or "-"))
 						setLbl(ui.lblLevelXp, ("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
-						setLbl(ui.lblLevelRate, ("Net: %d XP/hr | Gained: +%d Lv"):format(lvState.xpPerHour or 0, lvState.levelsGained or 0))
+						local rollRate = lvState.rollingXpPerHour or lvState.xpPerHour or 0
+						setLbl(ui.lblLevelRate, ("5m: %d XP/hr | Net: %d XP/hr | +%d Lv"):format(rollRate, lvState.xpPerHour or 0, lvState.levelsGained or 0))
 						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
 					elseif activeName == "Travel" and ui.lblServerPing then
 						local sName = tostring(Workspace:GetAttribute("ServerName") or "Aincrad")
