@@ -579,12 +579,22 @@ do (function()
 	end
 
 	local function readOpenHotbarSkill(hs, slot)
-		if not hs or type(hs.skillAt) ~= "function" then return nil end
+		if type(hs) ~= "table" or type(hs.skillAt) ~= "function" then return nil end
 		local okS, sk = pcall(hs.skillAt, slot)
-		if not okS or type(sk) ~= "table" or type(sk.id) ~= "string" then return nil end
-		if type(sk.skillOpen) == "function" then
-			local okO, openFlag = pcall(sk.skillOpen)
+		if not okS or type(sk) ~= "table" or type(sk.id) ~= "string" or sk.id == "" then return nil end
+		-- Match HotbarState:skillOpen(sk) (module denial takes precedence; unknown availability is not permission).
+		if hs.skillOpen ~= nil then
+			if type(hs.skillOpen) ~= "function" then return nil end
+			local okO, openFlag = pcall(hs.skillOpen, sk)
 			if not okO or openFlag ~= true then return nil end
+		elseif sk.skillOpen == nil then
+			return nil
+		end
+		if type(sk.skillOpen) == "function" then
+			local okO, openFlag = pcall(sk.skillOpen, sk)
+			if not okO or openFlag ~= true then return nil end
+		elseif sk.skillOpen ~= nil and sk.skillOpen ~= true then
+			return nil
 		end
 		return sk
 	end
@@ -875,8 +885,9 @@ do (function()
 		if Blatant.lastTargetPos then
 			local frameJump = Vector3.new(tHrp.Position.X - Blatant.lastTargetPos.X, 0, tHrp.Position.Z - Blatant.lastTargetPos.Z).Magnitude
 			if frameJump >= math.max(2.1, 34 * dt) then
+				local wasBursting = (now < Blatant.burstUntil)
 				Blatant.burstUntil = math.max(Blatant.burstUntil, now + 0.30)
-				if Blatant.burstKind == "" or now >= Blatant.burstUntil then
+				if Blatant.burstKind == "" or not wasBursting then
 					Blatant.burstKind = "Dash"
 				end
 				if frameJump >= 4.2 then

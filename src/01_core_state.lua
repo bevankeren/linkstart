@@ -509,7 +509,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.4",
+	Version        = "3.5",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -1026,16 +1026,16 @@ do
 	if ClientCtx.IsFreeFloorLocked then
 		if S.blatant then S.blatant.attachEnabled = false; S.blatant.autoAttack = false; S.blatant.autoHeavy = false; S.blatant.autoSkills = false end
 		if S.advEsp then S.advEsp.enabled = false; S.advEsp.bagSniffer = false end
-		if S.level then S.level.enabled = false; S.level.autoRestock = false; S.level.autoSell = false; S.level.includeBoss = false end
+		if S.level then S.level.enabled = false; S.level.autoRestock = false; S.level.autoSellForRestock = false; S.level.includeBosses = false end
 		if S.boss then S.boss.enabled = false end
 		if S.quest then S.quest.enabled = false end
-		if S.parry then S.parry.enabled = false; S.parry.showHitboxes = false; S.parry.debugMenu = false end
-		if S.gather then S.gather.enabled = false; S.gather.autoBuyTool = false; S.gather.bazaarAutoSell = false end
-		if S.chop then S.chop.enabled = false; S.chop.autoBuyTool = false; S.chop.bazaarAutoSell = false end
-		if S.fish then S.fish.enabled = false; S.fish.underground = false; S.fish.autoBuyRod = false; S.fish.autoCook = false; S.fish.autoEatLuck = false; S.fish.autoFreshBait = false; S.fish.webhookOn = false; S.fish.proxHop = false end
+		if S.parry then S.parry.enabled = false; S.parry.showHitboxes = false; S.parry.logHud = false; S.parry.verboseLog = false end
+		if S.gather then S.gather.enabled = false; S.gather.autoBuyTool = false; S.gather.autoBazaarSell = false end
+		if S.chop then S.chop.enabled = false; S.chop.autoBuyTool = false; S.chop.autoBazaarSell = false end
+		if S.fish then S.fish.enabled = false; S.fish.underground = false; S.fish.autoBuyRod = false; S.fish.autoCookFish = false; S.fish.autoEatLuckFood = false; S.fish.autoFreshBait = false; S.fish.webhookEnabled = false; S.fish.proxHop = false end
 		if S.tame then S.tame.enabled = false; S.tame.autoPatrol = false; S.tame.autoApproach = false; S.tame.autoFeed = false; S.tame.autoMountTame = false end
-		if S.player then S.player.autoSprint = false; S.player.autoPickup = false; S.player.noclip = false; S.player.autoPot = false end
-		if S.guard then S.guard.staffGuard = false; S.guard.proxGuard = false; S.guard.webhookEnabled = false end
+		if S.player then S.player.autoSprint = false; S.player.noclip = false; S.player.autoPotion = false end
+		if S.guard then S.guard.staffGuard = false; S.guard.playerProximity = false; S.guard.webhookEnabled = false end
 		if S.esp then S.esp.enabled = false; S.esp.ores = false; S.esp.trees = false; S.esp.radar = false end
 		if S.chat then S.chat.enabled = false; S.chat.consoleMirror = false; S.chat.unlockNativeChat = false end
 		if S.perf then S.perf.lowPower = false; S.perf.potatoGraphics = false; S.perf.blackOverlay = false; S.perf.autoMinimizeUi = false end

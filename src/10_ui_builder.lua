@@ -2803,6 +2803,7 @@ do (function()
 
 				local activeTags = {}
 				if S.level.enabled then activeTags[#activeTags + 1] = "Leveling" end
+				if S.boss and S.boss.enabled then activeTags[#activeTags + 1] = "Boss" end
 				if S.blatant and S.blatant.attachEnabled then activeTags[#activeTags + 1] = "Attach" end
 				if S.farm.enabled then activeTags[#activeTags + 1] = "Farm" end
 				if S.quest.enabled then activeTags[#activeTags + 1] = "Quest" end
