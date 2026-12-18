@@ -509,7 +509,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.6",
+	Version        = "3.7",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -13236,6 +13236,67 @@ do (function()
 		return nil
 	end
 
+	-- Single source of truth for Goat/Ram quest policy:
+	-- Hard-block ALL non-MQ ram/wool quests (WoolForTheWinter, CleanLinen, TheTurningKick),
+	-- and allow RamsOnTheRidge ONLY 1x (completions == 0) while an active Main Quest (BigGame) literally requires it!
+	local HARD_BLACKLIST_QUESTS = {
+		WoolForTheWinter = true, -- F1 repeatable: RamWool x2
+		CleanLinen       = true, -- F1 memory: RamWool x3 + MotherBear
+		TheTurningKick   = true, -- F2 memory: MountainRam x15 + RamHorn x4
+	}
+	local MAIN_ONCE_QUESTS = {
+		RamsOnTheRidge = true, -- F1 repeatable: allowed ONLY 1x while active MQ BigGame requires it
+	}
+
+	local function isNeededByActiveMainQuest(qs, qd, targetQId)
+		if type(qs) ~= "table" or type(qs.quests) ~= "table" or type(qd) ~= "table" or type(targetQId) ~= "string" then
+			return false
+		end
+		for mqId, mq in pairs(qs.quests) do
+			local mDef = qd[mqId]
+			if type(mq) == "table" and mq.state == "active" and type(mDef) == "table" and isQuestMain(qs, mqId, mDef) then
+				local counts = (type(mq.counts) == "table") and mq.counts or {}
+				for idx, obj in ipairs(mDef.objectives or {}) do
+					if type(obj) == "table" and obj.kind == "quest" then
+						local need = tonumber(obj.count) or 1
+						local cur = tonumber(counts[idx]) or 0
+						if cur < need then
+							if obj.quest == targetQId or obj.orQuest == targetQId then
+								return true
+							end
+							if type(obj.orQuests) == "table" then
+								for _, altQ in ipairs(obj.orQuests) do
+									if altQ == targetQId then return true end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local function isMainOnceAllowed(allowMainSub, qEntry, qsOpt, qdOpt, qIdOpt)
+		if not allowMainSub then return false end
+		local comps = (type(qEntry) == "table" and tonumber(qEntry.completions)) or 0
+		if comps > 0 then return false end
+		if type(qIdOpt) == "string" and type(qsOpt) == "table" and type(qdOpt) == "table" then
+			return isNeededByActiveMainQuest(qsOpt, qdOpt, qIdOpt)
+		end
+		return true
+	end
+
+	local function isQuestBlockedByRamPolicy(qs, qd, qId, qEntryOpt, allowMainSub)
+		if type(qId) ~= "string" then return false end
+		if HARD_BLACKLIST_QUESTS[qId] then return true end
+		if MAIN_ONCE_QUESTS[qId] then
+			local qEntry = qEntryOpt or (type(qs) == "table" and type(qs.quests) == "table" and qs.quests[qId])
+			return not isMainOnceAllowed(allowMainSub == true, qEntry, qs, qd, qId)
+		end
+		return false
+	end
+
 	local function isClosingChoice(r)
 		if type(r) ~= "table" then return true end
 		if r.next == "End" and not r.action then return true end
@@ -13270,10 +13331,12 @@ do (function()
 					end
 				end
 			end
-			-- 0C) Any available quest when not restricted by Auto Leveling desiredQuestId
+			-- 0C) Any available quest when not restricted by Auto Leveling desiredQuestId (never auto-accept blocked ram quests!)
 			if not S.level.enabled and (S.quest.autoAccept or S.quest.enabled) then
+				local qsNow, qdNow = LS.ps("QuestState"), LS.shared("QuestData")
 				for i, entry in ipairs(qList) do
-					if type(entry) == "table" and entry.state == "available" then
+					if type(entry) == "table" and entry.state == "available"
+						and not isQuestBlockedByRamPolicy(qsNow, qdNow, entry.id, nil, true) then
 						return i
 					end
 				end
@@ -13326,8 +13389,12 @@ do (function()
 				end
 			end
 			if not S.level.enabled and not wantQ and S.quest.autoAccept then
+				local qsNow, qdNow = LS.ps("QuestState"), LS.shared("QuestData")
 				for i, r in ipairs(responses) do
-					if type(r) == "table" and r.action == "StartQuest" then return qCount + i end
+					if type(r) == "table" and r.action == "StartQuest"
+						and not isQuestBlockedByRamPolicy(qsNow, qdNow, r.quest, nil, true) then
+						return qCount + i
+					end
 				end
 			end
 		end
@@ -13651,10 +13718,13 @@ do (function()
 
 		-- 2) Execute an ACTIVE quest on current floor
 		local activeId, activeDef, activeState = nil, nil, nil
-		local function tryPickActive(qId)
+		local function tryPickActive(qId, allowExplicit)
 			local q = qs.quests[qId]
 			local def = qd[qId]
 			if type(q) == "table" and q.state == "active" and type(def) == "table" and getQuestFloor(qs, qId, def) == curFloor then
+				if (not allowExplicit) and isQuestBlockedByRamPolicy(qs, qd, qId, q, true) then
+					return false
+				end
 				local obj = getIncompleteObjective(q, def)
 				if obj and AUTOMATABLE_KINDS[obj.kind] then
 					activeId, activeDef, activeState = qId, def, q
@@ -13667,7 +13737,7 @@ do (function()
 		-- Prefer selected quest, then pinned quest, then any active automatable quest
 		if selName and selName ~= "Auto (Best Available)" then
 			for qId, def in pairs(qd) do
-				if type(def) == "table" and def.name == selName and tryPickActive(qId) then break end
+				if type(def) == "table" and def.name == selName and tryPickActive(qId, true) then break end
 			end
 		end
 		if not activeId and QR.pinnedId ~= "" then
@@ -13784,7 +13854,8 @@ do (function()
 					if getQuestFloor(qs, qId, def) == curFloor and (tonumber(def.minLevel) or 1) <= myLevel then
 						if type(def.giver) == "string" and isQuestAutomatable(def) and getNPCCFrame(def.giver) then
 							local isSelected = (selName and selName ~= "Auto (Best Available)" and def.name == selName)
-							if selName == "Auto (Best Available)" or isSelected then
+							if (isSelected or not isQuestBlockedByRamPolicy(qs, qd, qId, q, true))
+								and (selName == "Auto (Best Available)" or isSelected) then
 								local score = (tonumber(def.minLevel) or 1) * 10
 								if isSelected then score = score + 10000 end
 								if S.quest.preferKillQuests and def.objectives[1] and def.objectives[1].kind == "kill" then
@@ -13916,21 +13987,14 @@ do (function()
 		BearCub     = true,
 	}
 	-- 1x Cliff-Safe Main Story Exception: blocked for repeatable, side, daily, collect, and grind,
-	-- but permitted ONCE (completions == 0) when active Main Quest BigGame demands RamsOnTheRidge.
+	-- but permitted ONCE (completions == 0) ONLY while active Main Quest BigGame demands RamsOnTheRidge.
 	local SKIP_MAIN_ONCE_MOBS = {
 		MountainRam = true,
-	}
-	local MAIN_ONCE_QUESTS = {
-		RamsOnTheRidge = true,
 	}
 	-- Non-main blacklist (slow/disruptive F2 RedSpottedBeetle & TremblingOx): allowed ONLY inside active Main Quest chains; skipped for side/repeat/daily/grind.
 	local SKIP_NONMAIN_LEVEL_MOBS = {
 		RedSpottedBeetle = true,
 		TremblingOx      = true,
-	}
-	-- Quests permanently blacklisted from being accepted or hunted; free turn-in still allowed if already `ready`.
-	local HARD_BLACKLIST_QUESTS = {
-		WoolForTheWinter = true,
 	}
 	-- Verified zero-prerequisite high-ROI non-main carry/gather quests on Floor 1 (unlocked even under live StoryQuests experiment).
 	local SAFE_SIDE_SPECIAL_QUESTS = {
@@ -13966,12 +14030,6 @@ do (function()
 			{ name = "F1 LF Sentinel Ruins",      mob = "RuinKoboldTrooper", minLv = 9, maxLv = 10, pos = Vector3.new(340, 26, -1610) },
 		},
 	}
-
-	local function isMainOnceAllowed(allowMainSub, qEntry)
-		if not allowMainSub then return false end
-		local comps = (type(qEntry) == "table" and tonumber(qEntry.completions)) or 0
-		return comps <= 0
-	end
 
 	local function hasStaticFloorMob(curFloor, mobId)
 		local list = STATIC_FLOOR_ZONES[curFloor]
@@ -15576,7 +15634,7 @@ do (function()
 						local mInfo = mobId and md[mobId]
 						local mobBlocked = type(mobId) == "string" and (SKIP_DANGEROUS_LEVEL_MOBS[mobId] or SKIP_MAIN_ONCE_MOBS[mobId] or SKIP_NONMAIN_LEVEL_MOBS[mobId])
 						local lbl = tostring(offer.label or offer.text or ""):lower()
-						if (not mobBlocked) and (lbl:find("beetle", 1, true) or lbl:find("trembling ox", 1, true) or lbl:find("bear", 1, true) or lbl:find("mountain ram", 1, true) or lbl:find("rams", 1, true) or lbl:find("sheep", 1, true) or lbl:find("wool", 1, true)) then
+						if (not mobBlocked) and (lbl:find("beetle", 1, true) or lbl:find("trembling ox", 1, true) or lbl:find("bear", 1, true) or lbl:find("mountain ram", 1, true) or lbl:find("rams", 1, true) or lbl:find("sheep", 1, true) or lbl:find("goat", 1, true) or lbl:find("wool", 1, true)) then
 							mobBlocked = true
 						end
 						local isBoss = isAnyBossInfo(mInfo)
@@ -15932,7 +15990,7 @@ do (function()
 		local function isKillMobSafe(mobId, def, allowMainSub, obj, qEntry)
 			if type(mobId) ~= "string" or mobId == "" then return false end
 			if SKIP_DANGEROUS_LEVEL_MOBS[mobId] then return false end
-			if SKIP_MAIN_ONCE_MOBS[mobId] and not isMainOnceAllowed(allowMainSub, qEntry) then
+			if SKIP_MAIN_ONCE_MOBS[mobId] and not isMainOnceAllowed(allowMainSub, qEntry, qs, qd, type(def) == "table" and def.id or nil) then
 				return false
 			end
 			if (not allowMainSub) and SKIP_NONMAIN_LEVEL_MOBS[mobId] then return false end
@@ -16009,7 +16067,7 @@ do (function()
 			if isBlacklisted(qId) then return false end
 
 			local qEntry = qEntryOpt or (qId and qs.quests[qId])
-			if MAIN_ONCE_QUESTS[qId] and not isMainOnceAllowed(allowMainSub, qEntry) then
+			if MAIN_ONCE_QUESTS[qId] and not isMainOnceAllowed(allowMainSub, qEntry, qs, qd, qId) then
 				return false
 			end
 			local isActive = type(qEntry) == "table" and qEntry.state == "active"
@@ -16518,7 +16576,7 @@ do (function()
 			local subDef = qd[subId]
 			if type(subQ) ~= "table" or type(subDef) ~= "table" then return nil end
 			if subQ.state == "done" or isBlacklisted(subId) then return nil end
-			if MAIN_ONCE_QUESTS[subId] and not isMainOnceAllowed(true, subQ) then return nil end
+			if MAIN_ONCE_QUESTS[subId] and not isMainOnceAllowed(true, subQ, qs, qd, subId) then return nil end
 
 			if subQ.state == "ready" then
 				local npcId = subDef.turnIn or subDef.giver
