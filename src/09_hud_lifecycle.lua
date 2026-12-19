@@ -403,12 +403,16 @@ do
 				end
 			end
 
-			-- 1) PRIMARY: Official in-game ServerListRequest (real Region/Country + authoritative Floor matching across Floor 1, 2, 3 & 4!)
+			-- 1) PRIMARY: Official in-game ServerListRequest (real Region/Country + authoritative Floor matching across Floor 1, 2, 3, 4 & 35!)
 			if useInGameFirst then
 				local rem = LS.getRemotes()
 				local slReq = rem and rem.ServerListRequest
 				if slReq then
-					local okL, resL = pcall(slReq.InvokeServer, slReq)
+					-- Patch 3.3 ServersClient calls InvokeServer("List", friendIds); fall back to legacy no-arg call if needed.
+					local okL, resL = pcall(slReq.InvokeServer, slReq, "List", {})
+					if (not okL) or type(resL) ~= "table" or type(resL.servers) ~= "table" then
+						okL, resL = pcall(slReq.InvokeServer, slReq)
+					end
 					if not isAliveEpoch() then return end
 					if okL and type(resL) == "table" and type(resL.servers) == "table" and #resL.servers > 0 then
 						local listFloor = tonumber(resL.floor) or curFloor

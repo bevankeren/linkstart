@@ -124,10 +124,11 @@ end
 -- ============================================================================
 do
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1", version = 4565, updated = "2026-12-16T03:24:15.000Z" }, -- Verified live on Link Start [RELEASE!] (PlaceVersion 4565)
-		[79696697291467]  = { floor = "Floor 2", version = nil,  updated = "2026-12-15T03:39:25.233Z" }, -- Verified Patch 3.2 publish timestamp via MarketplaceService
-		[95274786237968]  = { floor = "Floor 3", version = nil,  updated = "2026-12-15T03:40:10.046Z" }, -- Verified Patch 3.2 publish timestamp via MarketplaceService
-		[79592993776638]  = { floor = "Floor 4", version = nil,  updated = nil },                        -- Unverified PlaceVersion
+		[126607615038559] = { floor = "Floor 1",  version = nil, updated = "2026-12-19T03:52:33.068Z" }, -- Verified Patch 3.3 (Christmas Event) publish timestamp via MarketplaceService
+		[79696697291467]  = { floor = "Floor 2",  version = nil, updated = "2026-12-19T03:50:52.893Z" }, -- Verified Patch 3.3 publish timestamp via MarketplaceService
+		[95274786237968]  = { floor = "Floor 3",  version = nil, updated = "2026-12-19T03:51:14.076Z" }, -- Verified Patch 3.3 publish timestamp via MarketplaceService
+		[79592993776638]  = { floor = "Floor 4",  version = nil, updated = nil },                        -- Closed / unverified PlaceVersion
+		[111863299469979] = { floor = "Floor 35", version = 762, updated = "2026-12-19T03:52:33.538Z" }, -- Verified live on Floor 35 Myujen (PlaceVersion 762)
 	}
 
 	local curPlaceId = game.PlaceId
@@ -163,7 +164,7 @@ do
 		else
 			titleStr  = "Whoa! " .. entry.floor .. " Just Updated"
 			placeVal  = entry.floor
-			testedVal = entry.version ~= nil and ("v" .. tostring(entry.version)) or "Patch 3.2"
+			testedVal = entry.version ~= nil and ("v" .. tostring(entry.version)) or "Patch 3.3"
 			curVal    = "v" .. tostring(curVersion)
 			badgeStr  = "UNTESTED!"
 			bodyStr   = "The game just pushed a fresh patch and nobody has playtested it yet. Bugs might pop up — enter at your own risk!"
@@ -509,7 +510,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.7",
+	Version        = "3.8",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -1943,11 +1944,30 @@ end
 
 local function getSpawnZoneNames()
 	local names = {}
+	local seen = {}
 	local sz = Workspace:FindFirstChild("SpawnZones")
 	if sz then
 		for _, p in ipairs(sz:GetChildren()) do
-			if p:IsA("BasePart") then
+			if p:IsA("BasePart") and not seen[p.Name] then
+				seen[p.Name] = true
 				table.insert(names, p.Name)
+			end
+		end
+	end
+	local curFl = (type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor())
+		or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
+	if #names == 0 or curFl == 35 then
+		local wm = LS.shared("WorldMaps")
+		if type(wm) == "table" and type(wm.list) == "table" then
+			for _, m in ipairs(wm.list) do
+				if type(m) == "table" and m.floor == curFl and type(m.labels) == "table" then
+					for _, lbl in ipairs(m.labels) do
+						if type(lbl) == "table" and type(lbl.name) == "string" and lbl.name ~= "" and not seen[lbl.name] then
+							seen[lbl.name] = true
+							table.insert(names, lbl.name)
+						end
+					end
+				end
 			end
 		end
 	end
@@ -1963,6 +1983,21 @@ local function getSpawnZoneCFrame(zoneName)
 	local part = sz and sz:FindFirstChild(zoneName)
 	if part and part:IsA("BasePart") then
 		return part.CFrame
+	end
+	local curFl = (type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor())
+		or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
+	local wm = LS.shared("WorldMaps")
+	if type(wm) == "table" and type(wm.list) == "table" and type(zoneName) == "string" then
+		local low = zoneName:lower()
+		for _, m in ipairs(wm.list) do
+			if type(m) == "table" and m.floor == curFl and type(m.labels) == "table" then
+				for _, lbl in ipairs(m.labels) do
+					if type(lbl) == "table" and type(lbl.name) == "string" and lbl.name:lower() == low then
+						return CFrame.new(tonumber(lbl.x) or 0, 4, tonumber(lbl.z) or 0)
+					end
+				end
+			end
+		end
 	end
 	return nil
 end
@@ -2936,6 +2971,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			if type(ms.speedCap) == "number" then
 				curSpeed = math.min(curSpeed, ms.speedCap)
 			end
+			local ufScale = (type(ClientCtx.getUnderfootSpeedScale) == "function") and ClientCtx.getUnderfootSpeedScale() or 1.0
+			curSpeed = math.max(8, curSpeed * ufScale)
 			ms.effectiveSpeed = curSpeed
 
 			local curPos = hrp.Position
@@ -3260,6 +3297,24 @@ ClientCtx.buildWorldRaycastParams = buildWorldRaycastParams
 ClientCtx.moveToCFrame      = moveToCFrame
 ClientCtx.moveToXZ          = moveToXZ
 
+function ClientCtx.getUnderfootSpeedScale()
+	local frostSlow = LocalPlayer:GetAttribute("FrostSlow")
+	local deepSnow = LocalPlayer:GetAttribute("DeepSnow")
+	if frostSlow == nil and deepSnow == nil then
+		return 1.0
+	end
+	local msMod = LS.shared("MoveSpeed")
+	if type(msMod) == "table" and type(msMod.underfoot) == "function" then
+		local okU, mult = pcall(msMod.underfoot, frostSlow, deepSnow)
+		if okU and type(mult) == "number" and mult == mult then
+			return math.clamp(mult, 0.45, 1.0)
+		end
+	end
+	local fs = (type(frostSlow) == "number" and frostSlow == frostSlow) and math.clamp(frostSlow, 0.45, 1.0) or 1.0
+	local ds = (type(deepSnow) == "number" and deepSnow == deepSnow) and math.clamp(deepSnow, 0, 1) or 0
+	return math.min(fs, 1 - 0.28 * ds)
+end
+
 function ClientCtx.getCurrentFloor()
 	local fd = LS.shared("FloorData")
 	if type(fd) == "table" then
@@ -3358,7 +3413,14 @@ local function findLiveBossDoorTarget(floorNum)
 			end
 		end
 	end
-	local floorParts = Workspace:FindFirstChild("Floor" .. tostring(floorNum) .. "Parts")
+	local fd = LS.shared("FloorData")
+	local floorParts = nil
+	if type(fd) == "table" and type(fd.MapFolders) == "table" and type(fd.MapFolders[floorNum]) == "string" then
+		floorParts = Workspace:FindFirstChild(fd.MapFolders[floorNum])
+	end
+	if not floorParts then
+		floorParts = Workspace:FindFirstChild("Floor" .. tostring(floorNum) .. "Parts")
+	end
 	local markers = floorParts and floorParts:FindFirstChild("Markers")
 	local mDoor = markers and markers:FindFirstChild("bossDoor")
 	if mDoor and mDoor:IsA("BasePart") then
@@ -3504,6 +3566,8 @@ local function glideDirectGroundedNoclip(mySeq, targetPos, speedOpt, faceTargetP
 			end
 
 			local curSpd = math.clamp(math.min(baseSpd, type(ms.speedCap) == "number" and ms.speedCap or baseSpd), 14, 24)
+			local ufScale = (type(ClientCtx.getUnderfootSpeedScale) == "function") and ClientCtx.getUnderfootSpeedScale() or 1.0
+			curSpd = math.max(8, curSpd * ufScale)
 			local stepMax = tonumber(S.travel.safeStepMax) or 1.4
 			local step = math.min(curSpd * dt, dist, stepMax)
 			local dir = delta.Unit
@@ -3952,6 +4016,15 @@ function ClientCtx.travelToBossDoor(floorOpt)
 		return ClientCtx.travelToF2BossDoor(mySeq)
 	elseif fl == 3 then
 		return ClientCtx.travelToF3BossDoor(mySeq)
+	elseif fl == 35 then
+		local firPos = findWorldMapLabelPos(35, "The Giant Fir", 4) or Vector3.new(520, 4, -640)
+		task.spawn(function()
+			notify("Travel", "Gliding to F35 The Giant Fir (Nicholas)...", 3.0)
+			if moveToCFrame(CFrame.new(firPos), nil, function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end) then
+				notify("Travel", "Arrived at The Giant Fir!", 3.5)
+			end
+		end)
+		return
 	end
 	local liveDoor = findLiveBossDoorTarget(fl)
 	if liveDoor then
@@ -11874,14 +11947,35 @@ do (function()
 		return ch:GetAttribute("ImpaledUntil") == nil
 			and ch:GetAttribute("SkeweredUntil") == nil
 			and ch:GetAttribute("PiercedUntil") == nil
+			and ch:GetAttribute("HookedUntil") == nil
+			and ch:GetAttribute("ChainedUntil") == nil
 	end
 
 	local function isInsideSafeZone(pos)
 		local sa = LS.shared("SafeArea")
-		if type(sa) == "table" and type(sa.zoneAt) == "function" then
-			local okZ, zone = pcall(sa.zoneAt, pos)
-			if okZ and zone ~= nil then
-				return true
+		if type(sa) == "table" then
+			if type(sa.zoneAt) == "function" then
+				local okZ, zone = pcall(sa.zoneAt, pos)
+				if okZ and zone ~= nil then
+					return true
+				end
+			end
+			if type(sa.noPvPAt) == "function" then
+				local okN, np = pcall(sa.noPvPAt, pos)
+				if okN and np ~= nil then
+					return true
+				end
+			end
+		end
+		local fd = LS.shared("FloorData")
+		local xe = LS.shared("XmasEvent")
+		if type(fd) == "table" and type(fd.isChristmas) == "function" then
+			local okC, isXmas = pcall(fd.isChristmas)
+			if okC and isXmas and type(xe) == "table" and type(xe.bracket) == "function" then
+				local okB, br = pcall(xe.bracket)
+				if okB and type(br) == "table" and br.id == 1 then
+					return true
+				end
 			end
 		end
 		return false
@@ -12188,7 +12282,7 @@ do (function()
 				local cc = LS.shared("CombatConfig")
 				local ddg = cc and type(cc.Dodge) == "table" and cc.Dodge or nil
 				local air = cc and type(cc.AirDash) == "table" and cc.AirDash or nil
-				local dur = isAir and ((air and tonumber(air.duration)) or 0.17) or ((ddg and tonumber(ddg.duration)) or 0.25)
+				local dur = isAir and ((air and tonumber(air.duration)) or 0.1105) or ((ddg and tonumber(ddg.duration)) or 0.25)
 				local spd = isAir and ((air and tonumber(air.speed)) or 80) or ((ddg and tonumber(ddg.speed)) or 57.6)
 				local ifr = (ddg and tonumber(ddg.iFrames)) or 0.30
 				Blatant.burstUntil = math.max(Blatant.burstUntil, now + dur + 0.20)
@@ -14006,6 +14100,7 @@ do (function()
 	-- Guards pickBestLevelingMob, bestGrindXpm, and tryAutoAdvanceFloor against Workspace.StreamingEnabled 512-stud culling!
 	local STATIC_FLOOR_MAX_NONBOSS_LVL = {
 		[1] = 10,
+		[35] = 40,
 	}
 	local STATIC_FLOOR_ZONES = {
 		[1] = {
@@ -14083,11 +14178,30 @@ do (function()
 	end
 
 	local function calcEffectiveQuestXP(def, qEntry, playerLvl, md)
-		local rawXp = (type(def) == "table" and type(def.reward) == "table" and tonumber(def.reward.xp)) or 0
+		if type(def) ~= "table" then return 0 end
+		local completions = (type(qEntry) == "table" and tonumber(qEntry.completions)) or 0
+		if type(def.levelPay) == "number" and def.levelPay > 0 then
+			local lvl = math.max(1, math.floor(tonumber(playerLvl) or 1))
+			local pc = LS.shared("ProgressionConfig")
+			local maxLvl = (type(pc) == "table" and tonumber(pc.MaxLevel)) or 40
+			if lvl >= maxLvl then return 0 end
+			local xpNext = nil
+			if type(pc) == "table" and type(pc.xpToNext) == "function" then
+				local okX, v = pcall(pc.xpToNext, lvl)
+				if okX and type(v) == "number" then xpNext = v end
+			end
+			xpNext = xpNext or (144 * lvl * lvl)
+			local xp = math.floor(xpNext * def.levelPay / 10 + 0.5) * 10
+			if completions <= 0 then
+				return xp
+			end
+			local repRate = (type(pc) == "table" and tonumber(pc.RepeatXP)) or 0.75
+			return math.floor(xp * repRate + 0.5)
+		end
+		local rawXp = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 0
 		if rawXp <= 0 then return 0 end
 		local qLvl = calcQuestPayLevel(def, md)
 		local scale = math.min(1, calcXpScale(qLvl, playerLvl))
-		local completions = (type(qEntry) == "table" and tonumber(qEntry.completions)) or 0
 		if completions <= 0 then
 			return math.floor(rawXp * scale + 0.5)
 		end
@@ -23009,8 +23123,18 @@ do (function()
 			Lighting.OutdoorAmbient = origLight.OutdoorAmbient
 		end
 		if S.player.noFog then
-			appliedFog = true
-			Lighting.FogEnd = 100000
+			local lc = LS.shared("LightingConfig")
+			if type(lc) == "table" and type(lc.fogTampered) == "function" then
+				S.player.noFog = false
+				if appliedFog then
+					appliedFog = false
+					Lighting.FogEnd = origLight.FogEnd
+				end
+				notify("Visuals", "No Fog is disabled on Patch 3.3+ (AreaClient enforces area fog bounds).", 4)
+			else
+				appliedFog = true
+				Lighting.FogEnd = 100000
+			end
 		elseif appliedFog then
 			appliedFog = false
 			Lighting.FogEnd = origLight.FogEnd
@@ -23606,11 +23730,22 @@ do (function()
 		end
 		if (not _zsByDisplayLower) and _wtCache and _itemMapCache then
 			_zsByDisplayLower = {}
-			for itemId, tier in pairs(_wtCache) do
+			local function indexTierItem(itemId, tier, def)
 				if tier == "Z" or tier == "S" then
-					local def = _itemMapCache[itemId]
 					local dName = (type(def) == "table" and type(def.name) == "string" and def.name ~= "") and def.name or itemId
 					_zsByDisplayLower[dName:lower()] = { id = itemId, name = dName, tier = tier }
+				end
+			end
+			for itemId, tier in pairs(_wtCache) do
+				indexTierItem(itemId, tier, _itemMapCache[itemId])
+			end
+			-- Patch 3.3 Event Z/S weapons resolve via WeaponTiers.ItemTier metatable (__index -> def.eventTier), which pairs() skips.
+			for itemId, def in pairs(_itemMapCache) do
+				if type(def) == "table" and def.weaponType then
+					local evTier = _wtCache[itemId] or (type(def.eventTier) == "string" and def.eventTier ~= "C" and def.eventTier or nil)
+					if evTier == "Z" or evTier == "S" then
+						indexTierItem(itemId, evTier, def)
+					end
 				end
 			end
 		end
@@ -23734,7 +23869,8 @@ do (function()
 			local def = itemMap and itemMap[itemId]
 			if def and not def.weaponType and itemId ~= eqId then return end
 			seenWeapons[itemId] = true
-			local tier = (wtMap and wtMap[itemId]) or nil
+			local tier = (wtMap and wtMap[itemId])
+				or (type(def) == "table" and def.weaponType and type(def.eventTier) == "string" and def.eventTier ~= "C" and def.eventTier or nil)
 			local rank = (tier and TIER_RANK[tier]) or 0
 			if tier == "Z" or tier == "S" then
 				zsCount = zsCount + 1
@@ -25612,12 +25748,16 @@ do
 				end
 			end
 
-			-- 1) PRIMARY: Official in-game ServerListRequest (real Region/Country + authoritative Floor matching across Floor 1, 2, 3 & 4!)
+			-- 1) PRIMARY: Official in-game ServerListRequest (real Region/Country + authoritative Floor matching across Floor 1, 2, 3, 4 & 35!)
 			if useInGameFirst then
 				local rem = LS.getRemotes()
 				local slReq = rem and rem.ServerListRequest
 				if slReq then
-					local okL, resL = pcall(slReq.InvokeServer, slReq)
+					-- Patch 3.3 ServersClient calls InvokeServer("List", friendIds); fall back to legacy no-arg call if needed.
+					local okL, resL = pcall(slReq.InvokeServer, slReq, "List", {})
+					if (not okL) or type(resL) ~= "table" or type(resL.servers) ~= "table" then
+						okL, resL = pcall(slReq.InvokeServer, slReq)
+					end
 					if not isAliveEpoch() then return end
 					if okL and type(resL) == "table" and type(resL.servers) == "table" and #resL.servers > 0 then
 						local listFloor = tonumber(resL.floor) or curFloor
@@ -26963,7 +27103,8 @@ do (function()
 			S.travel.selectedZone = zoneNames[1]
 		end
 		if type(ClientCtx.getCurrentFloor) == "function" then
-			S.travel.selectedFloor = ClientCtx.getCurrentFloor()
+			local curFl = tonumber(ClientCtx.getCurrentFloor()) or 1
+			S.travel.selectedFloor = (curFl >= 1 and curFl <= 10) and curFl or 1
 		end
 		local mobNames = {}
 		do
@@ -28626,9 +28767,10 @@ do (function()
 			gbL:AddDivider("Floor Gate")
 			gbL:AddSlider("TravelFloor", { Text = "Floor", Default = S.travel.selectedFloor, Min = 1, Max = 10, Rounding = 0, Callback = function(v) S.travel.selectedFloor = v end })
 			gbL:AddButton({ Text = "Gate Travel Floor", Func = function() ClientCtx.travelFloor(S.travel.selectedFloor) end })
+				:AddButton({ Text = "Gate F35 (Myujen)", Tooltip = "Travel to Floor 35 (Myujen Christmas Event)", Func = function() ClientCtx.travelFloor(35) end })
 			gbL:AddDivider("Landmarks")
 			local curFloorNum = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
-			gbL:AddLabel(("Detected Floor: F%d (F1-F3 Supported)"):format(curFloorNum))
+			gbL:AddLabel(("Detected Floor: F%d (F1-F3 & F35 Supported)"):format(curFloorNum))
 			gbL:AddButton({ Text = "Glide to Daily Board", Func = function()
 				local cs = game:GetService("CollectionService")
 				local b = cs:GetTagged("DailyBoard")[1]
@@ -28637,11 +28779,13 @@ do (function()
 					notify("Travel", "Gliding to Daily Board...", 2.5)
 				end
 			end })
+			local bossDoorBtnText = (curFloorNum == 35) and "F35 Giant Fir" or ("F%d BossDoor"):format(curFloorNum)
+			local bossDoorBtnTip  = (curFloorNum == 35) and "Glide grounded to The Giant Fir (Nicholas the Renegade clearing)" or "Travel safely through Labyrinth to current floor BossDoor (supports F1, F2 & F3)"
 			gbL:AddButton({ Text = ("F%d Labyrinth"):format(curFloorNum), Tooltip = "Glide grounded to current floor Labyrinth entrance (supports F1, F2 & F3)", Func = function()
 				if type(ClientCtx.travelToLabyrinth) == "function" then
 					ClientCtx.travelToLabyrinth()
 				end
-			end }):AddButton({ Text = ("F%d BossDoor"):format(curFloorNum), Tooltip = "Travel safely through Labyrinth to current floor BossDoor (supports F1, F2 & F3)", Func = function()
+			end }):AddButton({ Text = bossDoorBtnText, Tooltip = bossDoorBtnTip, Func = function()
 				if type(ClientCtx.travelToBossDoor) == "function" then
 					ClientCtx.travelToBossDoor()
 				end
@@ -28662,7 +28806,7 @@ do (function()
 			gbR:AddDropdown("HopRegion", {
 				Text = "Preferred Region", Default = S.travel.hopRegion or "Singapore",
 				Values = { "Singapore", "Asia (SG Priority)", "Southeast Asia", "Japan", "Oceania", "Europe", "North America", "Any Region" },
-				Tooltip = "Uses the game's built-in ServerListRequest (real country/region, works on Floor 1/2/3)",
+				Tooltip = "Uses the game's built-in ServerListRequest (real country/region, works on Floor 1/2/3/35)",
 				Callback = function(v) S.travel.hopRegion = tostring(v or "Singapore") end,
 			})
 			gbR:AddButton({

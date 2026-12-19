@@ -124,10 +124,11 @@ end
 -- ============================================================================
 do
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1", version = 4565, updated = "2026-12-16T03:24:15.000Z" }, -- Verified live on Link Start [RELEASE!] (PlaceVersion 4565)
-		[79696697291467]  = { floor = "Floor 2", version = nil,  updated = "2026-12-15T03:39:25.233Z" }, -- Verified Patch 3.2 publish timestamp via MarketplaceService
-		[95274786237968]  = { floor = "Floor 3", version = nil,  updated = "2026-12-15T03:40:10.046Z" }, -- Verified Patch 3.2 publish timestamp via MarketplaceService
-		[79592993776638]  = { floor = "Floor 4", version = nil,  updated = nil },                        -- Unverified PlaceVersion
+		[126607615038559] = { floor = "Floor 1",  version = nil, updated = "2026-12-19T03:52:33.068Z" }, -- Verified Patch 3.3 (Christmas Event) publish timestamp via MarketplaceService
+		[79696697291467]  = { floor = "Floor 2",  version = nil, updated = "2026-12-19T03:50:52.893Z" }, -- Verified Patch 3.3 publish timestamp via MarketplaceService
+		[95274786237968]  = { floor = "Floor 3",  version = nil, updated = "2026-12-19T03:51:14.076Z" }, -- Verified Patch 3.3 publish timestamp via MarketplaceService
+		[79592993776638]  = { floor = "Floor 4",  version = nil, updated = nil },                        -- Closed / unverified PlaceVersion
+		[111863299469979] = { floor = "Floor 35", version = 762, updated = "2026-12-19T03:52:33.538Z" }, -- Verified live on Floor 35 Myujen (PlaceVersion 762)
 	}
 
 	local curPlaceId = game.PlaceId
@@ -163,7 +164,7 @@ do
 		else
 			titleStr  = "Whoa! " .. entry.floor .. " Just Updated"
 			placeVal  = entry.floor
-			testedVal = entry.version ~= nil and ("v" .. tostring(entry.version)) or "Patch 3.2"
+			testedVal = entry.version ~= nil and ("v" .. tostring(entry.version)) or "Patch 3.3"
 			curVal    = "v" .. tostring(curVersion)
 			badgeStr  = "UNTESTED!"
 			bodyStr   = "The game just pushed a fresh patch and nobody has playtested it yet. Bugs might pop up — enter at your own risk!"
@@ -509,7 +510,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.7",
+	Version        = "3.8",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -1943,11 +1944,30 @@ end
 
 local function getSpawnZoneNames()
 	local names = {}
+	local seen = {}
 	local sz = Workspace:FindFirstChild("SpawnZones")
 	if sz then
 		for _, p in ipairs(sz:GetChildren()) do
-			if p:IsA("BasePart") then
+			if p:IsA("BasePart") and not seen[p.Name] then
+				seen[p.Name] = true
 				table.insert(names, p.Name)
+			end
+		end
+	end
+	local curFl = (type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor())
+		or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
+	if #names == 0 or curFl == 35 then
+		local wm = LS.shared("WorldMaps")
+		if type(wm) == "table" and type(wm.list) == "table" then
+			for _, m in ipairs(wm.list) do
+				if type(m) == "table" and m.floor == curFl and type(m.labels) == "table" then
+					for _, lbl in ipairs(m.labels) do
+						if type(lbl) == "table" and type(lbl.name) == "string" and lbl.name ~= "" and not seen[lbl.name] then
+							seen[lbl.name] = true
+							table.insert(names, lbl.name)
+						end
+					end
+				end
 			end
 		end
 	end
@@ -1963,6 +1983,21 @@ local function getSpawnZoneCFrame(zoneName)
 	local part = sz and sz:FindFirstChild(zoneName)
 	if part and part:IsA("BasePart") then
 		return part.CFrame
+	end
+	local curFl = (type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor())
+		or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
+	local wm = LS.shared("WorldMaps")
+	if type(wm) == "table" and type(wm.list) == "table" and type(zoneName) == "string" then
+		local low = zoneName:lower()
+		for _, m in ipairs(wm.list) do
+			if type(m) == "table" and m.floor == curFl and type(m.labels) == "table" then
+				for _, lbl in ipairs(m.labels) do
+					if type(lbl) == "table" and type(lbl.name) == "string" and lbl.name:lower() == low then
+						return CFrame.new(tonumber(lbl.x) or 0, 4, tonumber(lbl.z) or 0)
+					end
+				end
+			end
+		end
 	end
 	return nil
 end
@@ -2936,6 +2971,8 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 			if type(ms.speedCap) == "number" then
 				curSpeed = math.min(curSpeed, ms.speedCap)
 			end
+			local ufScale = (type(ClientCtx.getUnderfootSpeedScale) == "function") and ClientCtx.getUnderfootSpeedScale() or 1.0
+			curSpeed = math.max(8, curSpeed * ufScale)
 			ms.effectiveSpeed = curSpeed
 
 			local curPos = hrp.Position
@@ -3260,6 +3297,24 @@ ClientCtx.buildWorldRaycastParams = buildWorldRaycastParams
 ClientCtx.moveToCFrame      = moveToCFrame
 ClientCtx.moveToXZ          = moveToXZ
 
+function ClientCtx.getUnderfootSpeedScale()
+	local frostSlow = LocalPlayer:GetAttribute("FrostSlow")
+	local deepSnow = LocalPlayer:GetAttribute("DeepSnow")
+	if frostSlow == nil and deepSnow == nil then
+		return 1.0
+	end
+	local msMod = LS.shared("MoveSpeed")
+	if type(msMod) == "table" and type(msMod.underfoot) == "function" then
+		local okU, mult = pcall(msMod.underfoot, frostSlow, deepSnow)
+		if okU and type(mult) == "number" and mult == mult then
+			return math.clamp(mult, 0.45, 1.0)
+		end
+	end
+	local fs = (type(frostSlow) == "number" and frostSlow == frostSlow) and math.clamp(frostSlow, 0.45, 1.0) or 1.0
+	local ds = (type(deepSnow) == "number" and deepSnow == deepSnow) and math.clamp(deepSnow, 0, 1) or 0
+	return math.min(fs, 1 - 0.28 * ds)
+end
+
 function ClientCtx.getCurrentFloor()
 	local fd = LS.shared("FloorData")
 	if type(fd) == "table" then
@@ -3358,7 +3413,14 @@ local function findLiveBossDoorTarget(floorNum)
 			end
 		end
 	end
-	local floorParts = Workspace:FindFirstChild("Floor" .. tostring(floorNum) .. "Parts")
+	local fd = LS.shared("FloorData")
+	local floorParts = nil
+	if type(fd) == "table" and type(fd.MapFolders) == "table" and type(fd.MapFolders[floorNum]) == "string" then
+		floorParts = Workspace:FindFirstChild(fd.MapFolders[floorNum])
+	end
+	if not floorParts then
+		floorParts = Workspace:FindFirstChild("Floor" .. tostring(floorNum) .. "Parts")
+	end
 	local markers = floorParts and floorParts:FindFirstChild("Markers")
 	local mDoor = markers and markers:FindFirstChild("bossDoor")
 	if mDoor and mDoor:IsA("BasePart") then
@@ -3504,6 +3566,8 @@ local function glideDirectGroundedNoclip(mySeq, targetPos, speedOpt, faceTargetP
 			end
 
 			local curSpd = math.clamp(math.min(baseSpd, type(ms.speedCap) == "number" and ms.speedCap or baseSpd), 14, 24)
+			local ufScale = (type(ClientCtx.getUnderfootSpeedScale) == "function") and ClientCtx.getUnderfootSpeedScale() or 1.0
+			curSpd = math.max(8, curSpd * ufScale)
 			local stepMax = tonumber(S.travel.safeStepMax) or 1.4
 			local step = math.min(curSpd * dt, dist, stepMax)
 			local dir = delta.Unit
@@ -3952,6 +4016,15 @@ function ClientCtx.travelToBossDoor(floorOpt)
 		return ClientCtx.travelToF2BossDoor(mySeq)
 	elseif fl == 3 then
 		return ClientCtx.travelToF3BossDoor(mySeq)
+	elseif fl == 35 then
+		local firPos = findWorldMapLabelPos(35, "The Giant Fir", 4) or Vector3.new(520, 4, -640)
+		task.spawn(function()
+			notify("Travel", "Gliding to F35 The Giant Fir (Nicholas)...", 3.0)
+			if moveToCFrame(CFrame.new(firPos), nil, function() return not isAliveEpoch() or _bossTravelSeq ~= mySeq end) then
+				notify("Travel", "Arrived at The Giant Fir!", 3.5)
+			end
+		end)
+		return
 	end
 	local liveDoor = findLiveBossDoorTarget(fl)
 	if liveDoor then

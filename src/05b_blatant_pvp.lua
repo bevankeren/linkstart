@@ -120,14 +120,35 @@ do (function()
 		return ch:GetAttribute("ImpaledUntil") == nil
 			and ch:GetAttribute("SkeweredUntil") == nil
 			and ch:GetAttribute("PiercedUntil") == nil
+			and ch:GetAttribute("HookedUntil") == nil
+			and ch:GetAttribute("ChainedUntil") == nil
 	end
 
 	local function isInsideSafeZone(pos)
 		local sa = LS.shared("SafeArea")
-		if type(sa) == "table" and type(sa.zoneAt) == "function" then
-			local okZ, zone = pcall(sa.zoneAt, pos)
-			if okZ and zone ~= nil then
-				return true
+		if type(sa) == "table" then
+			if type(sa.zoneAt) == "function" then
+				local okZ, zone = pcall(sa.zoneAt, pos)
+				if okZ and zone ~= nil then
+					return true
+				end
+			end
+			if type(sa.noPvPAt) == "function" then
+				local okN, np = pcall(sa.noPvPAt, pos)
+				if okN and np ~= nil then
+					return true
+				end
+			end
+		end
+		local fd = LS.shared("FloorData")
+		local xe = LS.shared("XmasEvent")
+		if type(fd) == "table" and type(fd.isChristmas) == "function" then
+			local okC, isXmas = pcall(fd.isChristmas)
+			if okC and isXmas and type(xe) == "table" and type(xe.bracket) == "function" then
+				local okB, br = pcall(xe.bracket)
+				if okB and type(br) == "table" and br.id == 1 then
+					return true
+				end
 			end
 		end
 		return false
@@ -434,7 +455,7 @@ do (function()
 				local cc = LS.shared("CombatConfig")
 				local ddg = cc and type(cc.Dodge) == "table" and cc.Dodge or nil
 				local air = cc and type(cc.AirDash) == "table" and cc.AirDash or nil
-				local dur = isAir and ((air and tonumber(air.duration)) or 0.17) or ((ddg and tonumber(ddg.duration)) or 0.25)
+				local dur = isAir and ((air and tonumber(air.duration)) or 0.1105) or ((ddg and tonumber(ddg.duration)) or 0.25)
 				local spd = isAir and ((air and tonumber(air.speed)) or 80) or ((ddg and tonumber(ddg.speed)) or 57.6)
 				local ifr = (ddg and tonumber(ddg.iFrames)) or 0.30
 				Blatant.burstUntil = math.max(Blatant.burstUntil, now + dur + 0.20)

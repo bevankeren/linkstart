@@ -321,7 +321,8 @@ do (function()
 			S.travel.selectedZone = zoneNames[1]
 		end
 		if type(ClientCtx.getCurrentFloor) == "function" then
-			S.travel.selectedFloor = ClientCtx.getCurrentFloor()
+			local curFl = tonumber(ClientCtx.getCurrentFloor()) or 1
+			S.travel.selectedFloor = (curFl >= 1 and curFl <= 10) and curFl or 1
 		end
 		local mobNames = {}
 		do
@@ -1984,9 +1985,10 @@ do (function()
 			gbL:AddDivider("Floor Gate")
 			gbL:AddSlider("TravelFloor", { Text = "Floor", Default = S.travel.selectedFloor, Min = 1, Max = 10, Rounding = 0, Callback = function(v) S.travel.selectedFloor = v end })
 			gbL:AddButton({ Text = "Gate Travel Floor", Func = function() ClientCtx.travelFloor(S.travel.selectedFloor) end })
+				:AddButton({ Text = "Gate F35 (Myujen)", Tooltip = "Travel to Floor 35 (Myujen Christmas Event)", Func = function() ClientCtx.travelFloor(35) end })
 			gbL:AddDivider("Landmarks")
 			local curFloorNum = type(ClientCtx.getCurrentFloor) == "function" and ClientCtx.getCurrentFloor() or (tonumber(LocalPlayer:GetAttribute("Floor")) or 1)
-			gbL:AddLabel(("Detected Floor: F%d (F1-F3 Supported)"):format(curFloorNum))
+			gbL:AddLabel(("Detected Floor: F%d (F1-F3 & F35 Supported)"):format(curFloorNum))
 			gbL:AddButton({ Text = "Glide to Daily Board", Func = function()
 				local cs = game:GetService("CollectionService")
 				local b = cs:GetTagged("DailyBoard")[1]
@@ -1995,11 +1997,13 @@ do (function()
 					notify("Travel", "Gliding to Daily Board...", 2.5)
 				end
 			end })
+			local bossDoorBtnText = (curFloorNum == 35) and "F35 Giant Fir" or ("F%d BossDoor"):format(curFloorNum)
+			local bossDoorBtnTip  = (curFloorNum == 35) and "Glide grounded to The Giant Fir (Nicholas the Renegade clearing)" or "Travel safely through Labyrinth to current floor BossDoor (supports F1, F2 & F3)"
 			gbL:AddButton({ Text = ("F%d Labyrinth"):format(curFloorNum), Tooltip = "Glide grounded to current floor Labyrinth entrance (supports F1, F2 & F3)", Func = function()
 				if type(ClientCtx.travelToLabyrinth) == "function" then
 					ClientCtx.travelToLabyrinth()
 				end
-			end }):AddButton({ Text = ("F%d BossDoor"):format(curFloorNum), Tooltip = "Travel safely through Labyrinth to current floor BossDoor (supports F1, F2 & F3)", Func = function()
+			end }):AddButton({ Text = bossDoorBtnText, Tooltip = bossDoorBtnTip, Func = function()
 				if type(ClientCtx.travelToBossDoor) == "function" then
 					ClientCtx.travelToBossDoor()
 				end
@@ -2020,7 +2024,7 @@ do (function()
 			gbR:AddDropdown("HopRegion", {
 				Text = "Preferred Region", Default = S.travel.hopRegion or "Singapore",
 				Values = { "Singapore", "Asia (SG Priority)", "Southeast Asia", "Japan", "Oceania", "Europe", "North America", "Any Region" },
-				Tooltip = "Uses the game's built-in ServerListRequest (real country/region, works on Floor 1/2/3)",
+				Tooltip = "Uses the game's built-in ServerListRequest (real country/region, works on Floor 1/2/3/35)",
 				Callback = function(v) S.travel.hopRegion = tostring(v or "Singapore") end,
 			})
 			gbR:AddButton({

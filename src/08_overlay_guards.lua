@@ -951,8 +951,18 @@ do (function()
 			Lighting.OutdoorAmbient = origLight.OutdoorAmbient
 		end
 		if S.player.noFog then
-			appliedFog = true
-			Lighting.FogEnd = 100000
+			local lc = LS.shared("LightingConfig")
+			if type(lc) == "table" and type(lc.fogTampered) == "function" then
+				S.player.noFog = false
+				if appliedFog then
+					appliedFog = false
+					Lighting.FogEnd = origLight.FogEnd
+				end
+				notify("Visuals", "No Fog is disabled on Patch 3.3+ (AreaClient enforces area fog bounds).", 4)
+			else
+				appliedFog = true
+				Lighting.FogEnd = 100000
+			end
 		elseif appliedFog then
 			appliedFog = false
 			Lighting.FogEnd = origLight.FogEnd
@@ -1548,11 +1558,22 @@ do (function()
 		end
 		if (not _zsByDisplayLower) and _wtCache and _itemMapCache then
 			_zsByDisplayLower = {}
-			for itemId, tier in pairs(_wtCache) do
+			local function indexTierItem(itemId, tier, def)
 				if tier == "Z" or tier == "S" then
-					local def = _itemMapCache[itemId]
 					local dName = (type(def) == "table" and type(def.name) == "string" and def.name ~= "") and def.name or itemId
 					_zsByDisplayLower[dName:lower()] = { id = itemId, name = dName, tier = tier }
+				end
+			end
+			for itemId, tier in pairs(_wtCache) do
+				indexTierItem(itemId, tier, _itemMapCache[itemId])
+			end
+			-- Patch 3.3 Event Z/S weapons resolve via WeaponTiers.ItemTier metatable (__index -> def.eventTier), which pairs() skips.
+			for itemId, def in pairs(_itemMapCache) do
+				if type(def) == "table" and def.weaponType then
+					local evTier = _wtCache[itemId] or (type(def.eventTier) == "string" and def.eventTier ~= "C" and def.eventTier or nil)
+					if evTier == "Z" or evTier == "S" then
+						indexTierItem(itemId, evTier, def)
+					end
 				end
 			end
 		end
@@ -1676,7 +1697,8 @@ do (function()
 			local def = itemMap and itemMap[itemId]
 			if def and not def.weaponType and itemId ~= eqId then return end
 			seenWeapons[itemId] = true
-			local tier = (wtMap and wtMap[itemId]) or nil
+			local tier = (wtMap and wtMap[itemId])
+				or (type(def) == "table" and def.weaponType and type(def.eventTier) == "string" and def.eventTier ~= "C" and def.eventTier or nil)
 			local rank = (tier and TIER_RANK[tier]) or 0
 			if tier == "Z" or tier == "S" then
 				zsCount = zsCount + 1

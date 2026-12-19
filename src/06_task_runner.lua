@@ -1242,6 +1242,7 @@ do (function()
 	-- Guards pickBestLevelingMob, bestGrindXpm, and tryAutoAdvanceFloor against Workspace.StreamingEnabled 512-stud culling!
 	local STATIC_FLOOR_MAX_NONBOSS_LVL = {
 		[1] = 10,
+		[35] = 40,
 	}
 	local STATIC_FLOOR_ZONES = {
 		[1] = {
@@ -1319,11 +1320,30 @@ do (function()
 	end
 
 	local function calcEffectiveQuestXP(def, qEntry, playerLvl, md)
-		local rawXp = (type(def) == "table" and type(def.reward) == "table" and tonumber(def.reward.xp)) or 0
+		if type(def) ~= "table" then return 0 end
+		local completions = (type(qEntry) == "table" and tonumber(qEntry.completions)) or 0
+		if type(def.levelPay) == "number" and def.levelPay > 0 then
+			local lvl = math.max(1, math.floor(tonumber(playerLvl) or 1))
+			local pc = LS.shared("ProgressionConfig")
+			local maxLvl = (type(pc) == "table" and tonumber(pc.MaxLevel)) or 40
+			if lvl >= maxLvl then return 0 end
+			local xpNext = nil
+			if type(pc) == "table" and type(pc.xpToNext) == "function" then
+				local okX, v = pcall(pc.xpToNext, lvl)
+				if okX and type(v) == "number" then xpNext = v end
+			end
+			xpNext = xpNext or (144 * lvl * lvl)
+			local xp = math.floor(xpNext * def.levelPay / 10 + 0.5) * 10
+			if completions <= 0 then
+				return xp
+			end
+			local repRate = (type(pc) == "table" and tonumber(pc.RepeatXP)) or 0.75
+			return math.floor(xp * repRate + 0.5)
+		end
+		local rawXp = (type(def.reward) == "table" and tonumber(def.reward.xp)) or 0
 		if rawXp <= 0 then return 0 end
 		local qLvl = calcQuestPayLevel(def, md)
 		local scale = math.min(1, calcXpScale(qLvl, playerLvl))
-		local completions = (type(qEntry) == "table" and tonumber(qEntry.completions)) or 0
 		if completions <= 0 then
 			return math.floor(rawXp * scale + 0.5)
 		end
