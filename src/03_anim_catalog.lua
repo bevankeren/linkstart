@@ -799,6 +799,7 @@ do (function()
 								local hitCount = type(a.hits) == "number" and a.hits or (type(a.hits) == "table" and #a.hits) or 1
 								local dmg = tonumber(a.damage) or 0
 								local hasHazard = (a.bind ~= nil) or (a.feint ~= nil) or (type(a.lifeRings) == "table")
+									or (type(a.breath) == "table")
 									or (a.id == "LastStand" and type(m.lastStand) == "table")
 								local nonDamaging = (dmg <= 0 and not hasHazard) or ((kind == "call" or kind == "stalks") and not hasHazard)
 								local atLeftVal  = (type(a.at) == "table" and tonumber(a.at.left)) or tonumber(a.left) or 0
@@ -816,6 +817,8 @@ do (function()
 									speed          = tonumber(a.speed) or 0,
 									walk           = tonumber(a.walk) or 0,
 									defScale       = tonumber(m.scale) or 1,
+									hipHeight      = tonumber(m.hipHeight) or 0,
+									parryProof     = m.parryProof == true,
 									hits           = hitCount,
 									hitsTable      = type(a.hits) == "table" and a.hits or nil,
 									blows          = type(a.blows) == "table" and a.blows or nil,
@@ -878,6 +881,14 @@ do (function()
 									wave           = type(a.wave) == "table" and a.wave or nil,
 									combo          = type(a.combo) == "table" and a.combo or nil,
 									followup       = type(a.followup) == "table" and a.followup or nil,
+									sweep          = type(a.sweep) == "table" and a.sweep or nil,
+									maul           = type(a.maul) == "table" and a.maul or nil,
+									stomps         = type(a.stomps) == "table" and a.stomps or nil,
+									toss           = type(a.toss) == "table" and a.toss or nil,
+									breath         = type(a.breath) == "table" and a.breath or nil,
+									gust           = type(a.gust) == "table" and a.gust or nil,
+									grasp          = type(a.grasp) == "table" and a.grasp or nil,
+									icicles        = type(a.icicles) == "table" and a.icicles or nil,
 									lastStand      = (a.id == "LastStand" and type(m.lastStand) == "table") and m.lastStand or nil,
 								}
 								PE.mobAtkCount = PE.mobAtkCount + 1

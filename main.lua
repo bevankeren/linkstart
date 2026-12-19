@@ -510,7 +510,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.8",
+	Version        = "3.9",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -5990,6 +5990,7 @@ do (function()
 								local hitCount = type(a.hits) == "number" and a.hits or (type(a.hits) == "table" and #a.hits) or 1
 								local dmg = tonumber(a.damage) or 0
 								local hasHazard = (a.bind ~= nil) or (a.feint ~= nil) or (type(a.lifeRings) == "table")
+									or (type(a.breath) == "table")
 									or (a.id == "LastStand" and type(m.lastStand) == "table")
 								local nonDamaging = (dmg <= 0 and not hasHazard) or ((kind == "call" or kind == "stalks") and not hasHazard)
 								local atLeftVal  = (type(a.at) == "table" and tonumber(a.at.left)) or tonumber(a.left) or 0
@@ -6007,6 +6008,8 @@ do (function()
 									speed          = tonumber(a.speed) or 0,
 									walk           = tonumber(a.walk) or 0,
 									defScale       = tonumber(m.scale) or 1,
+									hipHeight      = tonumber(m.hipHeight) or 0,
+									parryProof     = m.parryProof == true,
 									hits           = hitCount,
 									hitsTable      = type(a.hits) == "table" and a.hits or nil,
 									blows          = type(a.blows) == "table" and a.blows or nil,
@@ -6069,6 +6072,14 @@ do (function()
 									wave           = type(a.wave) == "table" and a.wave or nil,
 									combo          = type(a.combo) == "table" and a.combo or nil,
 									followup       = type(a.followup) == "table" and a.followup or nil,
+									sweep          = type(a.sweep) == "table" and a.sweep or nil,
+									maul           = type(a.maul) == "table" and a.maul or nil,
+									stomps         = type(a.stomps) == "table" and a.stomps or nil,
+									toss           = type(a.toss) == "table" and a.toss or nil,
+									breath         = type(a.breath) == "table" and a.breath or nil,
+									gust           = type(a.gust) == "table" and a.gust or nil,
+									grasp          = type(a.grasp) == "table" and a.grasp or nil,
+									icicles        = type(a.icicles) == "table" and a.icicles or nil,
 									lastStand      = (a.id == "LastStand" and type(m.lastStand) == "table") and m.lastStand or nil,
 								}
 								PE.mobAtkCount = PE.mobAtkCount + 1
@@ -6975,6 +6986,8 @@ do (function()
 
 	local function threatInside(item, eta)
 		if item.sweep then return item.sweep.onPath == true end
+		if item.crack then return item.crack.onPath == true end
+		if item.axeFlight then return item.axeFlight.onPath == true end
 		if not S.parry.hitboxCheck and not item.lifePath then return true end
 		local hrp = getHRP()
 		if not hrp then return false end
@@ -7400,6 +7413,121 @@ do (function()
 			and actor:GetAttribute("MobId") == "NeriusTheEvilTreant"
 	end
 
+	-- Floor 35 (Myujen / Christmas Event) actors.
+	local function floor35Actor(id)
+		return id == "NicholasTheRenegade" or id == "Rednose" or id == "WanderingFir"
+			or id == "EvilSnowman" or id == "Yeti" or id == "Reindeer"
+			or id == "PresentMimic" or id == "SnowRabbit"
+	end
+
+	-- WhirlingHew (MobData:7227-7241): blade angle sweep in attacker's local XZ space (0 deg = ahead -Z, +90 = right +X).
+	local function whirlSweepOffset(sweepTbl, originCF, playerPos)
+		if type(sweepTbl) ~= "table" or #sweepTbl < 2 or not originCF or not playerPos then return 0 end
+		local localPt = originCF:PointToObjectSpace(playerPos)
+		if not localPt then return tonumber(sweepTbl[1][1]) or 0 end
+		if (localPt.X * localPt.X + localPt.Z * localPt.Z) < 0.01 then
+			return tonumber(sweepTbl[1][1]) or 0
+		end
+		local deg = math.deg(math.atan2(localPt.X, -localPt.Z))
+		local firstDeg = tonumber(sweepTbl[1][2]) or 180
+		local lastDeg = tonumber(sweepTbl[#sweepTbl][2]) or -180
+		if firstDeg > lastDeg then
+			if deg > firstDeg and (deg - 360) >= lastDeg then
+				deg = deg - 360
+			end
+			if deg >= firstDeg then return tonumber(sweepTbl[1][1]) or 0 end
+			if deg <= lastDeg then return tonumber(sweepTbl[#sweepTbl][1]) or 0 end
+			for i = 1, #sweepTbl - 1 do
+				local a0, a1 = tonumber(sweepTbl[i][2]) or 0, tonumber(sweepTbl[i + 1][2]) or 0
+				if deg <= a0 and deg >= a1 then
+					local t0, t1 = tonumber(sweepTbl[i][1]) or 0, tonumber(sweepTbl[i + 1][1]) or 0
+					local span = math.max(a0 - a1, 1e-6)
+					return t0 + (t1 - t0) * ((a0 - deg) / span)
+				end
+			end
+		else
+			if deg < firstDeg and (deg + 360) <= lastDeg then
+				deg = deg + 360
+			end
+			if deg <= firstDeg then return tonumber(sweepTbl[1][1]) or 0 end
+			if deg >= lastDeg then return tonumber(sweepTbl[#sweepTbl][1]) or 0 end
+			for i = 1, #sweepTbl - 1 do
+				local a0, a1 = tonumber(sweepTbl[i][2]) or 0, tonumber(sweepTbl[i + 1][2]) or 0
+				if deg >= a0 and deg <= a1 then
+					local t0, t1 = tonumber(sweepTbl[i][1]) or 0, tonumber(sweepTbl[i + 1][1]) or 0
+					local span = math.max(a1 - a0, 1e-6)
+					return t0 + (t1 - t0) * ((deg - a0) / span)
+				end
+			end
+		end
+		return tonumber(sweepTbl[1][1]) or 0
+	end
+
+	-- NicholasCrack (NicholasFXClient:394-525): traveling ice fissure along flat origin + dir * (t * speed).
+	local function evalCrackDeadline(crack, playerPos, extraPad)
+		if not crack or not playerPos then return nil end
+		local pad = math.clamp(tonumber(extraPad) or 2.0, 0, 6.0)
+		local relX = playerPos.X - crack.origin.X
+		local relZ = playerPos.Z - crack.origin.Z
+		local along = relX * crack.dir.X + relZ * crack.dir.Z
+		local perp = math.abs(relX * (-crack.dir.Z) + relZ * crack.dir.X)
+		local effHalfW = (crack.halfWidth or 6) + pad
+		if perp > effHalfW then return nil end
+		if along < -effHalfW or along > (crack.length + pad) then return nil end
+		return crack.start + math.max(along, 0) / math.max(crack.speed or 110, 1)
+	end
+
+	-- NicholasAxeToss (AxeFlight:42-80): quadratic outbound (1-(1-m)^2) & return (1-m^2) boomerang arc.
+	local function evalAxeTossDeadline(axe, playerPos, now, extraPad, retPosOpt)
+		if not axe or not playerPos then return nil end
+		local pad = math.clamp(tonumber(extraPad) or 2.0, 0, 5.0)
+		local hitR = (axe.radius or 7) + pad
+		if axe.leg == "out" then
+			local sx, sz = axe.startPos.X, axe.startPos.Z
+			local tx, tz = axe.turnPos.X, axe.turnPos.Z
+			local dx, dz = tx - sx, tz - sz
+			local lenSq = dx * dx + dz * dz
+			if lenSq < 1e-4 then
+				local d = math.sqrt((playerPos.X - tx) ^ 2 + (playerPos.Z - tz) ^ 2)
+				return d <= hitR and math.max(now, axe.start) or nil
+			end
+			local len = math.sqrt(lenSq)
+			local u = math.clamp(((playerPos.X - sx) * dx + (playerPos.Z - sz) * dz) / lenSq, 0, 1)
+			local px, pz = sx + dx * u, sz + dz * u
+			local perp = math.sqrt((playerPos.X - px) ^ 2 + (playerPos.Z - pz) ^ 2)
+			if perp > hitR then return nil end
+			local touchLead = math.sqrt(math.max(hitR * hitR - perp * perp, 0))
+			local uContact = math.clamp(u - touchLead / len, 0, 1)
+			local arrival = axe.start + axe.outT * (1 - math.sqrt(math.max(1 - uContact, 0)))
+			-- Also catch walking into the hanging axe at turnPos during [outT, outT + hangT]
+			local hangStart = axe.start + axe.outT
+			local hangEnd = hangStart + axe.hangT
+			if arrival < now - 0.05 and now >= hangStart and now <= hangEnd then
+				local dTurn = math.sqrt((playerPos.X - tx) ^ 2 + (playerPos.Z - tz) ^ 2)
+				if dTurn <= hitR then return now end
+			end
+			return arrival
+		else
+			local retPos = retPosOpt or axe.startPos
+			local tx, tz = axe.turnPos.X, axe.turnPos.Z
+			local rx, rz = retPos.X, retPos.Z
+			local dx, dz = rx - tx, rz - tz
+			local lenSq = dx * dx + dz * dz
+			if lenSq < 1e-4 then
+				local d = math.sqrt((playerPos.X - tx) ^ 2 + (playerPos.Z - tz) ^ 2)
+				return d <= hitR and math.max(now, axe.start) or nil
+			end
+			local len = math.sqrt(lenSq)
+			local v = math.clamp(((playerPos.X - tx) * dx + (playerPos.Z - tz) * dz) / lenSq, 0, 1)
+			local px, pz = tx + dx * v, tz + dz * v
+			local perp = math.sqrt((playerPos.X - px) ^ 2 + (playerPos.Z - pz) ^ 2)
+			if perp > hitR then return nil end
+			local touchLead = math.sqrt(math.max(hitR * hitR - perp * perp, 0))
+			local vContact = math.clamp(v - touchLead / len, 0, 1)
+			return axe.start + axe.backT * math.sqrt(vContact)
+		end
+	end
+
 	local function guardOrigin(item)
 		if item.geoSource == "SERVER_AOE" and (item.source == "RightJab" or item.source == "LeftJab")
 			and not item.deathblow and not item.jumpOnly and item.phase == "base" and neriusF3(item.attacker) then
@@ -7674,7 +7802,7 @@ do (function()
 			local mId = type(attMobH.GetAttribute) == "function" and attMobH:GetAttribute("MobId") or nil
 			local isBossMob = (type(attMobH.GetAttribute) == "function" and attMobH:GetAttribute("Boss") == true)
 				or (ClientCtx and type(ClientCtx.isBossModel) == "function" and ClientCtx.isBossModel(attMobH))
-				or (type(mId) == "string" and (#mId <= 2 or mId == "IllfangTheKoboldLord" or mId == "AsteriusTheThunderKing" or mId == "NeriusTheEvilTreant" or mId == "TheIndolentTreent" or mId == "NatoTheKoboldVanguard" or mId == "NephilaTheHollowfangMatriarch" or mId == "BicepsArchelon"))
+				or (type(mId) == "string" and (#mId <= 2 or mId == "IllfangTheKoboldLord" or mId == "AsteriusTheTaurusKing" or mId == "AsteriusTheThunderKing" or mId == "NeriusTheEvilTreant" or mId == "TheIndolentTreent" or mId == "NatoTheKoboldVanguard" or mId == "NephilaTheHollowfangMatriarch" or mId == "BicepsArchelon" or mId == "NicholasTheRenegade" or mId == "Rednose"))
 			isOverworldFlankMob = (type(mId) == "string" and #mId > 2 and not isBossMob)
 		end
 		if (isFighterOrPvp or isOverworldFlankMob) and action == "Block" and (not isDeathblow) and (not item.anyFacing) and effMode ~= "Parry Only" and canDodgeNow(char, now) then
@@ -7904,6 +8032,21 @@ do (function()
 			lastParryAttacker = item.attacker
 
 			blockReleaseAt = math.max(now + holdSec + pingPad * 0.5, (item.hitAt or now) + 0.10 + pingPad)
+			if not item.noAutoParry then
+				local nextChainAt = nil
+				for _, q in ipairs(queue) do
+					if q ~= item and not q.handled and q.chainMulti == true and q.attacker == item.attacker
+						and not q.noAutoParry and not q.unparryable and not q.jumpOnly and not q.deathblow then
+						local aWin = q.autoParryWin or cc.autoParry
+						if q.hitAt > lastParryHitAt and q.hitAt <= (lastParryHitAt + aWin) and (not nextChainAt or q.hitAt < nextChainAt) then
+							nextChainAt = q.hitAt
+						end
+					end
+				end
+				if nextChainAt then
+					blockReleaseAt = math.max(blockReleaseAt, nextChainAt + 0.10 + pingPad)
+				end
+			end
 			PE.defendingUntil = math.max(PE.defendingUntil or 0, blockReleaseAt)
 			if not isHoldGuardInStun then
 				local cdBase = isHitStunned and (cc.stunnedCd or cc.parryCooldown) or cc.parryCooldown
@@ -8047,6 +8190,16 @@ do (function()
 					if spec.jumpOnly then
 						q.jumpOnly = true
 					end
+					if spec.relentless then
+						q.relentless = true
+					end
+					if spec.whirlSweep and not q.whirlSweep then
+						q.whirlSweep = { sweep = spec.whirlSweep.sweep, startAt = q.hitAt }
+						local acfW = getActorCF(q.attacker) or q.fixedOriginCF
+						if acfW and hrp then
+							q.hitAt = q.whirlSweep.startAt + whirlSweepOffset(q.whirlSweep.sweep, acfW, hrp.Position)
+						end
+					end
 					if spec.deathblow then
 						q.deathblow, q.relentless = true, true
 						q.preferDodge, q.unblockable, q.unparryable, q.forceDodge = false, false, false, false
@@ -8079,6 +8232,9 @@ do (function()
 			fixedOriginCF     = spec.fixedOriginCF,
 			lifePath          = spec.lifePath,
 			sweep             = spec.sweep,
+			whirlSweep        = spec.whirlSweep,
+			crack             = spec.crack,
+			axeFlight         = spec.axeFlight,
 			ringSpeed         = spec.ringSpeed,
 			ringBand          = spec.ringBand,
 			ringStartAt       = spec.ringStartAt,
@@ -8155,6 +8311,10 @@ do (function()
 		RING_ROT = true,
 		PROJECTILE_TTC = true,
 		INDOLENT_SNORE = true,
+		NICHOLAS_CRACK = true,
+		NICHOLAS_ICICLE = true,
+		NICHOLAS_AXE_OUT = true,
+		NICHOLAS_AXE_BACK = true,
 		PVP_SPLASH = true,
 		PVP_FAULTLINE = true,
 		PVP_AFTERIMAGE = true,
@@ -8810,7 +8970,7 @@ do (function()
 
 			-- Cancel any superseded non-detached windup/combo hits from this attacker (e.g. SwordTempest/VenomTempest reprisal!)
 			cancelWindupThreats(handle)
-			if activeCharges[handle] and floorOneChargeActor(mobId) then
+			if activeCharges[handle] and (floorOneChargeActor(mobId) or floor35Actor(mobId)) then
 				activeCharges[handle] = nil
 			end
 
@@ -9127,9 +9287,10 @@ do (function()
 			end
 
 			-- 4F. Event-driven boss hazards: skip bogus generic melee fallback (exact coordinates/times arrive via dedicated CombatEvents!)
-			-- StormCall (AoE bolts), ThornVolley (per-thorn AoE events, 31b:658), RoofClimb (RoofVine/RoofDrop/NeriusRing),
+			-- StormCall (AoE bolts), ThornVolley/Treefeller (per-blow AoE events), RoofClimb (RoofVine/RoofDrop/NeriusRing),
 			-- BlightBrand (BrandVeins), Ensnare (EnsnareChase), HeartwoodGrowth (GrowthStart), SwordWhirl (PoisonWave),
-			-- LifeforceStalks (NeriusLifeRing), FruitNepenthes Lob (AoE).
+			-- LifeforceStalks (NeriusLifeRing), FruitNepenthes/EvilSnowman Lob (AoE),
+			-- Floor 35 Nicholas (BootStomp/AxeToss/BlizzardBreath/IcicleRain/PresentToss) & Rednose (SkyStomp/JingleHex/AntlerVolley/GuidingLight).
 			if atk and (
 				atk.kind == "storm"
 				or atk.kind == "roof"
@@ -9137,10 +9298,94 @@ do (function()
 				or atk.kind == "ensnare"
 				or atk.kind == "growth"
 				or atk.kind == "stalks"
+				or atk.kind == "stomps"
+				or atk.kind == "axeToss"
+				or atk.kind == "frostBreath"
+				or atk.kind == "icicles"
+				or atk.kind == "presents"
+				or atk.kind == "skyStomp"
+				or atk.kind == "jingleHex"
+				or atk.kind == "antlerVolley"
+				or atk.kind == "guidingLight"
 				or atk.id == "ThornVolley"
+				or atk.id == "Treefeller"
 				or (atk.wave ~= nil)
 				or (atk.lob ~= nil)
 			) then
+				return
+			end
+
+			-- 4H. Floor 35 Nicholas dedicated Telegraph geometries (SplittingMaul chop, GlacialGrasp grab, FrostGust windup)
+			if atk and atk.kind == "frostMaul" then
+				local ml = atk.maul or {}
+				enqueueThreat({
+					phase       = atk.phase,
+					attacker    = handle,
+					source      = moveLabel .. ":Chop",
+					geoSource   = "MOBDATA_MAUL",
+					attackKind  = atk.kind,
+					geo         = {
+						shape      = "lane",
+						range      = (tonumber(ml.range) or 42) * relScale + frontExt,
+						width      = (tonumber(ml.chopWidth) or 26) * relScale,
+						offset     = 0,
+						tightMelee = true,
+						ignoreY    = true,
+					},
+					hitAt       = now + totalWindup,
+					unblockable = true,
+					preferDodge = false,
+					unparryable = false,
+					relentless  = isRelentless,
+				})
+				return
+			end
+
+			if atk and atk.kind == "grasp" then
+				local gr = atk.grasp or {}
+				enqueueThreat({
+					phase       = atk.phase,
+					attacker    = handle,
+					source      = moveLabel,
+					geoSource   = "MOBDATA_GRASP",
+					attackKind  = atk.kind,
+					geo         = {
+						shape      = "lane",
+						range      = (tonumber(gr.range) or 42) * relScale + frontExt,
+						width      = (tonumber(gr.width) or 24) * relScale,
+						offset     = 0,
+						tightMelee = true,
+						ignoreY    = true,
+					},
+					hitAt       = now + totalWindup,
+					forceDodge  = true,
+					preferDodge = true,
+					unblockable = true,
+					unparryable = true,
+				})
+				return
+			end
+
+			if atk and atk.kind == "frostGust" then
+				local gst = atk.gust or {}
+				enqueueThreat({
+					phase       = atk.phase,
+					attacker    = handle,
+					source      = moveLabel,
+					geoSource   = "NICHOLAS_GUST",
+					attackKind  = atk.kind,
+					geo         = {
+						shape   = "circle",
+						range   = (tonumber(gst.radius) or 78) * relScale,
+						offset  = 0,
+						ignoreY = true,
+					},
+					hitAt       = now + totalWindup,
+					forceDodge  = true,
+					preferDodge = true,
+					unblockable = true,
+					unparryable = true,
+				})
 				return
 			end
 
@@ -9255,6 +9500,7 @@ do (function()
 						behind     = atk.behind == true,
 						walkSpeed  = tonumber(atk.walk) or 0,
 						height     = (atk.top and atk.top > 0) and (atk.top * relScale) or nil,
+						ignoreY    = (atk.hipHeight and atk.hipHeight >= 8) or nil,
 					}
 				end
 			else
@@ -9297,6 +9543,7 @@ do (function()
 				end
 			elseif atk and atk.hits > 1 then
 				local intv = atk.interval or 0.30
+				local autoChainF35 = floor35Actor(mobId) and intv <= (getCombatConsts().autoParry - 0.01)
 				for hIdx = 1, math.min(atk.hits, 16) do
 					enqueueThreat({
 						phase = atk and atk.phase,
@@ -9317,9 +9564,21 @@ do (function()
 						anyFacing    = anyFace,
 						hitIndex     = hIdx,
 						isMulti      = hIdx > 1,
+						chainMulti   = (hIdx > 1) and autoChainF35,
 					})
 				end
 			else
+				local sweepStartAt = now + totalWindup
+				local whirlSweepRec = nil
+				local sweepHitAt = sweepStartAt
+				if atk and type(atk.sweep) == "table" then
+					whirlSweepRec = { sweep = atk.sweep, startAt = sweepStartAt }
+					local acfW = getActorCF(handle)
+					local hrpW = getHRP()
+					if acfW and hrpW then
+						sweepHitAt = sweepStartAt + whirlSweepOffset(atk.sweep, acfW, hrpW.Position)
+					end
+				end
 				enqueueThreat({
 					phase = atk and atk.phase,
 					attacker     = handle,
@@ -9328,7 +9587,8 @@ do (function()
 					catalogMiss  = not atk,
 					attackKind   = atk and atk.kind,
 					geo          = geo,
-					hitAt        = now + totalWindup,
+					whirlSweep   = whirlSweepRec,
+					hitAt        = sweepHitAt,
 					forceDodge   = (not isDeathblow) and isUnparryable,
 					preferDodge  = (not isDeathblow) and isPreferDodge,
 					unblockable  = (not isDeathblow) and isUnblockable,
@@ -9487,6 +9747,8 @@ do (function()
 				local isUnparryable = false
 				local isPreferDodge = false
 				local isUnblock     = isPreferDodge
+				local isRelentlessAoe = false
+				local directSweep   = nil
 				-- MobClient.attackOf uses attack identity, not a shared radius.
 				if typeof(resolvedSrc) == "Instance" then
 					local mId = resolvedSrc:GetAttribute("MobId")
@@ -9501,6 +9763,10 @@ do (function()
 						isUnparryable = not isJumpOnly and directAtk.parryable == false
 						isPreferDodge = isUnparryable
 						isUnblock     = (not isDeathblow) and (isPreferDodge or directAtk.unblockable == true)
+						isRelentlessAoe = directAtk.relentless == true
+						if type(directAtk.sweep) == "table" then
+							directSweep = directAtk.sweep
+						end
 					end
 				end
 				local aoeHitAt = now + math.max(duration, evName == "StormBolt" and 0 or 0.05)
@@ -9526,7 +9792,15 @@ do (function()
 							q.catalogMiss = catalogMiss
 							q.fixedOriginCF = CFrame.new(pos)
 							q.geo = { shape = areaShape, range = radius, offset = 0, ignoreY = areaShape ~= "sphere" }
-							q.hitAt = aoeHitAt
+							local sweepData = (q.whirlSweep and q.whirlSweep.sweep) or directSweep
+							if sweepData then
+								q.whirlSweep = { sweep = sweepData, startAt = aoeHitAt }
+								local acfW = getActorCF(resolvedSrc) or q.fixedOriginCF
+								local hrpW = getHRP()
+								q.hitAt = aoeHitAt + ((acfW and hrpW) and whirlSweepOffset(sweepData, acfW, hrpW.Position) or 0)
+							else
+								q.hitAt = aoeHitAt
+							end
 							if isJumpOnly then
 								q.jumpOnly = true
 							end
@@ -9538,12 +9812,23 @@ do (function()
 								q.unparryable = false
 								q.unblockable = false
 							else
+								if isRelentlessAoe then q.relentless = true end
 								if isUnparryable then q.unparryable = true; q.forceDodge = true end
 								if isPreferDodge then q.preferDodge = true end
 								if isUnblock then q.unblockable = true end
 							end
 							return
 						end
+					end
+				end
+				local aoeWhirlRec = nil
+				local effAoeHitAt = aoeHitAt
+				if directSweep then
+					aoeWhirlRec = { sweep = directSweep, startAt = aoeHitAt }
+					local acfW = getActorCF(resolvedSrc) or CFrame.new(pos)
+					local hrpW = getHRP()
+					if acfW and hrpW then
+						effAoeHitAt = aoeHitAt + whirlSweepOffset(directSweep, acfW, hrpW.Position)
 					end
 				end
 				enqueueThreat({
@@ -9558,14 +9843,15 @@ do (function()
 					phase         = catalogPhase,
 					fixedOriginCF = CFrame.new(pos),
 					geo           = { shape = areaShape, range = radius, offset = 0, ignoreY = areaShape ~= "sphere" },
-					hitAt         = aoeHitAt,
+					whirlSweep    = aoeWhirlRec,
+					hitAt         = effAoeHitAt,
 					forceDodge    = (not isDeathblow) and isUnparryable,
 					preferDodge   = (not isDeathblow) and isPreferDodge,
 					unblockable   = (not isDeathblow) and isUnblock,
 					unparryable   = (not isDeathblow) and isUnparryable,
 					jumpOnly      = isJumpOnly,
 					deathblow     = isDeathblow,
-					relentless    = isDeathblow,
+					relentless    = isDeathblow or isRelentlessAoe,
 				})
 			end
 			return
@@ -10177,6 +10463,387 @@ do (function()
 					unparryable  = true,
 					serverSynced = true,
 				})
+			end
+			return
+		end
+
+		-- ====================================================================
+		-- C3. FLOOR 35 NICHOLAS & REDNOSE LIVE COMBATEVENT LISTENERS
+		-- ====================================================================
+		if evName == "NicholasCrack" and S.parry.parryAoE then
+			-- Verified NicholasFXClient:394: (handle, startSrvTime, originPos, dirVec, length, speed, width)
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local startSrv, originPos, dirVec, length, speed, width = args[2], args[3], args[4], args[5], args[6], args[7]
+			if actorAllowed(handle) and type(startSrv) == "number" and typeof(originPos) == "Vector3" and typeof(dirVec) == "Vector3" then
+				local flatDir = Vector3.new(dirVec.X, 0, dirVec.Z)
+				local unitDir = flatDir.Magnitude > 0.01 and flatDir.Unit or Vector3.new(0, 0, -1)
+				local len = math.max(tonumber(length) or 150, 10)
+				local spd = math.max(tonumber(speed) or 110, 10)
+				local halfW = math.max((tonumber(width) or 12) * 0.5, 2)
+				local localStart = serverTimeToLocal(startSrv)
+				local finish = localStart + len / spd
+				local crackRec = {
+					origin    = originPos,
+					dir       = unitDir,
+					length    = len,
+					speed     = spd,
+					halfWidth = halfW,
+					start     = localStart,
+					finish    = finish,
+					onPath    = false,
+				}
+				local hrpC = getHRP()
+				local hit = hrpC and evalCrackDeadline(crackRec, hrpC.Position, 2.0) or nil
+				crackRec.onPath = (hit ~= nil and hit >= now - 0.05)
+				enqueueThreat({
+					attacker      = handle,
+					source        = "SplittingMaul:Crack",
+					geoSource     = "NICHOLAS_CRACK",
+					fixedOriginCF = CFrame.lookAt(originPos, originPos + unitDir),
+					geo           = { shape = "lane", range = len, width = halfW * 2, offset = 0, ignoreY = true },
+					crack         = crackRec,
+					hitAt         = crackRec.onPath and hit or finish,
+					unblockable   = true,
+					anyFacing     = true,
+					serverSynced  = true,
+				})
+			end
+			return
+		end
+
+		if evName == "NicholasStomps" and S.parry.parryAoE then
+			-- Verified NicholasFXClient:687: (handle, firstSrvTime, count, gapSec, radius)
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local firstSrv, count, gapSec, radius = args[2], args[3], args[4], args[5]
+			if actorAllowed(handle) and type(firstSrv) == "number" then
+				local nStomps = math.clamp(math.floor(tonumber(count) or 3), 1, 8)
+				local gap = math.max(tonumber(gapSec) or 0.5, 0.15)
+				local rad = math.max(tonumber(radius) or 26, 4)
+				local canChain = gap <= (getCombatConsts().autoParry - 0.01)
+				for i = 1, nStomps do
+					enqueueThreat({
+						attacker     = handle,
+						source       = "BootStomp#" .. i,
+						geoSource    = "NICHOLAS_STOMP",
+						geo          = { shape = "circle", range = rad, offset = 0, ignoreY = true },
+						hitAt        = serverTimeToLocal(firstSrv + (i - 1) * gap),
+						relentless   = true,
+						anyFacing    = true,
+						serverSynced = true,
+						hitIndex     = i,
+						isMulti      = i > 1,
+						chainMulti   = (i > 1) and canChain,
+					})
+				end
+			end
+			return
+		end
+
+		if evName == "NicholasAxeToss" and S.parry.parryProjectiles then
+			-- Verified NicholasFXClient:755 & AxeFlight:42-80: (handle, startSrvTime, startPos, turnPos, groundY, cfg)
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local startSrv, startPos, turnPos, cfg = args[2], args[3], args[4], args[6]
+			if actorAllowed(handle) and type(startSrv) == "number" and typeof(startPos) == "Vector3" and typeof(turnPos) == "Vector3" then
+				local outT = (type(cfg) == "table" and tonumber(cfg.out)) or 0.6
+				local hangT = (type(cfg) == "table" and tonumber(cfg.hang)) or 0.7
+				local backT = (type(cfg) == "table" and tonumber(cfg.back)) or 1.15
+				local rad = (type(cfg) == "table" and tonumber(cfg.radius)) or 7
+				local localStart = serverTimeToLocal(startSrv)
+				local hrpA = getHRP()
+				local castKey = nextCastKey("AxeToss")
+				local outRec = {
+					leg      = "out",
+					handle   = handle,
+					startPos = startPos,
+					turnPos  = turnPos,
+					outT     = outT,
+					hangT    = hangT,
+					backT    = backT,
+					radius   = rad,
+					start    = localStart,
+					finish   = localStart + outT + hangT,
+					onPath   = false,
+				}
+				local outHit = hrpA and evalAxeTossDeadline(outRec, hrpA.Position, now, 2.0) or nil
+				outRec.onPath = (outHit ~= nil and outHit >= now - 0.05)
+				enqueueThreat({
+					attacker      = handle,
+					source        = "AxeToss:Out",
+					geoSource     = "NICHOLAS_AXE_OUT",
+					fixedOriginCF = CFrame.new(startPos),
+					geo           = { shape = "circle", range = rad, offset = 0, ignoreY = true },
+					axeFlight     = outRec,
+					attackCastKey = castKey,
+					hitAt         = outRec.onPath and outHit or outRec.finish,
+					unblockable   = false,
+					serverSynced  = true,
+					hitIndex      = 1,
+				})
+				local backStart = localStart + outT + hangT
+				local backRec = {
+					leg      = "back",
+					handle   = handle,
+					startPos = startPos,
+					turnPos  = turnPos,
+					outT     = outT,
+					hangT    = hangT,
+					backT    = backT,
+					radius   = rad,
+					start    = backStart,
+					finish   = backStart + backT,
+					onPath   = false,
+				}
+				local acfRet = getActorCF(handle)
+				local backHit = hrpA and evalAxeTossDeadline(backRec, hrpA.Position, now, 2.0, acfRet and acfRet.Position or startPos) or nil
+				backRec.onPath = (backHit ~= nil and backHit >= now - 0.05)
+				enqueueThreat({
+					attacker      = handle,
+					source        = "AxeToss:Return",
+					geoSource     = "NICHOLAS_AXE_BACK",
+					fixedOriginCF = CFrame.new(turnPos),
+					geo           = { shape = "circle", range = rad, offset = 0, ignoreY = true },
+					axeFlight     = backRec,
+					attackCastKey = castKey,
+					hitAt         = backRec.onPath and backHit or backRec.finish,
+					unblockable   = false,
+					serverSynced  = true,
+					hitIndex      = 2,
+					isMulti       = true,
+				})
+			end
+			return
+		end
+
+		if evName == "NicholasBreath" and S.parry.parryAoE then
+			-- Verified NicholasFXClient:1000: (handle, startSrvTime, duration, range, halfAngleDeg)
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local startSrv, dur, rng, halfAngle = args[2], args[3], args[4], args[5]
+			if actorAllowed(handle) and type(startSrv) == "number" then
+				local localStart = serverTimeToLocal(startSrv)
+				local isFP = typeof(handle) == "Instance" and handle:GetAttribute("FinalPhase") == true
+				local atkB = type(PE.getMobAttack) == "function" and PE.getMobAttack("NicholasTheRenegade", "BlizzardBreath", isFP) or nil
+				local hitEvery = (atkB and atkB.breath and tonumber(atkB.breath.hitEvery)) or 0.5
+				local duration = math.max(tonumber(dur) or (atkB and atkB.breath and tonumber(atkB.breath.time)) or 3.0, hitEvery)
+				local range = math.max(tonumber(rng) or (atkB and atkB.breath and tonumber(atkB.breath.range)) or 90, 20)
+				local coneAngle = math.clamp(((tonumber(halfAngle) or (atkB and atkB.breath and tonumber(atkB.breath.angle)) or 20) * 2) + 8, 24, 180)
+				cancelAttackerThreats(handle, nil, "NICHOLAS_BREATH")
+				activeWhirls[handle] = {
+					handle       = handle,
+					source       = "BlizzardBreath",
+					geoSource    = "NICHOLAS_BREATH",
+					radius       = range,
+					coneAngle    = coneAngle,
+					again        = hitEvery,
+					nextTickAt   = localStart + hitEvery,
+					endsAt       = localStart + duration,
+					serverSynced = true,
+					anyFacing    = false,
+				}
+				enqueueThreat({
+					attacker     = handle,
+					source       = "BlizzardBreath",
+					geoSource    = "NICHOLAS_BREATH",
+					geo          = { shape = "cone", range = range, angle = coneAngle, offset = 0, ignoreY = true },
+					hitAt        = localStart,
+					relentless   = true,
+					serverSynced = true,
+				})
+			end
+			return
+		end
+
+		if evName == "NicholasBreathEnd" then
+			local handle = resolveMobHandle(args[1]) or args[1]
+			if handle then
+				if activeWhirls[handle] and activeWhirls[handle].geoSource == "NICHOLAS_BREATH" then
+					activeWhirls[handle] = nil
+				end
+				cancelAttackerThreats(handle, evName, "NICHOLAS_BREATH")
+			end
+			return
+		end
+
+		if evName == "NicholasGust" and S.parry.parryAoE then
+			-- Verified NicholasFXClient:1345: (handle, startSrvTime, radius, spinDur) — UNPARRYABLE (parryable == false)!
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local startSrv, radius = args[2], args[3]
+			if actorAllowed(handle) and type(startSrv) == "number" then
+				local localStart = serverTimeToLocal(startSrv)
+				local rad = math.max(tonumber(radius) or 78, 15)
+				for _, q in ipairs(queue) do
+					if not q.handled and q.attacker == handle and q.geoSource == "NICHOLAS_GUST" then
+						q.hitAt = localStart
+						q.geo = { shape = "circle", range = rad, offset = 0, ignoreY = true }
+						q.serverSynced = true
+						q.forceDodge = true
+						q.preferDodge = true
+						q.unblockable = true
+						q.unparryable = true
+						return
+					end
+				end
+				enqueueThreat({
+					attacker     = handle,
+					source       = "FrostGust",
+					geoSource    = "NICHOLAS_GUST",
+					geo          = { shape = "circle", range = rad, offset = 0, ignoreY = true },
+					hitAt        = localStart,
+					forceDodge   = true,
+					preferDodge  = true,
+					unblockable  = true,
+					unparryable  = true,
+					serverSynced = true,
+				})
+			end
+			return
+		end
+
+		if evName == "NicholasIcicles" and S.parry.parryAoE then
+			-- Verified NicholasFXClient:1491: (handle, positionsArray, impactSrvTime, radius, waveIdx, shoutTime)
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local positions, impactSrv, radius, waveIdx = args[2], args[3], args[4], args[5]
+			local hrpI = getHRP()
+			if actorAllowed(handle) and hrpI and type(positions) == "table" and type(impactSrv) == "number" then
+				local localHitAt = serverTimeToLocal(impactSrv)
+				local rad = math.max(tonumber(radius) or 10, 3)
+				local maxDist = rad + 18
+				local nearPts = {}
+				for idx, p in ipairs(positions) do
+					if typeof(p) == "Vector3" then
+						local dx = hrpI.Position.X - p.X
+						local dz = hrpI.Position.Z - p.Z
+						local dXZ = math.sqrt(dx * dx + dz * dz)
+						if dXZ <= maxDist then
+							table.insert(nearPts, { pos = p, dist = dXZ, idx = idx })
+						end
+					end
+				end
+				table.sort(nearPts, function(a, b) return a.dist < b.dist end)
+				for k = 1, math.min(#nearPts, 6) do
+					local entry = nearPts[k]
+					enqueueThreat({
+						attacker      = handle,
+						source        = "IcicleRain",
+						geoSource     = "NICHOLAS_ICICLE",
+						shotId        = "icicle:" .. tostring(waveIdx or 1) .. ":" .. tostring(entry.idx),
+						fixedOriginCF = CFrame.new(entry.pos),
+						geo           = { shape = "circle", range = rad, offset = 0, ignoreY = true },
+						hitAt         = localHitAt,
+						unblockable   = true,
+						anyFacing     = true,
+						serverSynced  = true,
+					})
+				end
+			end
+			return
+		end
+
+		if evName == "NPCClip" and S.parry.parryAoE then
+			-- Verified NicholasMoveFXClient:619-639 & MobData:7443: GraspCatch triggers slam splash after smashAt (0.7s).
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local clipName, opts = args[2], args[3]
+			if clipName == "GraspCatch" and actorAllowed(handle) and typeof(handle) == "Instance" and handle:GetAttribute("MobId") == "NicholasTheRenegade" then
+				local from = (type(opts) == "table" and tonumber(opts.from)) or 0
+				local isFP = handle:GetAttribute("FinalPhase") == true
+				local atkG = type(PE.getMobAttack) == "function" and PE.getMobAttack("NicholasTheRenegade", "GlacialGrasp", isFP) or nil
+				local smashAt = (atkG and atkG.grasp and tonumber(atkG.grasp.smashAt)) or 0.7
+				local splashR = (atkG and atkG.grasp and tonumber(atkG.grasp.splashRadius)) or 22
+				enqueueThreat({
+					attacker    = handle,
+					source      = "GlacialGrasp:Smash",
+					geoSource   = "NICHOLAS_GRASP_SMASH",
+					geo         = { shape = "circle", range = splashR + 6, offset = 0, ignoreY = true },
+					hitAt       = now + math.max(smashAt - from, 0.05),
+					unblockable = true,
+					anyFacing   = true,
+				})
+			end
+			return
+		end
+
+		if evName == "RednoseSpines" and S.parry.parryProjectiles then
+			-- Verified RednoseFXClient:378-445: (handle, startSrvTime, speed, rows = {{from, dir, reach}, ...}, color)
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local startSrv, speed, rows = args[2], args[3], args[4]
+			if actorAllowed(handle) and type(startSrv) == "number" and type(speed) == "number" and speed > 1 and type(rows) == "table" then
+				local localBorn = serverTimeToLocal(startSrv)
+				local castKey = nextCastKey("RednoseSpines")
+				for rIdx, row in ipairs(rows) do
+					if type(row) == "table" and typeof(row[1]) == "Vector3" and typeof(row[2]) == "Vector3" and type(row[3]) == "number" and row[3] > 0 then
+						local dir = row[2]
+						if dir.Magnitude > 1e-4 then
+							local unitDir = dir.Unit
+							local flyDur = row[3] / speed
+							activeProjectiles[{}] = {
+								id            = "spine:" .. tostring(rIdx) .. ":" .. tostring(startSrv),
+								shooter       = handle,
+								weaponId      = "AntlerVolley",
+								origin        = row[1],
+								vel           = unitDir * speed,
+								gravity       = 0,
+								bornAt        = localBorn,
+								expiresAt     = localBorn + flyDur + 0.12,
+								unblockable   = false,
+								serverSynced  = true,
+								attackCastKey = castKey,
+							}
+						end
+					end
+				end
+			end
+			return
+		end
+
+		if evName == "RednoseBeam" and S.parry.parryAoE then
+			-- Verified RednoseFXClient:20-26, 456-461, 475-565, 822-827:
+			-- sweeps from t0+1.15 to t0+2.45 across v2 in [-0.6, +0.6] via CFrame.fromAxisAngle(Y, -v2) * look * 22.
+			local handle = resolveMobHandle(args[1]) or args[1]
+			local t0Srv, center, lookVec = args[2], args[3], args[4]
+			if actorAllowed(handle) and type(t0Srv) == "number" and typeof(center) == "Vector3" and typeof(lookVec) == "Vector3" then
+				local flatLook = Vector3.new(lookVec.X, 0, lookVec.Z)
+				if flatLook.Magnitude > 1e-4 then
+					flatLook = flatLook.Unit
+					local start = serverTimeToLocal(t0Srv + 1.15)
+					local finish = serverTimeToLocal(t0Srv + 2.45)
+					local yaw = math.atan2(flatLook.X, flatLook.Z) + 0.6
+					local sweep = {
+						center = center,
+						yaw    = yaw,
+						speed  = -1.2 / 1.30,
+						start  = start,
+						finish = finish,
+						inner  = 0.01,
+						outer  = 25.5,
+						thick  = 2.6,
+						onPath = false,
+					}
+					cancelAttackerThreats(handle, nil, "REDNOSE_BEAM")
+					local hrpB = getHRP()
+					local hit = hrpB and sweepDeadline(sweep, hrpB.Position, now) or nil
+					sweep.onPath = not not hit
+					enqueueThreat({
+						attacker      = handle,
+						source        = "GuidingLight",
+						geoSource     = "REDNOSE_BEAM",
+						fixedOriginCF = CFrame.new(center),
+						geo           = { shape = "circle", range = 25.5, offset = 0, ignoreY = true },
+						sweep         = sweep,
+						hitAt         = hit or finish,
+						unblockable   = true,
+						preferDodge   = false,
+						unparryable   = false,
+						anyFacing     = true,
+						serverSynced  = true,
+					})
+				end
+			end
+			return
+		end
+
+		if evName == "RednoseBeamEnd" then
+			local handle = resolveMobHandle(args[1]) or args[1]
+			if handle then
+				cancelAttackerThreats(handle, evName, "REDNOSE_BEAM")
 			end
 			return
 		end
@@ -11301,7 +11968,23 @@ do (function()
 		local now = os.clock()
 
 		if blockingActive and now >= blockReleaseAt then
-			releaseBlock()
+			local ccRel = getCombatConsts()
+			local chainRef = (lastParryHitAt > 0) and lastParryHitAt or lastParryAt
+			local nextChainAt = nil
+			for _, q in ipairs(queue) do
+				if not q.handled and q.chainMulti == true and q.attacker == lastParryAttacker
+					and not q.noAutoParry and not q.unparryable and not q.jumpOnly and not q.deathblow then
+					local aWin = q.autoParryWin or ccRel.autoParry
+					if q.hitAt >= (now - 0.02) and q.hitAt <= (chainRef + aWin) and (not nextChainAt or q.hitAt < nextChainAt) then
+						nextChainAt = q.hitAt
+					end
+				end
+			end
+			if nextChainAt then
+				blockReleaseAt = math.max(blockReleaseAt, nextChainAt + 0.10)
+			else
+				releaseBlock()
+			end
 		end
 		if activeClash and activeClashEndsAt > 0 and now > activeClashEndsAt then
 			activeClash = false
@@ -11367,8 +12050,9 @@ do (function()
 						unblockable    = ch.unblockable == true,
 						unparryable    = ch.unparryable == true,
 					})
-					-- enqueueThreat does not copy the live trace. Keep it only for Floor 1.
-					if queued and floorOneChargeActor(handle:GetAttribute("MobId")) then
+					-- enqueueThreat does not copy the live trace. Keep it for Floor 1 and Floor 35 charge actors.
+					local chargeMobId = handle:GetAttribute("MobId")
+					if queued and (floorOneChargeActor(chargeMobId) or floor35Actor(chargeMobId)) then
 						queued.chargeRec, queued.chargeOnCourse = ch, true
 					end
 					ch.pendingThreat = queued
@@ -11390,11 +12074,14 @@ do (function()
 			elseif now >= (wh.nextTickAt - whirlLead) and wh.nextTickAt <= wh.endsAt then
 				local tickAt = wh.nextTickAt
 				wh.nextTickAt = tickAt + wh.again
+				local tickGeo = wh.coneAngle
+					and { shape = "cone", range = wh.radius, angle = wh.coneAngle, offset = 0, ignoreY = true }
+					or { shape = "circle", range = wh.radius, offset = 0, ignoreY = true }
 				enqueueThreat({
 					attacker     = handle,
 					source       = wh.source,
-					geoSource    = "BOSS_WHIRL_TICK",
-					geo          = { shape = "circle", range = wh.radius, offset = 0, ignoreY = true },
+					geoSource    = wh.geoSource or "BOSS_WHIRL_TICK",
+					geo          = tickGeo,
 					hitAt        = tickAt,
 					serverSynced = wh.serverSynced,
 					relentless   = true,
@@ -11410,18 +12097,26 @@ do (function()
 		for id, proj in pairs(activeProjectiles) do
 			if now >= proj.expiresAt then
 				activeProjectiles[id] = nil
-			elseif now >= proj.bornAt then
-				if proj.returnToActor and not proj.returnLocked then
+			elseif now >= proj.bornAt or ((not proj.returnToActor) and (proj.bornAt - now) <= projCommitWin) then
+				if proj.returnToActor and not proj.returnLocked and now >= proj.bornAt then
 					proj.returnLocked = true
 					local acf = getActorCF(proj.returnToActor)
 					if acf and (acf.Position - proj.origin).Magnitude > 1 then
 						proj.vel = (acf.Position - proj.origin) / math.max(proj.returnDur or 0.15, 0.05)
 					end
 				end
-				local elapsed = math.max(0, now - proj.bornAt)
-				local pNow = proj.origin + proj.vel * elapsed + Vector3.new(0, -0.5 * proj.gravity * elapsed * elapsed, 0)
-				local vNow = proj.vel + Vector3.new(0, -proj.gravity * elapsed, 0)
-				local ttc = computeBallisticTTC(pNow, vNow, proj.gravity, 2.0, hrp.Position, hrp.AssemblyLinearVelocity, 2.6, 1.8)
+				local dtLead = math.max(0, proj.bornAt - now)
+				local ttc
+				if dtLead > 0 then
+					local pTarget = hrp.Position + hrp.AssemblyLinearVelocity * dtLead
+					local ttcAfter = computeBallisticTTC(proj.origin, proj.vel, proj.gravity, 2.0, pTarget, hrp.AssemblyLinearVelocity, 2.6, math.min(1.8, math.max(proj.expiresAt - proj.bornAt, 0.05)))
+					ttc = ttcAfter and (dtLead + ttcAfter) or nil
+				else
+					local elapsed = math.max(0, now - proj.bornAt)
+					local pNow = proj.origin + proj.vel * elapsed + Vector3.new(0, -0.5 * proj.gravity * elapsed * elapsed, 0)
+					local vNow = proj.vel + Vector3.new(0, -proj.gravity * elapsed, 0)
+					ttc = computeBallisticTTC(pNow, vNow, proj.gravity, 2.0, hrp.Position, hrp.AssemblyLinearVelocity, 2.6, 1.8)
+				end
 				if ttc and ttc <= projCommitWin and now + ttc <= proj.expiresAt then
 					enqueueThreat({
 						attacker      = proj.shooter,
@@ -11453,6 +12148,15 @@ do (function()
 					local hit = now <= old.sweep.finish and sweepDeadline(old.sweep, hrp.Position, now)
 					old.sweep.onPath = not not hit
 					old.hitAt = hit or old.sweep.finish
+				elseif old.crack and not old.handled then
+					local hit = now <= old.crack.finish and evalCrackDeadline(old.crack, hrp.Position, 2.0)
+					old.crack.onPath = (hit ~= nil and hit >= now - 0.05)
+					old.hitAt = old.crack.onPath and hit or old.crack.finish
+				elseif old.axeFlight and not old.handled then
+					local retPos = (old.axeFlight.leg == "back" and old.axeFlight.handle) and (getActorCF(old.axeFlight.handle) and getActorCF(old.axeFlight.handle).Position or old.axeFlight.startPos) or nil
+					local hit = now <= old.axeFlight.finish and evalAxeTossDeadline(old.axeFlight, hrp.Position, now, 2.0, retPos)
+					old.axeFlight.onPath = (hit ~= nil and hit >= now - 0.05)
+					old.hitAt = old.axeFlight.onPath and hit or old.axeFlight.finish
 				end
 				if old.handled or old.hitAt < (now - 0.12) then
 					if not old.handled then
@@ -11471,6 +12175,11 @@ do (function()
 				if item.skillAlwaysAwaitMotion or ((tonumber(item.skillFirstAt) or 0) >= (parryOpenWindow + pingComp * 0.5 + 0.12)) then
 					item.hitAt = math.max(item.hitAt, now + parryOpenWindow + 0.04)
 				end
+			elseif item.whirlSweep and not item.handled then
+				local acfW = getActorCF(item.attacker) or item.fixedOriginCF
+				if acfW then
+					item.hitAt = item.whirlSweep.startAt + whirlSweepOffset(item.whirlSweep.sweep, acfW, hrp.Position)
+				end
 			elseif item.ringSpeed and item.ringStartAt and item.fixedOriginCF then
 				local dRing = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(item.fixedOriginCF.Position.X, 0, item.fixedOriginCF.Position.Z)).Magnitude
 				if item.lifePath then
@@ -11486,10 +12195,18 @@ do (function()
 				item.hitAt = item.waveStartAt + math.max((dWave - (item.waveFrom or 0)) / math.max(item.waveSpeed, 1), 0)
 			elseif item.projectile and not item.handled then
 				local proj = item.projectile
-				local t = math.max(0, now - proj.bornAt)
-				local pos = proj.origin + proj.vel * t + Vector3.new(0, -0.5 * proj.gravity * t * t, 0)
-				local vel = proj.vel + Vector3.new(0, -proj.gravity * t, 0)
-				local remaining = computeBallisticTTC(pos, vel, proj.gravity, 2.0, hrp.Position, hrp.AssemblyLinearVelocity, 2.6, proj.expiresAt - now)
+				local dtLead = math.max(0, proj.bornAt - now)
+				local remaining
+				if dtLead > 0 then
+					local pTarget = hrp.Position + hrp.AssemblyLinearVelocity * dtLead
+					local remAfter = computeBallisticTTC(proj.origin, proj.vel, proj.gravity, 2.0, pTarget, hrp.AssemblyLinearVelocity, 2.6, math.max(proj.expiresAt - proj.bornAt, 0.05))
+					remaining = remAfter and (dtLead + remAfter) or nil
+				else
+					local t = math.max(0, now - proj.bornAt)
+					local pos = proj.origin + proj.vel * t + Vector3.new(0, -0.5 * proj.gravity * t * t, 0)
+					local vel = proj.vel + Vector3.new(0, -proj.gravity * t, 0)
+					remaining = computeBallisticTTC(pos, vel, proj.gravity, 2.0, hrp.Position, hrp.AssemblyLinearVelocity, 2.6, proj.expiresAt - now)
+				end
 				item.onTrajectory = now <= proj.expiresAt and remaining ~= nil
 				if item.onTrajectory and remaining > 0 then
 					item.hitAt = now + remaining
