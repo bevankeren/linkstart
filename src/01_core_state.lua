@@ -124,22 +124,27 @@ end
 -- ============================================================================
 do
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1",  version = nil, updated = "2026-12-19T03:52:33.068Z" }, -- Verified Patch 3.3 (Christmas Event) publish timestamp via MarketplaceService
-		[79696697291467]  = { floor = "Floor 2",  version = nil, updated = "2026-12-19T03:50:52.893Z" }, -- Verified Patch 3.3 publish timestamp via MarketplaceService
-		[95274786237968]  = { floor = "Floor 3",  version = nil, updated = "2026-12-19T03:51:14.076Z" }, -- Verified Patch 3.3 publish timestamp via MarketplaceService
-		[79592993776638]  = { floor = "Floor 4",  version = nil, updated = nil },                        -- Closed / unverified PlaceVersion
-		[111863299469979] = { floor = "Floor 35", version = 762, updated = "2026-12-19T03:52:33.538Z" }, -- Verified live on Floor 35 Myujen (PlaceVersion 762)
+		[126607615038559] = { floor = "Floor 1",  version = 4991, patch = "3.3: Christmas Event" }, -- Verified live on Floor 1 (PlaceVersion 4991)
+		[79696697291467]  = { floor = "Floor 2",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
+		[95274786237968]  = { floor = "Floor 3",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
+		[79592993776638]  = { floor = "Floor 4",  version = nil,  patch = nil },                    -- Closed / unverified PlaceVersion
+		[111863299469979] = { floor = "Floor 35", version = 762,  patch = "3.3: Christmas Event" }, -- Verified live on Floor 35 Myujen (PlaceVersion 762)
 	}
 
 	local curPlaceId = game.PlaceId
 	local curVersion = game.PlaceVersion
 	local entry = SUPPORTED_PLACE_VERSIONS[curPlaceId]
 	local versionOk = (entry ~= nil and entry.version ~= nil and curVersion == entry.version)
-	if not versionOk and entry ~= nil and entry.version == nil and entry.updated ~= nil then
-		local okMs, ms = pcall(game.GetService, game, "MarketplaceService")
-		if okMs and ms then
-			local okInfo, info = pcall(ms.GetProductInfo, ms, curPlaceId)
-			if okInfo and type(info) == "table" and info.Updated == entry.updated then
+	if not versionOk and entry ~= nil and entry.version == nil and entry.patch ~= nil then
+		-- MarketplaceService:GetProductInfo().Updated drifts with current UTC on active places, so compare UpdateLog.latest() when PlaceVersion isn't pinned.
+		local okUl, ulMod = pcall(function()
+			local shared = ReplicatedStorage:FindFirstChild("Shared")
+			local ul = shared and shared:FindFirstChild("UpdateLog")
+			return ul and require(ul) or nil
+		end)
+		if okUl and type(ulMod) == "table" and type(ulMod.latest) == "function" then
+			local okLat, lat = pcall(ulMod.latest)
+			if okLat and lat == entry.patch then
 				versionOk = true
 			end
 		end
@@ -154,7 +159,7 @@ do
 			curVal    = "v" .. tostring(curVersion)
 			badgeStr  = "UNKNOWN!"
 			bodyStr   = "This place isn't on our tested list yet. Features might act weird or break — enter at your own risk!"
-		elseif entry.version == nil and entry.updated == nil then
+		elseif entry.version == nil and entry.patch == nil then
 			titleStr  = "Whoa! " .. entry.floor .. " Is Unchecked"
 			placeVal  = entry.floor
 			testedVal = "Unchecked"
@@ -164,7 +169,7 @@ do
 		else
 			titleStr  = "Whoa! " .. entry.floor .. " Just Updated"
 			placeVal  = entry.floor
-			testedVal = entry.version ~= nil and ("v" .. tostring(entry.version)) or "Patch 3.3"
+			testedVal = entry.version ~= nil and ("v" .. tostring(entry.version)) or tostring(entry.patch)
 			curVal    = "v" .. tostring(curVersion)
 			badgeStr  = "UNTESTED!"
 			bodyStr   = "The game just pushed a fresh patch and nobody has playtested it yet. Bugs might pop up — enter at your own risk!"
@@ -510,7 +515,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "3.9",
+	Version        = "4.0",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,

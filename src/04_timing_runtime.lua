@@ -3177,8 +3177,9 @@ do (function()
 
 			if atk and clip and type(clip.impact) == "table" and #clip.impact > 1 and not (atk.hits > 1 and atk.interval > 0) then
 				local firstImp = tonumber(clip.impact[1]) or (clip.windup > 0 and clip.windup or totalWindup)
+				local pace = (tonumber(atk.pace) and tonumber(atk.pace) > 0) and tonumber(atk.pace) or 1
 				for hIdx, impT in ipairs(clip.impact) do
-					local delta = math.max((tonumber(impT) or firstImp) - firstImp, 0)
+					local delta = math.max(((tonumber(impT) or firstImp) - firstImp) / pace, 0)
 					enqueueThreat({
 						phase = atk and atk.phase,
 						attacker     = handle,

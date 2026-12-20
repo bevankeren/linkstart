@@ -854,6 +854,7 @@ do (function()
 									top            = tonumber(a.top) or 0,
 									swing          = type(a.swing) == "table" and a.swing or nil,
 									clipAs         = a.clipAs,
+									pace           = (tonumber(a.pace) and tonumber(a.pace) > 0) and tonumber(a.pace) or 1,
 									autoParry      = tonumber(a.autoParry) or nil,
 									lateGrace      = tonumber(a.lateGrace) or 0,
 									atLeft         = atLeftVal,
