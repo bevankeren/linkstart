@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "5.4",
+	Version        = "5.5",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -27924,7 +27924,7 @@ do
 end
 
 -- ============================================================================
--- FLUFFY (LINK START) — 10 UI BUILDER (OVERHAULED ICONRAIL + SUBTABS + MANAGERS)
+-- FLUFFY (LINK START) — 10 UI BUILDER
 -- ============================================================================
 do (function()
 	_G.__ClientPreUIId = type(getthreadidentity) == "function" and getthreadidentity() or -1
@@ -28550,7 +28550,7 @@ do (function()
 
 			local tgLevel = gbL:AddToggle("LevelEnabled", {
 				Text = "Auto Leveling", Default = S.level.enabled,
-				Tooltip = "Built-in: Auto Parry always ON, independent Behind/Orbit/Front positioning, Daily Board, safe HP retreat, auto heal & XP/min quests",
+				Tooltip = "Auto quests, mobs, stats and Daily Board with parry enabled",
 				Callback = function(v)
 					S.level.enabled = v
 					if v then
@@ -28758,7 +28758,7 @@ do (function()
 
 			local tgParry = gbL:AddToggle("ParryEnabled", {
 				Text = "Auto Parry", Default = S.parry.enabled,
-				Tooltip = "Built-in: feint cancel, zero-dmg roar skip, unblockable dodge, clash/pin, ping comp, all anims & always-on v5 telemetry (forced ON during Auto Leveling)",
+				Tooltip = "Parries, dodges unblockables, handles clashes and ping timing",
 				Callback = function(v)
 					if (not v) and S.level and S.level.enabled then
 						S.parry.enabled = true
@@ -28979,7 +28979,7 @@ do (function()
 
 			gbL:AddToggle("BlatantRollSnap", {
 				Text = "Roll & Knockback Snap", Default = S.blatant.rollKnockSnap ~= false,
-				Tooltip = "Zero-latency CombatEvent Dodge / AirDash / PhantomStep / FinisherKnock micro-snap + burst catch-up",
+				Tooltip = "Snaps behind target on dodge, dash or knockback",
 				Callback = function(v) S.blatant.rollKnockSnap = v end,
 			})
 			gbL:AddToggle("BlatantAutoAttack", {
@@ -29847,7 +29847,7 @@ do (function()
 		end
 
 		-- ====================================================================
-		-- 5A. WORLD -> FISHING (100% PERFECT CATCH, COOKING & DISCORD WEBHOOK)
+		-- 5A. WORLD -> FISHING
 		-- ====================================================================
 		do
 			local tab = modFishing:AddSubTab("Fishing", "fish", "100% Perfect Catch, underground safe fish, cooking & webhook")
@@ -30048,7 +30048,7 @@ do (function()
 		end
 
 		-- ====================================================================
-		-- 6. WORLD -> TRAVEL (HARDENED TERRAIN-HUGGING SMOOTH GLIDE)
+		-- 6. WORLD -> TRAVEL
 		-- ====================================================================
 		do
 			local tab = modTravel:AddSubTab("Travel", "compass", "Zones, floor gates & server")
@@ -30503,7 +30503,7 @@ do (function()
 			})
 			depLp:AddToggle("PerfFpsCap", {
 				Text = "Auto FPS Cap", Default = S.perf.fpsCapEnabled,
-				Tooltip = "Caps background windows to save CPU while keeping >= 15 FPS for 100% Perfect fishing",
+				Tooltip = "Caps unfocused windows while keeping >= 15 FPS for fishing",
 				Callback = function(v) S.perf.fpsCapEnabled = v; touchPerf() end,
 			})
 			depLp:AddSlider("PerfFpsBg", {
