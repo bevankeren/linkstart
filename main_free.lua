@@ -503,8 +503,8 @@ end
 local Library, ThemeManager, SaveManager
 do
 	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
-	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/ece59ff/"
-	local LIB_REV  = "ece59ff"
+	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/ee2eb62/"
+	local LIB_REV  = "ee2eb62"
 	local LIB_URL  = LIB_PIN .. "Library.lua"
 	local TM_URL   = LIB_PIN .. "addons/ThemeManager.lua"
 	local SM_URL   = LIB_PIN .. "addons/SaveManager.lua"
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "5.5",
+	Version        = "5.6",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -28290,19 +28290,21 @@ do (function()
 			})
 		end
 
-		local modFarm      = catMain:AddTab({ Name = "Farm",      Icon = "sword" })
-		local modBoss      = catMain:AddTab({ Name = "Boss",      Icon = "skull" })
-		local modParry     = catMain:AddTab({ Name = "Parry",     Icon = "shield" })
-		local modBlatant   = catMain:AddTab({ Name = "PvP",       Icon = "zap" })
-		local modMining    = catMain:AddTab({ Name = "Mining",    Icon = "pickaxe" })
-		local modLumber    = catMain:AddTab({ Name = "Lumbering", Icon = "axe" })
-		local modFishing   = catMain:AddTab({ Name = "Fishing",   Icon = "fish" })
-		local modTaming    = catMain:AddTab({ Name = "Taming",    Icon = "heart" })
-		local modTravel    = catMain:AddTab({ Name = "Travel",    Icon = "compass" })
-		local modCharacter = catMain:AddTab({ Name = "Character", Icon = "user" })
-		local modEsp       = catMain:AddTab({ Name = "ESP",       Icon = "eye" })
-		local modMisc      = catMain:AddTab({ Name = "Misc",      Icon = "wrench" })
-		local modSettings  = catOther:AddTab({ Name = "Settings", Icon = "settings" })
+		local modFarmRoot  = catMain:AddTab({ Name = "Farm",        Icon = "swords" })
+		local modFarm      = (type(modFarmRoot.AddSidebarTab) == "function") and modFarmRoot:AddSidebarTab({ Name = "Farm", Icon = "list" }) or modFarmRoot
+		local modBoss      = (type(modFarmRoot.AddSidebarTab) == "function") and modFarmRoot:AddSidebarTab({ Name = "Boss", Icon = "skull" }) or catMain:AddTab({ Name = "Boss", Icon = "skull" })
+		local modParry     = catMain:AddTab({ Name = "Parry",       Icon = "shield" })
+		local modBlatant   = catMain:AddTab({ Name = "PvP",         Icon = "zap" })
+		local modLifeRoot  = catMain:AddTab({ Name = "Life Skills", Icon = "pickaxe" })
+		local modMining    = (type(modLifeRoot.AddSidebarTab) == "function") and modLifeRoot:AddSidebarTab({ Name = "Mining",    Icon = "pickaxe" }) or catMain:AddTab({ Name = "Mining",    Icon = "pickaxe" })
+		local modLumber    = (type(modLifeRoot.AddSidebarTab) == "function") and modLifeRoot:AddSidebarTab({ Name = "Lumbering", Icon = "axe" })     or catMain:AddTab({ Name = "Lumbering", Icon = "axe" })
+		local modFishing   = (type(modLifeRoot.AddSidebarTab) == "function") and modLifeRoot:AddSidebarTab({ Name = "Fishing",   Icon = "fish" })    or catMain:AddTab({ Name = "Fishing",   Icon = "fish" })
+		local modTaming    = (type(modLifeRoot.AddSidebarTab) == "function") and modLifeRoot:AddSidebarTab({ Name = "Taming",    Icon = "heart" })   or catMain:AddTab({ Name = "Taming",    Icon = "heart" })
+		local modTravel    = catMain:AddTab({ Name = "Travel",      Icon = "compass" })
+		local modCharacter = catMain:AddTab({ Name = "Character",   Icon = "user" })
+		local modEsp       = catMain:AddTab({ Name = "ESP",         Icon = "eye" })
+		local modMisc      = catMain:AddTab({ Name = "Misc",        Icon = "wrench" })
+		local modSettings  = catOther:AddTab({ Name = "Settings",   Icon = "settings" })
 
 		local isFreeFloorLocked = (ClientCtx.IsFreeFloorLocked == true)
 		local FREE_FLOOR_MSG = ClientCtx.FreeFloorMsg or "Floor 2 and 3 are premium exclusive"
