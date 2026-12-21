@@ -503,8 +503,8 @@ end
 local Library, ThemeManager, SaveManager
 do
 	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
-	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/826ea5c/"
-	local LIB_REV  = "826ea5c"
+	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/3f69bc6/"
+	local LIB_REV  = "3f69bc6"
 	local LIB_URL  = LIB_PIN .. "Library.lua"
 	local TM_URL   = LIB_PIN .. "addons/ThemeManager.lua"
 	local SM_URL   = LIB_PIN .. "addons/SaveManager.lua"
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "4.4",
+	Version        = "4.5",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
