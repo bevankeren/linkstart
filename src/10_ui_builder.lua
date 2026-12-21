@@ -365,11 +365,19 @@ do (function()
 			})
 		end
 
-		local modCombat   = catMain:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, floor boss & auto parry" })
-		local modBlatant  = catMain:AddTab({ Name = "Blatant",  Icon = "zap",      Description = "1:1 PvP back-latch, roll/knock snap & auto-claim" })
-		local modWorld    = catMain:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })
-		local modPlayer   = catMain:AddTab({ Name = "Player",   Icon = "user",     Description = "Character, safety guards & ESP visuals" })
-		local modSettings = catOther:AddTab({ Name = "Settings", Icon = "settings", Description = "Interface, low-power, themes & configs" })
+		local modFarm      = catMain:AddTab({ Name = "Farm",      Icon = "sword" })
+		local modBoss      = catMain:AddTab({ Name = "Boss",      Icon = "skull" })
+		local modParry     = catMain:AddTab({ Name = "Parry",     Icon = "shield" })
+		local modBlatant   = catMain:AddTab({ Name = "PvP",       Icon = "zap" })
+		local modMining    = catMain:AddTab({ Name = "Mining",    Icon = "pickaxe" })
+		local modLumber    = catMain:AddTab({ Name = "Lumbering", Icon = "axe" })
+		local modFishing   = catMain:AddTab({ Name = "Fishing",   Icon = "fish" })
+		local modTaming    = catMain:AddTab({ Name = "Taming",    Icon = "heart" })
+		local modTravel    = catMain:AddTab({ Name = "Travel",    Icon = "compass" })
+		local modCharacter = catMain:AddTab({ Name = "Character", Icon = "user" })
+		local modEsp       = catMain:AddTab({ Name = "ESP",       Icon = "eye" })
+		local modMisc      = catMain:AddTab({ Name = "Misc",      Icon = "wrench" })
+		local modSettings  = catOther:AddTab({ Name = "Settings", Icon = "settings" })
 
 		local isFreeFloorLocked = (ClientCtx.IsFreeFloorLocked == true)
 		local FREE_FLOOR_MSG = ClientCtx.FreeFloorMsg or "Floor 2 and 3 are premium exclusive"
@@ -503,18 +511,26 @@ do (function()
 		end
 
 		if isFreeFloorLocked then
-			modCombat   = wrapFreeFloorModule(modCombat,   { Farm = true })
-			modBlatant  = wrapFreeFloorModule(modBlatant,  {})
-			modWorld    = wrapFreeFloorModule(modWorld,    {})
-			modPlayer   = wrapFreeFloorModule(modPlayer,   {})
-			modSettings = wrapFreeFloorModule(modSettings, { General = true, ["Themes & Configs"] = true })
+			modFarm      = wrapFreeFloorModule(modFarm,      { Farm = true })
+			modBoss      = wrapFreeFloorModule(modBoss,      {})
+			modParry     = wrapFreeFloorModule(modParry,     {})
+			modBlatant   = wrapFreeFloorModule(modBlatant,   {})
+			modMining    = wrapFreeFloorModule(modMining,    {})
+			modLumber    = wrapFreeFloorModule(modLumber,    {})
+			modFishing   = wrapFreeFloorModule(modFishing,   {})
+			modTaming    = wrapFreeFloorModule(modTaming,    {})
+			modTravel    = wrapFreeFloorModule(modTravel,    {})
+			modCharacter = wrapFreeFloorModule(modCharacter, {})
+			modEsp       = wrapFreeFloorModule(modEsp,       {})
+			modMisc      = wrapFreeFloorModule(modMisc,      {})
+			modSettings  = wrapFreeFloorModule(modSettings,  { General = true, ["Themes & Configs"] = true })
 		end
 
 		-- ====================================================================
 		-- 1. COMBAT -> FARM
 		-- ====================================================================
 		do
-			local tab = modCombat:AddSubTab("Farm", "sword", "Mob targeting, positioning & rotation")
+			local tab = modFarm:AddSubTab("Farm", "sword", "Mob targeting, positioning & rotation")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Target & Position", IconName = "crosshair", Description = "Target filter, spawn zones & engage range" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Attack & Skills",   IconName = "flame",     Description = "Combo chain, loot pickup & skill rotation" })
 
@@ -603,7 +619,7 @@ do (function()
 		-- 1B. COMBAT -> LEVELING (SMART QUESTS + LEVEL-MATCHED MOBS + DAILY + STATS)
 		-- ====================================================================
 		do
-			local tab = modCombat:AddSubTab("Leveling", "trending-up", "Auto leveling: smart quests, XP mobs & stats")
+			local tab = modFarm:AddSubTab("Leveling", "trending-up", "Auto leveling: smart quests, XP mobs & stats")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Leveling", IconName = "sparkles", Description = "Quests, XP mobs, stat allocation & restock" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Live Progress", IconName = "activity", Description = "Current task, XP/hr & milestone points" })
 
@@ -732,7 +748,7 @@ do (function()
 		-- 1C. COMBAT -> BOSS (AUTO FLOOR BOSS — COURAGE-STYLE CLEAN UX)
 		-- ====================================================================
 		do
-			local tab = modCombat:AddSubTab("Boss", "skull", "Auto floor boss: travel, enter, behind-attach, AoE evade & survival")
+			local tab = modBoss:AddSubTab("Boss", "skull", "Auto floor boss: travel, enter, behind-attach, AoE evade & survival")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Floor Boss",  IconName = "skull",        Description = "Automated floor boss runner & loop" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Survival & Status", IconName = "heart-pulse", Description = "Back-off healing thresholds & live telemetry" })
 
@@ -811,7 +827,7 @@ do (function()
 		-- 2. COMBAT -> PARRY (CLEAN UX — ALL SMART ENGINE DEFENSES BUILT IN)
 		-- ====================================================================
 		do
-			local tab = modCombat:AddSubTab("Parry", "shield", "Auto parry, dodge & hitboxes")
+			local tab = modParry:AddSubTab("Parry", "shield", "Auto parry, dodge & hitboxes")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Defense",        IconName = "shield-check",       Description = "Smart parry, unblockable dodge & clash" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Timing & Debug", IconName = "sliders-horizontal", Description = "Detection radius, timing lead & telemetry" })
 
@@ -1685,7 +1701,7 @@ do (function()
 		-- 5. WORLD -> MINING & MARKET (CLEAN AUTO MINE, ORE ESP & BAZAAR)
 		-- ====================================================================
 		do
-			local tab = modWorld:AddSubTab("Mining & Market", "pickaxe", "Danger-aware Auto Mine, Ore ESP & Bazaar selling")
+			local tab = modMining:AddSubTab("Mining & Market", "pickaxe", "Danger-aware Auto Mine, Ore ESP & Bazaar selling")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Mine",    IconName = "pickaxe", Description = "Smart vein priority, aggro evasion & built-in tool/patrol" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "ESP & Market", IconName = "coins",   Description = "Red Iron / Iron Ore ESP & automated Bazaar selling" })
 
@@ -1812,7 +1828,7 @@ do (function()
 		-- 5L. WORLD -> LUMBERING (ADAPTIVE AUTO CHOP, TREE ESP & BAZAAR WOOD)
 		-- ====================================================================
 		do
-			local tab = modWorld:AddSubTab("Lumbering", "axe", "Adaptive Auto Chop, Tree ESP & Bazaar wood selling")
+			local tab = modLumber:AddSubTab("Lumbering", "axe", "Adaptive Auto Chop, Tree ESP & Bazaar wood selling")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Chop",        IconName = "axe",   Description = "Smart tree adaptation, SpiritTree skip, anti-stuck patrol & aggro evade" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Tree ESP & Market", IconName = "coins", Description = "Logs/Bark ESP & automated Bazaar wood selling" })
 
@@ -1909,7 +1925,7 @@ do (function()
 		-- 5A. WORLD -> FISHING (100% PERFECT CATCH, COOKING & DISCORD WEBHOOK)
 		-- ====================================================================
 		do
-			local tab = modWorld:AddSubTab("Fishing", "fish", "100% Perfect Catch, underground safe fish, cooking & webhook")
+			local tab = modFishing:AddSubTab("Fishing", "fish", "100% Perfect Catch, underground safe fish, cooking & webhook")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Fish & Prep",    IconName = "fish", Description = "Cast, hook, perfect reel, underground & cooking" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Webhook & Telemetry", IconName = "bell", Description = "Discord catch alerts, water travel & session" })
 
@@ -2024,7 +2040,7 @@ do (function()
 		-- 5B. WORLD -> TAMING (AUTO PATROL, TRUST APPROACH & PERFECT FEED)
 		-- ====================================================================
 		do
-			local tab = modWorld:AddSubTab("Taming", "heart", "Auto patrol tameable mobs & perfect feed")
+			local tab = modTaming:AddSubTab("Taming", "heart", "Auto patrol tameable mobs & perfect feed")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Tame Patrol",      IconName = "paw-print", Description = "Patrol mobs, Befriend roll & approach" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Feed, Mounts & Status", IconName = "utensils",  Description = "Perfect feed timing & patrol stats" })
 
@@ -2110,7 +2126,7 @@ do (function()
 		-- 6. WORLD -> TRAVEL (HARDENED TERRAIN-HUGGING SMOOTH GLIDE)
 		-- ====================================================================
 		do
-			local tab = modWorld:AddSubTab("Travel", "compass", "Zones, floor gates & server")
+			local tab = modTravel:AddSubTab("Travel", "compass", "Zones, floor gates & server")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Destinations",   IconName = "map-pin",    Description = "Spawn zones, floor gates & landmarks" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Glide & Server", IconName = "navigation", Description = "Terrain glide speed & server hopping" })
 
@@ -2191,7 +2207,7 @@ do (function()
 		-- 7. PLAYER -> CHARACTER (SAFE ANTI-AFK BUILT IN)
 		-- ====================================================================
 		do
-			local tab = modPlayer:AddSubTab("Character", "user", "Movement, survival & camera")
+			local tab = modCharacter:AddSubTab("Character", "user", "Movement, survival & camera")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Survival & Movement", IconName = "footprints", Description = "Sprint, auto-heal & movement helpers" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Camera & Lighting",   IconName = "sun",        Description = "Visibility, zoom unlock & field of view" })
 
@@ -2229,7 +2245,7 @@ do (function()
 		-- 8. PLAYER -> SAFETY (SERVERMOVE BACKOFF BUILT IN)
 		-- ====================================================================
 		do
-			local tab = modPlayer:AddSubTab("Safety", "shield-alert", "Staff guard, proximity & webhook")
+			local tab = modMisc:AddSubTab("Safety", "shield-alert", "Staff guard, proximity & webhook")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Guards",          IconName = "shield-alert", Description = "Staff watch, proximity pause & backoff" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Discord Webhook", IconName = "bell",         Description = "Safety & alert Discord notifications" })
 
@@ -2274,7 +2290,7 @@ do (function()
 		-- 9. PLAYER -> VISUALS (REWORKED ESP V2 + RADAR)
 		-- ====================================================================
 		do
-			local tab = modPlayer:AddSubTab("Visuals", "eye", "Modern pill ESP, resource highlights & 2D radar")
+			local tab = modEsp:AddSubTab("Visuals", "eye", "Modern pill ESP, resource highlights & 2D radar")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "World ESP",          IconName = "eye",   Description = "Master toggle, combat, resources & world markers" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Appearance & Radar", IconName = "radar", Description = "Visual style, distance, quick reset & minimap" })
 
