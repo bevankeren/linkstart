@@ -122,7 +122,53 @@ end
 -- Checks current game.PlaceVersion against the last verified build per PlaceId
 -- before loading BeverlyLIB, hooks, or any automation.
 -- ============================================================================
+local VERSION_CHECK_FLAG_DIR  = "Fluffy/linkstart"
+local VERSION_CHECK_FLAG_PATH = "Fluffy/linkstart/disable_version_check.txt"
+
+local function isVersionCheckDisabled()
+	local g = type(getgenv) == "function" and getgenv() or nil
+	if (type(g) == "table" and rawget(g, "LS_DISABLE_VERSION_CHECK") == true)
+		or rawget(_G, "__LS_DISABLE_VERSION_CHECK") == true
+	then
+		return true
+	end
+	if type(isfile) == "function" and type(readfile) == "function" then
+		local okHas, exists = pcall(isfile, VERSION_CHECK_FLAG_PATH)
+		if okHas and exists then
+			local okR, raw = pcall(readfile, VERSION_CHECK_FLAG_PATH)
+			if okR and type(raw) == "string" then
+				local trimmed = raw:gsub("%s+", "")
+				if trimmed == "1" or trimmed:lower() == "true" then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function setVersionCheckDisabled(disabled)
+	local flag = (disabled == true)
+	local g = type(getgenv) == "function" and getgenv() or nil
+	if type(g) == "table" then
+		g.LS_DISABLE_VERSION_CHECK = flag
+	end
+	_G.__LS_DISABLE_VERSION_CHECK = flag
+	if type(writefile) == "function" then
+		pcall(function()
+			if type(isfolder) == "function" and type(makefolder) == "function" then
+				if not isfolder("Fluffy") then makefolder("Fluffy") end
+				if not isfolder(VERSION_CHECK_FLAG_DIR) then makefolder(VERSION_CHECK_FLAG_DIR) end
+			end
+			writefile(VERSION_CHECK_FLAG_PATH, flag and "1" or "0")
+		end)
+	end
+end
+
 do
+	if isVersionCheckDisabled() then
+		warn(("[Fluffy LinkStart] Version check disabled by user setting | PlaceId %s | PlaceVersion v%s"):format(tostring(game.PlaceId), tostring(game.PlaceVersion)))
+	else
 	local SUPPORTED_PLACE_VERSIONS = {
 		[126607615038559] = { floor = "Floor 1",  version = 4991, patch = "3.3: Christmas Event" }, -- Verified live on Floor 1 (PlaceVersion 4991)
 		[79696697291467]  = { floor = "Floor 2",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
@@ -450,6 +496,7 @@ do
 			return
 		end
 	end
+	end
 end
 
 -- Load BeverlyLIB (Obsidian-Platinum overhaul), ThemeManager & SaveManager
@@ -515,12 +562,14 @@ do
 end
 
 local ClientCtx = {
-	Version        = "4.0",
+	Version        = "4.1",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
 	Unloaded       = false,
 	InstallLocked  = false,
+	isVersionCheckDisabled  = isVersionCheckDisabled,
+	setVersionCheckDisabled = setVersionCheckDisabled,
 	Connections    = {},
 	Threads        = {},
 	PendingTasks   = {},
@@ -958,12 +1007,13 @@ local S = {
 	},
 
 	ui = {
-		theme             = "Default",
-		tabLayout         = "Top",
-		notifySide        = "Right",
-		hideName          = false,
-		showIsland        = true,              -- Show minimized "Fluffy · Idle" top island pill when UI is hidden
-		glideSpeed        = 24,
+		theme               = "Default",
+		tabLayout           = "Top",
+		notifySide          = "Right",
+		hideName            = false,
+		showIsland          = true,              -- Show minimized "Fluffy · Idle" top island pill when UI is hidden
+		disableVersionCheck = isVersionCheckDisabled(),
+		glideSpeed          = 24,
 	},
 
 	chat = {
@@ -1006,6 +1056,21 @@ local S = {
 		syncAutoParry     = true,              -- Automatically enable Auto Parry when Blatant Player Attach turns ON
 	},
 
+	playerLock = {
+		enabled           = false,             -- Dedicated Player Target Lock (session-only, works on players unlike native NPC-only LockOn)
+		targetMode        = "Nearest to Crosshair", -- "Nearest to Crosshair" | "Nearest Player" | "Lowest HP" | "Selected Player"
+		selectedPlayer    = "",
+		lockCamera        = true,              -- Frame camera behind local player aimed at locked target
+		faceTarget        = true,              -- Rotate local HRP horizontally toward locked player (skipped while Blatant Attach is active)
+		showMarker        = true,              -- Rotating red diamond marker matching native LockOnMarker
+		stickyTarget      = true,              -- Keep locked until dead, left, out of range, or manually unlocked
+		ignoreFriends     = true,              -- Skip Roblox friends & Party members (unless active 1v1 DuelWith)
+		skipSafeZone      = false,             -- Optional SafeZone filter (off by default so any player in range can be locked)
+		maxRange          = 120,               -- Maximum lock range (studs, 20..250)
+		smoothness        = 12,                -- Camera lerp smoothness (4..30, matches native LockOn dt * 12)
+		lockHeightOffset  = 1.2,               -- Vertical aim offset on target torso/HRP (studs)
+	},
+
 	advEsp = {
 		enabled           = false,             -- Dedicated Blatant Advanced Player ESP (independent from regular Visuals ESP)
 		showCol           = true,              -- Show live replicated Gold / Col
@@ -1031,6 +1096,7 @@ do
 	ClientCtx.FreeFloorMsg = "Floor 2 and 3 are premium exclusive"
 	if ClientCtx.IsFreeFloorLocked then
 		if S.blatant then S.blatant.attachEnabled = false; S.blatant.autoAttack = false; S.blatant.autoHeavy = false; S.blatant.autoSkills = false end
+		if S.playerLock then S.playerLock.enabled = false end
 		if S.advEsp then S.advEsp.enabled = false; S.advEsp.bagSniffer = false end
 		if S.level then S.level.enabled = false; S.level.autoRestock = false; S.level.autoSellForRestock = false; S.level.includeBosses = false end
 		if S.boss then S.boss.enabled = false end
@@ -13578,6 +13644,359 @@ do (function()
 
 		firePvpOffenseStep(myChar, myHrp, tChar, tHrp, now)
 	end))
+
+	-- ========================================================================
+	-- DEDICATED PLAYER TARGET LOCK (native CombatClient.LockOn is NPC-only)
+	-- Verified against dump LockOn.luau:
+	--   * candidates() only iterates CollectionService:GetTagged("NPC")
+	--   * LockOnCamera calls module.clear() when PlayerOf.character(model) ~= nil
+	-- Mirrors native LockOn camera framing, horizontal facing & diamond marker
+	-- while targeting players with clean release/restore on unlock or unload.
+	-- ========================================================================
+	if type(S.playerLock) ~= "table" then
+		S.playerLock = {}
+	end
+
+	local PlayerLock = {
+		targetPlayer = nil,
+		targetChar   = nil,
+		targetName   = "None",
+		targetDist   = 0,
+		status       = "Idle",
+		weSetCam     = false,
+		markerGui    = nil,
+		markerRot    = 45,
+	}
+	ClientCtx.PlayerLock = PlayerLock
+
+	local LOCK_RENDER_NAME = "FluffyPlayerLockCamera"
+	local lockRayParams = RaycastParams.new()
+	lockRayParams.FilterType = Enum.RaycastFilterType.Exclude
+	lockRayParams.IgnoreWater = true
+
+	local function destroyLockMarker()
+		if PlayerLock.markerGui then
+			pcall(function() PlayerLock.markerGui:Destroy() end)
+			PlayerLock.markerGui = nil
+		end
+	end
+
+	local function ensureLockMarker(tChar)
+		if not S.playerLock.showMarker then
+			destroyLockMarker()
+			return nil
+		end
+		local aimPart = tChar:FindFirstChild("UpperTorso")
+			or tChar:FindFirstChild("Torso")
+			or tChar:FindFirstChild("HumanoidRootPart")
+		if not aimPart then
+			destroyLockMarker()
+			return nil
+		end
+		if PlayerLock.markerGui and PlayerLock.markerGui.Parent and PlayerLock.markerGui.Adornee == aimPart then
+			return PlayerLock.markerGui
+		end
+		destroyLockMarker()
+		local pg = LocalPlayer:FindFirstChild("PlayerGui")
+		if not pg then return nil end
+
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "FluffyPlayerLockMarker"
+		gui.Adornee = aimPart
+		gui.StudsOffsetWorldSpace = Vector3.new(0, tonumber(S.playerLock.lockHeightOffset) or 1.2, 0)
+		gui.Size = UDim2.fromOffset(56, 56)
+		gui.AlwaysOnTop = true
+		gui.ResetOnSpawn = false
+		gui:SetAttribute("FluffyOwner", "LinkStart")
+
+		local diamond = Instance.new("Frame")
+		diamond.Name = "Diamond"
+		diamond.AnchorPoint = Vector2.new(0.5, 0.5)
+		diamond.Position = UDim2.fromScale(0.5, 0.5)
+		diamond.Size = UDim2.fromOffset(34, 34)
+		diamond.Rotation = PlayerLock.markerRot
+		diamond.BackgroundTransparency = 1
+		diamond.Parent = gui
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(255, 80, 80)
+		stroke.Thickness = 2
+		stroke.Parent = diamond
+
+		local dot = Instance.new("Frame")
+		dot.Name = "Dot"
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.fromScale(0.5, 0.5)
+		dot.Size = UDim2.fromOffset(6, 6)
+		dot.Rotation = 45
+		dot.BorderSizePixel = 0
+		dot.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+		dot.Parent = gui
+
+		gui.Parent = pg
+		PlayerLock.markerGui = gui
+		return gui
+	end
+
+	local function restoreCameraIfOwned()
+		if PlayerLock.weSetCam then
+			PlayerLock.weSetCam = false
+			local cam = Workspace.CurrentCamera
+			if cam and cam.CameraType == Enum.CameraType.Scriptable then
+				cam.CameraType = Enum.CameraType.Custom
+			end
+		end
+	end
+
+	local function clearPlayerLock(reason)
+		PlayerLock.targetPlayer = nil
+		PlayerLock.targetChar = nil
+		PlayerLock.targetName = "None"
+		PlayerLock.targetDist = 0
+		PlayerLock.status = reason or "Idle"
+		destroyLockMarker()
+		restoreCameraIfOwned()
+	end
+	PlayerLock.clear = clearPlayerLock
+
+	local function isPlayerLockCandidate(pl, myHrp, maxR)
+		if not pl or pl == LocalPlayer or pl.Parent ~= Players then return false end
+		if pl:GetAttribute("DevHidden") == true or pl:GetAttribute("Invisible") == true then return false end
+		local ch = pl.Character
+		if not (ch and ch.Parent) then return false end
+		if CollectionService:HasTag(ch, "TownNPC") or ch:GetAttribute("Rider") ~= nil then return false end
+		local hum = getHum(ch)
+		local hrp = getHRP(ch)
+		if not (hum and hrp and hum.Health > 0 and hum:GetState() ~= Enum.HumanoidStateType.Dead) then return false end
+		if not isFiniteVec3(hrp.Position) then return false end
+		if myHrp and (hrp.Position - myHrp.Position).Magnitude > maxR then return false end
+
+		local myDuelUid = LocalPlayer:GetAttribute("DuelWith")
+		local isDuelOpponent = (type(myDuelUid) == "number" and myDuelUid == pl.UserId)
+		if not isDuelOpponent then
+			if isPartyMember(pl) then return false end
+			if S.playerLock.ignoreFriends ~= false and isFriendCached(pl.UserId) then return false end
+			if S.playerLock.skipSafeZone == true and isInsideSafeZone(hrp.Position) then return false end
+		end
+		return true
+	end
+
+	local function pickPlayerLockTarget(myHrp)
+		local cam = Workspace.CurrentCamera
+		local maxR = math.clamp(tonumber(S.playerLock.maxRange) or 120, 20, 250)
+		local mode = tostring(S.playerLock.targetMode or "Nearest to Crosshair")
+
+		if mode == "Selected Player" then
+			local rawSel = tostring(S.playerLock.selectedPlayer or "")
+			if rawSel ~= "" and rawSel ~= "(No Other Players)" then
+				local selName = rawSel:match("^([%w_]+)") or rawSel
+				local pl = Players:FindFirstChild(selName)
+				if pl and isPlayerLockCandidate(pl, myHrp, maxR * 1.25) then
+					return pl
+				end
+			end
+			return nil
+		end
+
+		if S.playerLock.stickyTarget ~= false and PlayerLock.targetPlayer then
+			if isPlayerLockCandidate(PlayerLock.targetPlayer, myHrp, maxR * 1.15) then
+				return PlayerLock.targetPlayer
+			end
+		end
+
+		local bestPl, bestScore = nil, -math.huge
+		local camPos = cam and cam.CFrame.Position or myHrp.Position
+		local camLook = cam and cam.CFrame.LookVector or myHrp.CFrame.LookVector
+
+		for _, pl in ipairs(Players:GetPlayers()) do
+			if isPlayerLockCandidate(pl, myHrp, maxR) then
+				local hrp = getHRP(pl.Character)
+				local hum = getHum(pl.Character)
+				local dist = (hrp.Position - myHrp.Position).Magnitude
+				local score
+				if mode == "Nearest Player" then
+					score = -dist
+				elseif mode == "Lowest HP" then
+					local hpFrac = (hum.MaxHealth > 0) and (hum.Health / hum.MaxHealth) or 1
+					score = -(hpFrac * 1000) - (dist * 0.1)
+				else
+					-- Nearest to Crosshair (matches native LockOn pickTarget dot/range balance)
+					local dir = hrp.Position - camPos
+					local dot = (dir.Magnitude > 0.01) and camLook:Dot(dir.Unit) or 0
+					score = (dot * 2.0) - math.min(dist / maxR, 1.0)
+				end
+				if score > bestScore then
+					bestScore = score
+					bestPl = pl
+				end
+			end
+		end
+		return bestPl
+	end
+
+	function PlayerLock.cycleTarget(dir)
+		local myChar = getChar()
+		local myHrp = myChar and getHRP(myChar)
+		if not myHrp then return nil end
+		local cam = Workspace.CurrentCamera
+		if not cam then return nil end
+		local maxR = math.clamp(tonumber(S.playerLock.maxRange) or 120, 20, 250)
+		local stepDir = (dir and dir < 0) and -1 or 1
+
+		local curPl = PlayerLock.targetPlayer
+		local curX = cam.ViewportSize.X * 0.5
+		if curPl and curPl.Character then
+			local chrp = getHRP(curPl.Character)
+			if chrp then
+				local vp = cam:WorldToViewportPoint(chrp.Position)
+				if vp.Z > 0 then curX = vp.X end
+			end
+		end
+
+		local bestNext, bestDist = nil, math.huge
+		local wrapPl, wrapDist = nil, -math.huge
+		for _, pl in ipairs(Players:GetPlayers()) do
+			if pl ~= curPl and isPlayerLockCandidate(pl, myHrp, maxR) then
+				local hrp = getHRP(pl.Character)
+				local vp = cam:WorldToViewportPoint(hrp.Position)
+				if vp.Z > 0 then
+					local dx = (vp.X - curX) * stepDir
+					if dx > 0 and dx < bestDist then
+						bestDist = dx
+						bestNext = pl
+					elseif dx <= 0 and (-dx) > wrapDist then
+						wrapDist = -dx
+						wrapPl = pl
+					end
+				end
+			end
+		end
+
+		local chosen = bestNext or wrapPl
+		if chosen and chosen.Character then
+			PlayerLock.targetPlayer = chosen
+			PlayerLock.targetChar = chosen.Character
+			PlayerLock.targetName = chosen.Name
+			ensureLockMarker(chosen.Character)
+			PlayerLock.status = ("Locked -> %s"):format(chosen.Name)
+		end
+		return chosen
+	end
+
+	local function isFreecamActive()
+		local fc = LS.ccMod("Freecam")
+		if type(fc) == "table" and type(fc.on) == "function" then
+			local ok, on = pcall(fc.on)
+			return ok and on == true
+		end
+		return false
+	end
+
+	local function stepPlayerLockCamera(dt)
+		if not isAliveEpoch() or S.playerLock.enabled ~= true then
+			if PlayerLock.targetPlayer or PlayerLock.markerGui or PlayerLock.weSetCam then
+				clearPlayerLock("Idle")
+			end
+			return
+		end
+		if LocalPlayer:GetAttribute("IntroPlaying") == true or isFreecamActive() then
+			clearPlayerLock("Paused (Cutscene/Freecam)")
+			return
+		end
+		local myChar = getChar()
+		local myHum = myChar and getHum(myChar)
+		local myHrp = myChar and getHRP(myChar)
+		if not (myChar and myHum and myHrp and myHum.Health > 0) then
+			clearPlayerLock("Waiting for character")
+			return
+		end
+
+		local targetPl = pickPlayerLockTarget(myHrp)
+		if not targetPl or not targetPl.Character then
+			clearPlayerLock("No player in range")
+			return
+		end
+		local tChar = targetPl.Character
+		local tHrp = getHRP(tChar)
+		if not tHrp then
+			clearPlayerLock("Target lost")
+			return
+		end
+
+		local dist = (tHrp.Position - myHrp.Position).Magnitude
+		PlayerLock.targetPlayer = targetPl
+		PlayerLock.targetChar = tChar
+		PlayerLock.targetName = targetPl.Name
+		PlayerLock.targetDist = dist
+		PlayerLock.status = ("Locked -> %s (%.0fst)"):format(targetPl.Name, dist)
+
+		local aimOffset = tonumber(S.playerLock.lockHeightOffset) or 1.2
+		local aimPos = tHrp.Position + Vector3.new(0, aimOffset, 0)
+		local flatDelta = Vector3.new(aimPos.X - myHrp.Position.X, 0, aimPos.Z - myHrp.Position.Z)
+		local flatUnit = (flatDelta.Magnitude >= 0.05) and flatDelta.Unit or nil
+
+		-- Horizontal character facing (skip if Blatant Attach is already driving CFrame)
+		local attachDriving = (S.blatant and S.blatant.attachEnabled == true)
+		if S.playerLock.faceTarget ~= false and flatUnit and not attachDriving then
+			local downed = (myChar:GetAttribute("Ragdolled") == true)
+				or (myHum.PlatformStand == true)
+				or (myHrp:GetAttribute("Spinning") == true)
+			if not downed then
+				myHrp.CFrame = CFrame.lookAt(myHrp.Position, myHrp.Position + flatUnit)
+			end
+		end
+
+		-- Camera framing (mirrors native LockOnCamera)
+		if S.playerLock.lockCamera ~= false and flatUnit then
+			local cam = Workspace.CurrentCamera
+			if cam then
+				if cam.CameraType == Enum.CameraType.Custom then
+					cam.CameraType = Enum.CameraType.Scriptable
+					PlayerLock.weSetCam = true
+				end
+				if cam.CameraType == Enum.CameraType.Scriptable then
+					local right = flatUnit:Cross(Vector3.new(0, 1, 0))
+					local camPos = myHrp.Position - flatUnit * 11 + right * 2.5 + Vector3.new(0, 4.5, 0)
+					local lookAt = myHrp.Position:Lerp(aimPos, 0.6) + Vector3.new(0, 1.0, 0)
+					local goalCF = CFrame.lookAt(camPos, lookAt)
+					local alpha = math.clamp(dt * math.clamp(tonumber(S.playerLock.smoothness) or 12, 4, 30), 0, 1)
+					local lerpedCF = cam.CFrame:Lerp(goalCF, alpha)
+
+					-- Keep camera clear of walls
+					local origin = myHrp.Position + Vector3.new(0, 1.5, 0)
+					local toCam = lerpedCF.Position - origin
+					lockRayParams.FilterDescendantsInstances = { myChar, tChar }
+					local hit = Workspace:Raycast(origin, toCam, lockRayParams)
+					if hit then
+						local safePos = hit.Position - toCam.Unit * 0.45
+						lerpedCF = CFrame.lookAt(safePos, lookAt)
+					end
+					cam.CFrame = lerpedCF
+				end
+			end
+		else
+			restoreCameraIfOwned()
+		end
+
+		-- Update rotating diamond marker
+		local gui = ensureLockMarker(tChar)
+		if gui then
+			gui.StudsOffsetWorldSpace = Vector3.new(0, aimOffset, 0)
+			local diamond = gui:FindFirstChild("Diamond")
+			if diamond then
+				PlayerLock.markerRot = (PlayerLock.markerRot + dt * 90) % 360
+				diamond.Rotation = PlayerLock.markerRot
+			end
+		end
+	end
+
+	pcall(function() RunService:UnbindFromRenderStep(LOCK_RENDER_NAME) end)
+	RunService:BindToRenderStep(LOCK_RENDER_NAME, Enum.RenderPriority.Camera.Value + 2, stepPlayerLockCamera)
+	regCleanup(function()
+		pcall(function() RunService:UnbindFromRenderStep(LOCK_RENDER_NAME) end)
+		S.playerLock.enabled = false
+		clearPlayerLock("Idle")
+	end)
 end)() end
 
 -- ============================================================================
@@ -29044,6 +29463,126 @@ do (function()
 		end
 
 		-- ====================================================================
+		-- 4C. BLATANT -> TARGET LOCK (DEDICATED PLAYER LOCK-ON)
+		-- ====================================================================
+		do
+			local tabLock = modBlatant:AddSubTab("Target Lock", "crosshair", "Lock camera & facing onto enemy players (native LockOn is NPC-only)")
+			local gbLockL = tabLock:AddGroupbox({ Side = "Left",  Name = "Player Target Lock",    IconName = "crosshair", Description = "Target selection, keybind & cycle controls" })
+			local gbLockR = tabLock:AddGroupbox({ Side = "Right", Name = "Lock Options & Camera", IconName = "camera",    Description = "Camera framing, facing & marker settings" })
+
+			local tgLock = gbLockL:AddToggle("PlayerLockEnabled", {
+				Text = "Enable Player Target Lock", Default = false,
+				Tooltip = "Locks camera and/or facing onto another player (native LockOn blocks players)",
+				Callback = function(v)
+					S.playerLock.enabled = v
+					if not v and ClientCtx.PlayerLock and type(ClientCtx.PlayerLock.clear) == "function" then
+						ClientCtx.PlayerLock.clear("Idle")
+					end
+				end,
+			})
+			ClientCtx.Toggles.PlayerLockEnabled = tgLock
+			tgLock:AddKeyPicker("PlayerLockKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Player Target Lock" })
+
+			local ddLockMode = gbLockL:AddDropdown("PlayerLockMode", {
+				Text = "Target Mode", Default = S.playerLock.targetMode or "Nearest to Crosshair",
+				Values = { "Nearest to Crosshair", "Nearest Player", "Lowest HP", "Selected Player" },
+				Tooltip = "Choose how Player Target Lock picks its target",
+				Callback = function(v) S.playerLock.targetMode = v end,
+			})
+
+			local lockOpts = type(ClientCtx.getPvpPlayerDropdownValues) == "function"
+				and ClientCtx.getPvpPlayerDropdownValues()
+				or { "(No Other Players)" }
+			if S.playerLock.selectedPlayer == "" or not table.find(lockOpts, S.playerLock.selectedPlayer) then
+				S.playerLock.selectedPlayer = lockOpts[1]
+			end
+
+			local depLockSel = gbLockL:AddDependencyBox()
+			depLockSel:SetupDependencies({ { ddLockMode, "Selected Player" } })
+			local ddLockSel = depLockSel:AddDropdown("PlayerLockSelect", {
+				Text = "Select Player", Values = lockOpts, Default = S.playerLock.selectedPlayer,
+				Searchable = true, MaxVisibleDropdownItems = 6,
+				Callback = function(v) S.playerLock.selectedPlayer = tostring(v or "") end,
+			})
+			local function refreshLockPlayerDropdown()
+				if type(ClientCtx.getPvpPlayerDropdownValues) ~= "function" then return end
+				local nextList = ClientCtx.getPvpPlayerDropdownValues()
+				if ddLockSel and type(ddLockSel.SetValues) == "function" then
+					pcall(ddLockSel.SetValues, ddLockSel, nextList)
+				end
+			end
+			depLockSel:AddButton({ Text = "Refresh Player List", Func = refreshLockPlayerDropdown })
+			ClientCtx.regConn(Players.PlayerAdded:Connect(function()
+				task.delay(0.2, function() if isAliveEpoch() then refreshLockPlayerDropdown() end end)
+			end))
+			ClientCtx.regConn(Players.PlayerRemoving:Connect(function()
+				task.delay(0.2, function() if isAliveEpoch() then refreshLockPlayerDropdown() end end)
+			end))
+
+			gbLockL:AddButton({
+				Text = "Cycle Target Left (<)",
+				Func = function()
+					if ClientCtx.PlayerLock and type(ClientCtx.PlayerLock.cycleTarget) == "function" then
+						ClientCtx.PlayerLock.cycleTarget(-1)
+					end
+				end,
+			})
+			gbLockL:AddButton({
+				Text = "Cycle Target Right (>)",
+				Func = function()
+					if ClientCtx.PlayerLock and type(ClientCtx.PlayerLock.cycleTarget) == "function" then
+						ClientCtx.PlayerLock.cycleTarget(1)
+					end
+				end,
+			})
+			gbLockL:AddButton({
+				Text = "Unlock Target",
+				Func = function()
+					if ClientCtx.Toggles.PlayerLockEnabled and ClientCtx.Toggles.PlayerLockEnabled.Value then
+						pcall(ClientCtx.Toggles.PlayerLockEnabled.SetValue, ClientCtx.Toggles.PlayerLockEnabled, false)
+					elseif ClientCtx.PlayerLock and type(ClientCtx.PlayerLock.clear) == "function" then
+						ClientCtx.PlayerLock.clear("Idle")
+					end
+				end,
+			})
+
+			local lblLockStatus = gbLockL:AddLabel("Lock Status: Idle", true)
+			ClientCtx.regTask(task.spawn(function()
+				while isAliveEpoch() do
+					if lblLockStatus and ClientCtx.PlayerLock then
+						pcall(lblLockStatus.SetText, lblLockStatus, "Lock Status: " .. tostring(ClientCtx.PlayerLock.status or "Idle"))
+					end
+					task.wait(0.15)
+				end
+			end))
+
+			bindFlags(gbLockR, "PlayerLockOpts", "Lock Options", S.playerLock, {
+				{ "Lock Camera", "lockCamera" },
+				{ "Face Target", "faceTarget" },
+				{ "Show Target Marker", "showMarker" },
+				{ "Sticky Target", "stickyTarget" },
+				{ "Ignore Friends & Party", "ignoreFriends" },
+				{ "Skip SafeZone Players", "skipSafeZone" },
+			}, "Camera, character facing, marker & safety filters")
+
+			gbLockR:AddSlider("PlayerLockRange", {
+				Text = "Max Lock Range", Default = S.playerLock.maxRange or 120, Min = 20, Max = 250, Rounding = 0, Suffix = " st",
+				Tooltip = "Maximum distance to acquire and hold lock on a player",
+				Callback = function(v) S.playerLock.maxRange = v end,
+			})
+			gbLockR:AddSlider("PlayerLockSmooth", {
+				Text = "Camera Smoothness", Default = S.playerLock.smoothness or 12, Min = 4, Max = 30, Rounding = 0,
+				Tooltip = "Higher = snappier camera tracking (default 12 matches native LockOn)",
+				Callback = function(v) S.playerLock.smoothness = v end,
+			})
+			gbLockR:AddSlider("PlayerLockHeight", {
+				Text = "Aim Height Offset", Default = S.playerLock.lockHeightOffset or 1.2, Min = -2.0, Max = 4.0, Rounding = 1, Suffix = " st",
+				Tooltip = "Vertical offset for camera aim point and diamond marker",
+				Callback = function(v) S.playerLock.lockHeightOffset = v end,
+			})
+		end
+
+		-- ====================================================================
 		-- 5. WORLD -> MINING & MARKET (CLEAN AUTO MINE, ORE ESP & BAZAAR)
 		-- ====================================================================
 		do
@@ -29838,6 +30377,17 @@ do (function()
 				Text = "Show Minimized Island Pill", Default = S.ui.showIsland ~= false,
 				Tooltip = "Turn OFF to remove the floating 'Fluffy · Idle' pill when minimized (clean screenshots; reopen anytime with Menu Keybind)",
 				Callback = function(v) applyIslandVisibility(v) end,
+			})
+			gbMenu:AddToggle("DisableVersionCheck", {
+				Text = "Disable Version Check",
+				Default = type(ClientCtx.isVersionCheckDisabled) == "function" and ClientCtx.isVersionCheckDisabled() or (S.ui.disableVersionCheck == true),
+				Tooltip = "Skip the startup PlaceVersion mismatch warning popup on re-execution (persisted to Fluffy/linkstart/disable_version_check.txt)",
+				Callback = function(v)
+					S.ui.disableVersionCheck = (v == true)
+					if type(ClientCtx.setVersionCheckDisabled) == "function" then
+						ClientCtx.setVersionCheckDisabled(v == true)
+					end
+				end,
 			})
 			gbMenu:AddDivider("Controls")
 			gbMenu:AddLabel("Menu Keybind"):AddKeyPicker("MenuKeybind", {

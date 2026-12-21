@@ -1538,6 +1538,126 @@ do (function()
 		end
 
 		-- ====================================================================
+		-- 4C. BLATANT -> TARGET LOCK (DEDICATED PLAYER LOCK-ON)
+		-- ====================================================================
+		do
+			local tabLock = modBlatant:AddSubTab("Target Lock", "crosshair", "Lock camera & facing onto enemy players (native LockOn is NPC-only)")
+			local gbLockL = tabLock:AddGroupbox({ Side = "Left",  Name = "Player Target Lock",    IconName = "crosshair", Description = "Target selection, keybind & cycle controls" })
+			local gbLockR = tabLock:AddGroupbox({ Side = "Right", Name = "Lock Options & Camera", IconName = "camera",    Description = "Camera framing, facing & marker settings" })
+
+			local tgLock = gbLockL:AddToggle("PlayerLockEnabled", {
+				Text = "Enable Player Target Lock", Default = false,
+				Tooltip = "Locks camera and/or facing onto another player (native LockOn blocks players)",
+				Callback = function(v)
+					S.playerLock.enabled = v
+					if not v and ClientCtx.PlayerLock and type(ClientCtx.PlayerLock.clear) == "function" then
+						ClientCtx.PlayerLock.clear("Idle")
+					end
+				end,
+			})
+			ClientCtx.Toggles.PlayerLockEnabled = tgLock
+			tgLock:AddKeyPicker("PlayerLockKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Player Target Lock" })
+
+			local ddLockMode = gbLockL:AddDropdown("PlayerLockMode", {
+				Text = "Target Mode", Default = S.playerLock.targetMode or "Nearest to Crosshair",
+				Values = { "Nearest to Crosshair", "Nearest Player", "Lowest HP", "Selected Player" },
+				Tooltip = "Choose how Player Target Lock picks its target",
+				Callback = function(v) S.playerLock.targetMode = v end,
+			})
+
+			local lockOpts = type(ClientCtx.getPvpPlayerDropdownValues) == "function"
+				and ClientCtx.getPvpPlayerDropdownValues()
+				or { "(No Other Players)" }
+			if S.playerLock.selectedPlayer == "" or not table.find(lockOpts, S.playerLock.selectedPlayer) then
+				S.playerLock.selectedPlayer = lockOpts[1]
+			end
+
+			local depLockSel = gbLockL:AddDependencyBox()
+			depLockSel:SetupDependencies({ { ddLockMode, "Selected Player" } })
+			local ddLockSel = depLockSel:AddDropdown("PlayerLockSelect", {
+				Text = "Select Player", Values = lockOpts, Default = S.playerLock.selectedPlayer,
+				Searchable = true, MaxVisibleDropdownItems = 6,
+				Callback = function(v) S.playerLock.selectedPlayer = tostring(v or "") end,
+			})
+			local function refreshLockPlayerDropdown()
+				if type(ClientCtx.getPvpPlayerDropdownValues) ~= "function" then return end
+				local nextList = ClientCtx.getPvpPlayerDropdownValues()
+				if ddLockSel and type(ddLockSel.SetValues) == "function" then
+					pcall(ddLockSel.SetValues, ddLockSel, nextList)
+				end
+			end
+			depLockSel:AddButton({ Text = "Refresh Player List", Func = refreshLockPlayerDropdown })
+			ClientCtx.regConn(Players.PlayerAdded:Connect(function()
+				task.delay(0.2, function() if isAliveEpoch() then refreshLockPlayerDropdown() end end)
+			end))
+			ClientCtx.regConn(Players.PlayerRemoving:Connect(function()
+				task.delay(0.2, function() if isAliveEpoch() then refreshLockPlayerDropdown() end end)
+			end))
+
+			gbLockL:AddButton({
+				Text = "Cycle Target Left (<)",
+				Func = function()
+					if ClientCtx.PlayerLock and type(ClientCtx.PlayerLock.cycleTarget) == "function" then
+						ClientCtx.PlayerLock.cycleTarget(-1)
+					end
+				end,
+			})
+			gbLockL:AddButton({
+				Text = "Cycle Target Right (>)",
+				Func = function()
+					if ClientCtx.PlayerLock and type(ClientCtx.PlayerLock.cycleTarget) == "function" then
+						ClientCtx.PlayerLock.cycleTarget(1)
+					end
+				end,
+			})
+			gbLockL:AddButton({
+				Text = "Unlock Target",
+				Func = function()
+					if ClientCtx.Toggles.PlayerLockEnabled and ClientCtx.Toggles.PlayerLockEnabled.Value then
+						pcall(ClientCtx.Toggles.PlayerLockEnabled.SetValue, ClientCtx.Toggles.PlayerLockEnabled, false)
+					elseif ClientCtx.PlayerLock and type(ClientCtx.PlayerLock.clear) == "function" then
+						ClientCtx.PlayerLock.clear("Idle")
+					end
+				end,
+			})
+
+			local lblLockStatus = gbLockL:AddLabel("Lock Status: Idle", true)
+			ClientCtx.regTask(task.spawn(function()
+				while isAliveEpoch() do
+					if lblLockStatus and ClientCtx.PlayerLock then
+						pcall(lblLockStatus.SetText, lblLockStatus, "Lock Status: " .. tostring(ClientCtx.PlayerLock.status or "Idle"))
+					end
+					task.wait(0.15)
+				end
+			end))
+
+			bindFlags(gbLockR, "PlayerLockOpts", "Lock Options", S.playerLock, {
+				{ "Lock Camera", "lockCamera" },
+				{ "Face Target", "faceTarget" },
+				{ "Show Target Marker", "showMarker" },
+				{ "Sticky Target", "stickyTarget" },
+				{ "Ignore Friends & Party", "ignoreFriends" },
+				{ "Skip SafeZone Players", "skipSafeZone" },
+			}, "Camera, character facing, marker & safety filters")
+
+			gbLockR:AddSlider("PlayerLockRange", {
+				Text = "Max Lock Range", Default = S.playerLock.maxRange or 120, Min = 20, Max = 250, Rounding = 0, Suffix = " st",
+				Tooltip = "Maximum distance to acquire and hold lock on a player",
+				Callback = function(v) S.playerLock.maxRange = v end,
+			})
+			gbLockR:AddSlider("PlayerLockSmooth", {
+				Text = "Camera Smoothness", Default = S.playerLock.smoothness or 12, Min = 4, Max = 30, Rounding = 0,
+				Tooltip = "Higher = snappier camera tracking (default 12 matches native LockOn)",
+				Callback = function(v) S.playerLock.smoothness = v end,
+			})
+			gbLockR:AddSlider("PlayerLockHeight", {
+				Text = "Aim Height Offset", Default = S.playerLock.lockHeightOffset or 1.2, Min = -2.0, Max = 4.0, Rounding = 1, Suffix = " st",
+				Tooltip = "Vertical offset for camera aim point and diamond marker",
+				Callback = function(v) S.playerLock.lockHeightOffset = v end,
+			})
+		end
+
+		-- ====================================================================
 		-- 5. WORLD -> MINING & MARKET (CLEAN AUTO MINE, ORE ESP & BAZAAR)
 		-- ====================================================================
 		do
@@ -2332,6 +2452,17 @@ do (function()
 				Text = "Show Minimized Island Pill", Default = S.ui.showIsland ~= false,
 				Tooltip = "Turn OFF to remove the floating 'Fluffy · Idle' pill when minimized (clean screenshots; reopen anytime with Menu Keybind)",
 				Callback = function(v) applyIslandVisibility(v) end,
+			})
+			gbMenu:AddToggle("DisableVersionCheck", {
+				Text = "Disable Version Check",
+				Default = type(ClientCtx.isVersionCheckDisabled) == "function" and ClientCtx.isVersionCheckDisabled() or (S.ui.disableVersionCheck == true),
+				Tooltip = "Skip the startup PlaceVersion mismatch warning popup on re-execution (persisted to Fluffy/linkstart/disable_version_check.txt)",
+				Callback = function(v)
+					S.ui.disableVersionCheck = (v == true)
+					if type(ClientCtx.setVersionCheckDisabled) == "function" then
+						ClientCtx.setVersionCheckDisabled(v == true)
+					end
+				end,
 			})
 			gbMenu:AddDivider("Controls")
 			gbMenu:AddLabel("Menu Keybind"):AddKeyPicker("MenuKeybind", {

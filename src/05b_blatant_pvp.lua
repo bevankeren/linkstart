@@ -1027,4 +1027,357 @@ do (function()
 
 		firePvpOffenseStep(myChar, myHrp, tChar, tHrp, now)
 	end))
+
+	-- ========================================================================
+	-- DEDICATED PLAYER TARGET LOCK (native CombatClient.LockOn is NPC-only)
+	-- Verified against dump LockOn.luau:
+	--   * candidates() only iterates CollectionService:GetTagged("NPC")
+	--   * LockOnCamera calls module.clear() when PlayerOf.character(model) ~= nil
+	-- Mirrors native LockOn camera framing, horizontal facing & diamond marker
+	-- while targeting players with clean release/restore on unlock or unload.
+	-- ========================================================================
+	if type(S.playerLock) ~= "table" then
+		S.playerLock = {}
+	end
+
+	local PlayerLock = {
+		targetPlayer = nil,
+		targetChar   = nil,
+		targetName   = "None",
+		targetDist   = 0,
+		status       = "Idle",
+		weSetCam     = false,
+		markerGui    = nil,
+		markerRot    = 45,
+	}
+	ClientCtx.PlayerLock = PlayerLock
+
+	local LOCK_RENDER_NAME = "FluffyPlayerLockCamera"
+	local lockRayParams = RaycastParams.new()
+	lockRayParams.FilterType = Enum.RaycastFilterType.Exclude
+	lockRayParams.IgnoreWater = true
+
+	local function destroyLockMarker()
+		if PlayerLock.markerGui then
+			pcall(function() PlayerLock.markerGui:Destroy() end)
+			PlayerLock.markerGui = nil
+		end
+	end
+
+	local function ensureLockMarker(tChar)
+		if not S.playerLock.showMarker then
+			destroyLockMarker()
+			return nil
+		end
+		local aimPart = tChar:FindFirstChild("UpperTorso")
+			or tChar:FindFirstChild("Torso")
+			or tChar:FindFirstChild("HumanoidRootPart")
+		if not aimPart then
+			destroyLockMarker()
+			return nil
+		end
+		if PlayerLock.markerGui and PlayerLock.markerGui.Parent and PlayerLock.markerGui.Adornee == aimPart then
+			return PlayerLock.markerGui
+		end
+		destroyLockMarker()
+		local pg = LocalPlayer:FindFirstChild("PlayerGui")
+		if not pg then return nil end
+
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "FluffyPlayerLockMarker"
+		gui.Adornee = aimPart
+		gui.StudsOffsetWorldSpace = Vector3.new(0, tonumber(S.playerLock.lockHeightOffset) or 1.2, 0)
+		gui.Size = UDim2.fromOffset(56, 56)
+		gui.AlwaysOnTop = true
+		gui.ResetOnSpawn = false
+		gui:SetAttribute("FluffyOwner", "LinkStart")
+
+		local diamond = Instance.new("Frame")
+		diamond.Name = "Diamond"
+		diamond.AnchorPoint = Vector2.new(0.5, 0.5)
+		diamond.Position = UDim2.fromScale(0.5, 0.5)
+		diamond.Size = UDim2.fromOffset(34, 34)
+		diamond.Rotation = PlayerLock.markerRot
+		diamond.BackgroundTransparency = 1
+		diamond.Parent = gui
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(255, 80, 80)
+		stroke.Thickness = 2
+		stroke.Parent = diamond
+
+		local dot = Instance.new("Frame")
+		dot.Name = "Dot"
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.fromScale(0.5, 0.5)
+		dot.Size = UDim2.fromOffset(6, 6)
+		dot.Rotation = 45
+		dot.BorderSizePixel = 0
+		dot.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+		dot.Parent = gui
+
+		gui.Parent = pg
+		PlayerLock.markerGui = gui
+		return gui
+	end
+
+	local function restoreCameraIfOwned()
+		if PlayerLock.weSetCam then
+			PlayerLock.weSetCam = false
+			local cam = Workspace.CurrentCamera
+			if cam and cam.CameraType == Enum.CameraType.Scriptable then
+				cam.CameraType = Enum.CameraType.Custom
+			end
+		end
+	end
+
+	local function clearPlayerLock(reason)
+		PlayerLock.targetPlayer = nil
+		PlayerLock.targetChar = nil
+		PlayerLock.targetName = "None"
+		PlayerLock.targetDist = 0
+		PlayerLock.status = reason or "Idle"
+		destroyLockMarker()
+		restoreCameraIfOwned()
+	end
+	PlayerLock.clear = clearPlayerLock
+
+	local function isPlayerLockCandidate(pl, myHrp, maxR)
+		if not pl or pl == LocalPlayer or pl.Parent ~= Players then return false end
+		if pl:GetAttribute("DevHidden") == true or pl:GetAttribute("Invisible") == true then return false end
+		local ch = pl.Character
+		if not (ch and ch.Parent) then return false end
+		if CollectionService:HasTag(ch, "TownNPC") or ch:GetAttribute("Rider") ~= nil then return false end
+		local hum = getHum(ch)
+		local hrp = getHRP(ch)
+		if not (hum and hrp and hum.Health > 0 and hum:GetState() ~= Enum.HumanoidStateType.Dead) then return false end
+		if not isFiniteVec3(hrp.Position) then return false end
+		if myHrp and (hrp.Position - myHrp.Position).Magnitude > maxR then return false end
+
+		local myDuelUid = LocalPlayer:GetAttribute("DuelWith")
+		local isDuelOpponent = (type(myDuelUid) == "number" and myDuelUid == pl.UserId)
+		if not isDuelOpponent then
+			if isPartyMember(pl) then return false end
+			if S.playerLock.ignoreFriends ~= false and isFriendCached(pl.UserId) then return false end
+			if S.playerLock.skipSafeZone == true and isInsideSafeZone(hrp.Position) then return false end
+		end
+		return true
+	end
+
+	local function pickPlayerLockTarget(myHrp)
+		local cam = Workspace.CurrentCamera
+		local maxR = math.clamp(tonumber(S.playerLock.maxRange) or 120, 20, 250)
+		local mode = tostring(S.playerLock.targetMode or "Nearest to Crosshair")
+
+		if mode == "Selected Player" then
+			local rawSel = tostring(S.playerLock.selectedPlayer or "")
+			if rawSel ~= "" and rawSel ~= "(No Other Players)" then
+				local selName = rawSel:match("^([%w_]+)") or rawSel
+				local pl = Players:FindFirstChild(selName)
+				if pl and isPlayerLockCandidate(pl, myHrp, maxR * 1.25) then
+					return pl
+				end
+			end
+			return nil
+		end
+
+		if S.playerLock.stickyTarget ~= false and PlayerLock.targetPlayer then
+			if isPlayerLockCandidate(PlayerLock.targetPlayer, myHrp, maxR * 1.15) then
+				return PlayerLock.targetPlayer
+			end
+		end
+
+		local bestPl, bestScore = nil, -math.huge
+		local camPos = cam and cam.CFrame.Position or myHrp.Position
+		local camLook = cam and cam.CFrame.LookVector or myHrp.CFrame.LookVector
+
+		for _, pl in ipairs(Players:GetPlayers()) do
+			if isPlayerLockCandidate(pl, myHrp, maxR) then
+				local hrp = getHRP(pl.Character)
+				local hum = getHum(pl.Character)
+				local dist = (hrp.Position - myHrp.Position).Magnitude
+				local score
+				if mode == "Nearest Player" then
+					score = -dist
+				elseif mode == "Lowest HP" then
+					local hpFrac = (hum.MaxHealth > 0) and (hum.Health / hum.MaxHealth) or 1
+					score = -(hpFrac * 1000) - (dist * 0.1)
+				else
+					-- Nearest to Crosshair (matches native LockOn pickTarget dot/range balance)
+					local dir = hrp.Position - camPos
+					local dot = (dir.Magnitude > 0.01) and camLook:Dot(dir.Unit) or 0
+					score = (dot * 2.0) - math.min(dist / maxR, 1.0)
+				end
+				if score > bestScore then
+					bestScore = score
+					bestPl = pl
+				end
+			end
+		end
+		return bestPl
+	end
+
+	function PlayerLock.cycleTarget(dir)
+		local myChar = getChar()
+		local myHrp = myChar and getHRP(myChar)
+		if not myHrp then return nil end
+		local cam = Workspace.CurrentCamera
+		if not cam then return nil end
+		local maxR = math.clamp(tonumber(S.playerLock.maxRange) or 120, 20, 250)
+		local stepDir = (dir and dir < 0) and -1 or 1
+
+		local curPl = PlayerLock.targetPlayer
+		local curX = cam.ViewportSize.X * 0.5
+		if curPl and curPl.Character then
+			local chrp = getHRP(curPl.Character)
+			if chrp then
+				local vp = cam:WorldToViewportPoint(chrp.Position)
+				if vp.Z > 0 then curX = vp.X end
+			end
+		end
+
+		local bestNext, bestDist = nil, math.huge
+		local wrapPl, wrapDist = nil, -math.huge
+		for _, pl in ipairs(Players:GetPlayers()) do
+			if pl ~= curPl and isPlayerLockCandidate(pl, myHrp, maxR) then
+				local hrp = getHRP(pl.Character)
+				local vp = cam:WorldToViewportPoint(hrp.Position)
+				if vp.Z > 0 then
+					local dx = (vp.X - curX) * stepDir
+					if dx > 0 and dx < bestDist then
+						bestDist = dx
+						bestNext = pl
+					elseif dx <= 0 and (-dx) > wrapDist then
+						wrapDist = -dx
+						wrapPl = pl
+					end
+				end
+			end
+		end
+
+		local chosen = bestNext or wrapPl
+		if chosen and chosen.Character then
+			PlayerLock.targetPlayer = chosen
+			PlayerLock.targetChar = chosen.Character
+			PlayerLock.targetName = chosen.Name
+			ensureLockMarker(chosen.Character)
+			PlayerLock.status = ("Locked -> %s"):format(chosen.Name)
+		end
+		return chosen
+	end
+
+	local function isFreecamActive()
+		local fc = LS.ccMod("Freecam")
+		if type(fc) == "table" and type(fc.on) == "function" then
+			local ok, on = pcall(fc.on)
+			return ok and on == true
+		end
+		return false
+	end
+
+	local function stepPlayerLockCamera(dt)
+		if not isAliveEpoch() or S.playerLock.enabled ~= true then
+			if PlayerLock.targetPlayer or PlayerLock.markerGui or PlayerLock.weSetCam then
+				clearPlayerLock("Idle")
+			end
+			return
+		end
+		if LocalPlayer:GetAttribute("IntroPlaying") == true or isFreecamActive() then
+			clearPlayerLock("Paused (Cutscene/Freecam)")
+			return
+		end
+		local myChar = getChar()
+		local myHum = myChar and getHum(myChar)
+		local myHrp = myChar and getHRP(myChar)
+		if not (myChar and myHum and myHrp and myHum.Health > 0) then
+			clearPlayerLock("Waiting for character")
+			return
+		end
+
+		local targetPl = pickPlayerLockTarget(myHrp)
+		if not targetPl or not targetPl.Character then
+			clearPlayerLock("No player in range")
+			return
+		end
+		local tChar = targetPl.Character
+		local tHrp = getHRP(tChar)
+		if not tHrp then
+			clearPlayerLock("Target lost")
+			return
+		end
+
+		local dist = (tHrp.Position - myHrp.Position).Magnitude
+		PlayerLock.targetPlayer = targetPl
+		PlayerLock.targetChar = tChar
+		PlayerLock.targetName = targetPl.Name
+		PlayerLock.targetDist = dist
+		PlayerLock.status = ("Locked -> %s (%.0fst)"):format(targetPl.Name, dist)
+
+		local aimOffset = tonumber(S.playerLock.lockHeightOffset) or 1.2
+		local aimPos = tHrp.Position + Vector3.new(0, aimOffset, 0)
+		local flatDelta = Vector3.new(aimPos.X - myHrp.Position.X, 0, aimPos.Z - myHrp.Position.Z)
+		local flatUnit = (flatDelta.Magnitude >= 0.05) and flatDelta.Unit or nil
+
+		-- Horizontal character facing (skip if Blatant Attach is already driving CFrame)
+		local attachDriving = (S.blatant and S.blatant.attachEnabled == true)
+		if S.playerLock.faceTarget ~= false and flatUnit and not attachDriving then
+			local downed = (myChar:GetAttribute("Ragdolled") == true)
+				or (myHum.PlatformStand == true)
+				or (myHrp:GetAttribute("Spinning") == true)
+			if not downed then
+				myHrp.CFrame = CFrame.lookAt(myHrp.Position, myHrp.Position + flatUnit)
+			end
+		end
+
+		-- Camera framing (mirrors native LockOnCamera)
+		if S.playerLock.lockCamera ~= false and flatUnit then
+			local cam = Workspace.CurrentCamera
+			if cam then
+				if cam.CameraType == Enum.CameraType.Custom then
+					cam.CameraType = Enum.CameraType.Scriptable
+					PlayerLock.weSetCam = true
+				end
+				if cam.CameraType == Enum.CameraType.Scriptable then
+					local right = flatUnit:Cross(Vector3.new(0, 1, 0))
+					local camPos = myHrp.Position - flatUnit * 11 + right * 2.5 + Vector3.new(0, 4.5, 0)
+					local lookAt = myHrp.Position:Lerp(aimPos, 0.6) + Vector3.new(0, 1.0, 0)
+					local goalCF = CFrame.lookAt(camPos, lookAt)
+					local alpha = math.clamp(dt * math.clamp(tonumber(S.playerLock.smoothness) or 12, 4, 30), 0, 1)
+					local lerpedCF = cam.CFrame:Lerp(goalCF, alpha)
+
+					-- Keep camera clear of walls
+					local origin = myHrp.Position + Vector3.new(0, 1.5, 0)
+					local toCam = lerpedCF.Position - origin
+					lockRayParams.FilterDescendantsInstances = { myChar, tChar }
+					local hit = Workspace:Raycast(origin, toCam, lockRayParams)
+					if hit then
+						local safePos = hit.Position - toCam.Unit * 0.45
+						lerpedCF = CFrame.lookAt(safePos, lookAt)
+					end
+					cam.CFrame = lerpedCF
+				end
+			end
+		else
+			restoreCameraIfOwned()
+		end
+
+		-- Update rotating diamond marker
+		local gui = ensureLockMarker(tChar)
+		if gui then
+			gui.StudsOffsetWorldSpace = Vector3.new(0, aimOffset, 0)
+			local diamond = gui:FindFirstChild("Diamond")
+			if diamond then
+				PlayerLock.markerRot = (PlayerLock.markerRot + dt * 90) % 360
+				diamond.Rotation = PlayerLock.markerRot
+			end
+		end
+	end
+
+	pcall(function() RunService:UnbindFromRenderStep(LOCK_RENDER_NAME) end)
+	RunService:BindToRenderStep(LOCK_RENDER_NAME, Enum.RenderPriority.Camera.Value + 2, stepPlayerLockCamera)
+	regCleanup(function()
+		pcall(function() RunService:UnbindFromRenderStep(LOCK_RENDER_NAME) end)
+		S.playerLock.enabled = false
+		clearPlayerLock("Idle")
+	end)
 end)() end

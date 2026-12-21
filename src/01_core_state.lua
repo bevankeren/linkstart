@@ -122,7 +122,53 @@ end
 -- Checks current game.PlaceVersion against the last verified build per PlaceId
 -- before loading BeverlyLIB, hooks, or any automation.
 -- ============================================================================
+local VERSION_CHECK_FLAG_DIR  = "Fluffy/linkstart"
+local VERSION_CHECK_FLAG_PATH = "Fluffy/linkstart/disable_version_check.txt"
+
+local function isVersionCheckDisabled()
+	local g = type(getgenv) == "function" and getgenv() or nil
+	if (type(g) == "table" and rawget(g, "LS_DISABLE_VERSION_CHECK") == true)
+		or rawget(_G, "__LS_DISABLE_VERSION_CHECK") == true
+	then
+		return true
+	end
+	if type(isfile) == "function" and type(readfile) == "function" then
+		local okHas, exists = pcall(isfile, VERSION_CHECK_FLAG_PATH)
+		if okHas and exists then
+			local okR, raw = pcall(readfile, VERSION_CHECK_FLAG_PATH)
+			if okR and type(raw) == "string" then
+				local trimmed = raw:gsub("%s+", "")
+				if trimmed == "1" or trimmed:lower() == "true" then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function setVersionCheckDisabled(disabled)
+	local flag = (disabled == true)
+	local g = type(getgenv) == "function" and getgenv() or nil
+	if type(g) == "table" then
+		g.LS_DISABLE_VERSION_CHECK = flag
+	end
+	_G.__LS_DISABLE_VERSION_CHECK = flag
+	if type(writefile) == "function" then
+		pcall(function()
+			if type(isfolder) == "function" and type(makefolder) == "function" then
+				if not isfolder("Fluffy") then makefolder("Fluffy") end
+				if not isfolder(VERSION_CHECK_FLAG_DIR) then makefolder(VERSION_CHECK_FLAG_DIR) end
+			end
+			writefile(VERSION_CHECK_FLAG_PATH, flag and "1" or "0")
+		end)
+	end
+end
+
 do
+	if isVersionCheckDisabled() then
+		warn(("[Fluffy LinkStart] Version check disabled by user setting | PlaceId %s | PlaceVersion v%s"):format(tostring(game.PlaceId), tostring(game.PlaceVersion)))
+	else
 	local SUPPORTED_PLACE_VERSIONS = {
 		[126607615038559] = { floor = "Floor 1",  version = 4991, patch = "3.3: Christmas Event" }, -- Verified live on Floor 1 (PlaceVersion 4991)
 		[79696697291467]  = { floor = "Floor 2",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
@@ -450,6 +496,7 @@ do
 			return
 		end
 	end
+	end
 end
 
 -- Load BeverlyLIB (Obsidian-Platinum overhaul), ThemeManager & SaveManager
@@ -515,12 +562,14 @@ do
 end
 
 local ClientCtx = {
-	Version        = "4.0",
+	Version        = "4.1",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
 	Unloaded       = false,
 	InstallLocked  = false,
+	isVersionCheckDisabled  = isVersionCheckDisabled,
+	setVersionCheckDisabled = setVersionCheckDisabled,
 	Connections    = {},
 	Threads        = {},
 	PendingTasks   = {},
@@ -958,12 +1007,13 @@ local S = {
 	},
 
 	ui = {
-		theme             = "Default",
-		tabLayout         = "Top",
-		notifySide        = "Right",
-		hideName          = false,
-		showIsland        = true,              -- Show minimized "Fluffy · Idle" top island pill when UI is hidden
-		glideSpeed        = 24,
+		theme               = "Default",
+		tabLayout           = "Top",
+		notifySide          = "Right",
+		hideName            = false,
+		showIsland          = true,              -- Show minimized "Fluffy · Idle" top island pill when UI is hidden
+		disableVersionCheck = isVersionCheckDisabled(),
+		glideSpeed          = 24,
 	},
 
 	chat = {
@@ -1006,6 +1056,21 @@ local S = {
 		syncAutoParry     = true,              -- Automatically enable Auto Parry when Blatant Player Attach turns ON
 	},
 
+	playerLock = {
+		enabled           = false,             -- Dedicated Player Target Lock (session-only, works on players unlike native NPC-only LockOn)
+		targetMode        = "Nearest to Crosshair", -- "Nearest to Crosshair" | "Nearest Player" | "Lowest HP" | "Selected Player"
+		selectedPlayer    = "",
+		lockCamera        = true,              -- Frame camera behind local player aimed at locked target
+		faceTarget        = true,              -- Rotate local HRP horizontally toward locked player (skipped while Blatant Attach is active)
+		showMarker        = true,              -- Rotating red diamond marker matching native LockOnMarker
+		stickyTarget      = true,              -- Keep locked until dead, left, out of range, or manually unlocked
+		ignoreFriends     = true,              -- Skip Roblox friends & Party members (unless active 1v1 DuelWith)
+		skipSafeZone      = false,             -- Optional SafeZone filter (off by default so any player in range can be locked)
+		maxRange          = 120,               -- Maximum lock range (studs, 20..250)
+		smoothness        = 12,                -- Camera lerp smoothness (4..30, matches native LockOn dt * 12)
+		lockHeightOffset  = 1.2,               -- Vertical aim offset on target torso/HRP (studs)
+	},
+
 	advEsp = {
 		enabled           = false,             -- Dedicated Blatant Advanced Player ESP (independent from regular Visuals ESP)
 		showCol           = true,              -- Show live replicated Gold / Col
@@ -1031,6 +1096,7 @@ do
 	ClientCtx.FreeFloorMsg = "Floor 2 and 3 are premium exclusive"
 	if ClientCtx.IsFreeFloorLocked then
 		if S.blatant then S.blatant.attachEnabled = false; S.blatant.autoAttack = false; S.blatant.autoHeavy = false; S.blatant.autoSkills = false end
+		if S.playerLock then S.playerLock.enabled = false end
 		if S.advEsp then S.advEsp.enabled = false; S.advEsp.bagSniffer = false end
 		if S.level then S.level.enabled = false; S.level.autoRestock = false; S.level.autoSellForRestock = false; S.level.includeBosses = false end
 		if S.boss then S.boss.enabled = false end
