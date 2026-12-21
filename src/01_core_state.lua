@@ -499,7 +499,7 @@ do
 	end
 end
 
--- Load BeverlyLIB (Obsidian-Platinum overhaul), ThemeManager & SaveManager
+-- Load BeverlyLIB (Dusty Rose), ThemeManager & SaveManager
 local Library, ThemeManager, SaveManager
 do
 	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "5.7",
+	Version        = "5.8",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,

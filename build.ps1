@@ -275,8 +275,8 @@ $ToggleCount = 0
 $DepBoxCount = 0
 if (Test-Path $UiPath) {
     $UiText = [System.IO.File]::ReadAllText($UiPath, $Utf8NoBom)
-    $ModuleCount = ([regex]::Matches($UiText, 'Window:AddTab\(')).Count
-    $TabCount = ([regex]::Matches($UiText, ':AddSubTab\(|\bcat\w+:AddTab\(')).Count
+    $ModuleCount = ([regex]::Matches($UiText, 'Window:AddTab\(|\bcat\w+:AddTab\(')).Count
+    $TabCount = ([regex]::Matches($UiText, ':AddSubTab\(|:AddSidebarTab\(')).Count
     $ToggleCount = ([regex]::Matches($UiText, ':AddToggle\(|:AddCheckbox\(')).Count
     $DepBoxCount = ([regex]::Matches($UiText, ':AddDependencyBox\(')).Count
 }

@@ -499,7 +499,7 @@ do
 	end
 end
 
--- Load BeverlyLIB (Obsidian-Platinum overhaul), ThemeManager & SaveManager
+-- Load BeverlyLIB (Dusty Rose), ThemeManager & SaveManager
 local Library, ThemeManager, SaveManager
 do
 	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "5.7",
+	Version        = "5.8",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -28282,7 +28282,8 @@ do (function()
 					"Dusty Rose warm velvet redesign",
 					"36x36 rounded logo badge & gliding nav pill",
 					"Gleaming toggle sweep & smooth animations",
-					"Clean floating pill with live ping",
+					"Floating pill with live ping",
+					"Inline status pills & clean copy",
 					"Quick actions & KPI status tiles",
 					"Player Target Lock & Disable Version Check",
 					"Floor 35 Auto Parry & Patch 3.4 ready",
@@ -28463,7 +28464,7 @@ do (function()
 
 			local tgFarm = gbL:AddToggle("FarmEnabled", {
 				Text = "Auto Farm", Default = S.farm.enabled,
-				Tooltip = "Engages mobs with built-in unsheathe, combo chain & smooth glide",
+				Tooltip = "Engages mobs with combo chain & glide",
 				Callback = function(v)
 					S.farm.enabled = v
 					if v and S.level.enabled and ClientCtx.Toggles.LevelEnabled then
@@ -28548,7 +28549,7 @@ do (function()
 		do
 			local tab = modFarm:AddSubTab("Leveling", "trending-up", "Auto leveling: smart quests, XP mobs & stats")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Leveling", IconName = "sparkles", Description = "Quests, XP mobs, stat allocation & restock" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Live Progress", IconName = "activity", Description = "Current task, XP/hr & milestone points" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Progress", IconName = "activity" })
 
 			local tgLevel = gbL:AddToggle("LevelEnabled", {
 				Text = "Auto Leveling", Default = S.level.enabled,
@@ -28623,12 +28624,12 @@ do (function()
 				Text = "Auto Stat Build", Default = S.level.statBuild,
 				Searchable = true, MaxVisibleDropdownItems = 6,
 				Values = { "Smart (Auto Trait)", "Off", "Balanced (Prowess+Survival)", "Prowess", "Survival", "Agility", "Intelligence", "Smithing", "Brewing", "Command", "Taming" },
-				Tooltip = "Smart (Auto Trait) allocates milestone stats matching your character's Trait automatically",
+				Tooltip = "Auto Trait matches milestone stats to your Trait",
 				Callback = function(v) S.level.statBuild = v end,
 			})
 			gbL:AddToggle("LevelAutoSkills", {
 				Text = "Auto Use Sword Skills", Default = S.level.autoSkills,
-				Tooltip = "Automatically casts equipped hotbar weapon skills during Auto Leveling whenever SP and cooldown are ready",
+				Tooltip = "Casts equipped weapon skills when SP and cooldown allow",
 				Callback = function(v) S.level.autoSkills = v end,
 			})
 			gbL:AddToggle("LevelIncludeBoss", {
@@ -28642,7 +28643,7 @@ do (function()
 			})
 			local tgRestock = gbL:AddToggle("SessionLevelAutoRestock", {
 				Text = "Auto Restock Potions", Default = S.level.autoRestock,
-				Tooltip = "Automatically glides to the nearest potion shop when Healing Potions drop to or below the threshold",
+				Tooltip = "Glides to nearest potion shop at or below threshold",
 				Callback = function(v) S.level.autoRestock = v end,
 			})
 			local depRestock = gbL:AddDependencyBox()
@@ -28663,12 +28664,12 @@ do (function()
 				Callback = function(v) S.level.autoSellForRestock = v end,
 			})
 
-			ui.lblLevelStatus = gbR:AddLabel("Status: Idle", true)
+			ui.lblLevelStatus = (type(gbR.AddStatusPill) == "function") and gbR:AddStatusPill("Leveling", "off", false) or gbR:AddLabel("Status: Idle", true)
 			ui.lblLevelTarget = gbR:AddLabel("Target: -", true)
 			gbR:AddDivider("Session")
-			ui.lblLevelXp     = gbR:AddLabel("Level: 1 | XP: 0 / 0 (0%)", true)
-			ui.lblLevelRate   = gbR:AddLabel("Net: 0 XP/hr | Gained: +0 Lv", true)
-			ui.lblLevelStats  = gbR:AddLabel("Stat Points: 0 | Build: Off", true)
+			ui.lblLevelXp     = gbR:AddLabel("Lv 1, 0/0 XP (0%)", true)
+			ui.lblLevelRate   = gbR:AddLabel("0 XP/hr, +0 Lv", true)
+			ui.lblLevelStats  = gbR:AddLabel("0 pts, build off", true)
 		end
 
 		-- ====================================================================
@@ -28677,7 +28678,7 @@ do (function()
 		do
 			local tab = modBoss:AddSubTab("Boss", "skull", "Auto floor boss: travel, enter, behind-attach, AoE evade & survival")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Floor Boss",  IconName = "skull",        Description = "Automated floor boss runner & loop" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Survival & Status", IconName = "heart-pulse", Description = "Back-off healing thresholds & live telemetry" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Survival", IconName = "heart-pulse" })
 
 			local tgBoss = gbL:AddToggle("BossEnabled", {
 				Text = "Auto Floor Boss", Default = S.boss.enabled,
@@ -28740,9 +28741,9 @@ do (function()
 			})
 
 			gbR:AddDivider("Live Run")
-			ui.lblBossStatus = gbR:AddLabel("Status: Idle", true)
+			ui.lblBossStatus = (type(gbR.AddStatusPill) == "function") and gbR:AddStatusPill("Boss Run", "off", false) or gbR:AddLabel("Status: Idle", true)
 			ui.lblBossTarget = gbR:AddLabel("Target: -", true)
-			ui.lblBossKills  = gbR:AddLabel("Estimated clears: 0 | Floor: 1", true)
+			ui.lblBossKills  = gbR:AddLabel("0 clears, floor 1", true)
 			gbR:AddButton({ Text = "Travel to BossDoor", Func = function()
 				if type(ClientCtx.travelToBossDoor) == "function" then
 					ClientCtx.travelToBossDoor()
@@ -28756,7 +28757,7 @@ do (function()
 		do
 			local tab = modParry:AddSubTab("Parry", "shield", "Auto parry, dodge & hitboxes")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Defense",        IconName = "shield-check",       Description = "Smart parry, unblockable dodge & clash" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Timing & Debug", IconName = "sliders-horizontal", Description = "Detection radius, timing lead & telemetry" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Timing & Debug", IconName = "sliders-horizontal", Description = "Detection radius & timing" })
 
 			local tgParry = gbL:AddToggle("ParryEnabled", {
 				Text = "Auto Parry", Default = S.parry.enabled,
@@ -28821,8 +28822,8 @@ do (function()
 				Callback = function(v) S.parry.showHitboxes = v end,
 			})
 			gbL:AddLabel("Disclaimer: Backing up (S key) can cause parry/guardbreak failures — stand still, strafe, or use Shift Lock.", true)
-			gbL:AddDivider("Telemetry")
-			ui.lblParryStats = gbL:AddLabel("Parry: 0 | Dodge: 0 | Hit: 0 | RTT: 0ms", true)
+			gbL:AddDivider("Session")
+			ui.lblParryStats = gbL:AddLabel("0 parries, 0 dodges, 0 hits, 0 ms", true)
 
 			gbR:AddSlider("ParryRange", {
 				Text = "Detection buffer (+125 studs)", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = " studs",
@@ -28846,20 +28847,20 @@ do (function()
 			depAdv:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = " studs", Callback = function(v) S.parry.extraRange = v end })
 
 			local tgDebug = gbR:AddToggle("ParryDebugMenu", {
-				Text = "Telemetry & Logs", Default = false,
-				Tooltip = "Telemetry v5 records automatically whenever Auto Parry is ON (remote spam filtered)",
+				Text = "Parry Logs", Default = false,
+				Tooltip = "Session logs recorded while Auto Parry is enabled",
 			})
 			local depDebug = gbR:AddDependencyBox()
 			depDebug:SetupDependencies({ { tgDebug, true } })
 			bindFlags(depDebug, "ParryDebugOpts", "Display", S.parry, {
 				{ "Response Alerts", "notifyResponse" },
-				{ "Telemetry HUD", "logHud" },
+				{ "Log HUD", "logHud" },
 			})
 			depDebug:AddButton({ Text = "Export Logs (JSON)", Func = function()
-				notify("AP Telemetry", PE.exportStatus(), 2.5)
+				notify("Parry Logs", PE.exportStatus(), 2.5)
 			end }):AddButton({ Text = "Clear Logs", Func = function()
 				PE.clearLogs()
-				notify("AP Telemetry", "Session logs cleared.", 2)
+				notify("Parry Logs", "Session logs cleared.", 2)
 			end })
 		end
 
@@ -29015,7 +29016,7 @@ do (function()
 				Callback = function(v) S.blatant.burstSpeed = v end,
 			})
 
-			-- LEFT BOTTOM: SLEEK 1-LINE STATUS BAR + CLICKABLE RICHEST PLAYERS TABLE
+			-- LEFT BOTTOM: STATUS BAR + CLICKABLE RICHEST PLAYERS TABLE
 			local MAX_RICH_ROWS = 6
 			local richRowsUi = {}
 			local lastRichVisibleCount = -1
@@ -29629,7 +29630,7 @@ do (function()
 		-- ====================================================================
 		do
 			local tab = modMining:AddSubTab("Mining & Market", "pickaxe", "Danger-aware Auto Mine, Ore ESP & Bazaar selling")
-			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Mine",    IconName = "pickaxe", Description = "Smart vein priority, aggro evasion & built-in tool/patrol" })
+			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Mine",    IconName = "pickaxe", Description = "Vein priority & aggro evasion" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "ESP & Market", IconName = "coins",   Description = "Red Iron / Iron Ore ESP & automated Bazaar selling" })
 
 			local tgGather = gbL:AddToggle("GatherEnabled", {
@@ -29721,7 +29722,7 @@ do (function()
 			gbR:AddDivider("Bazaar Auto Seller")
 			local tgBaz = gbR:AddToggle("SessionBazaarAutoSell", {
 				Text = "Auto Sell at Bazaar", Default = S.gather.autoBazaarSell,
-				Tooltip = "Automatically glides to nearest Bazaar Broker & lists checked ores when stack reaches threshold",
+				Tooltip = "Lists checked ores at nearest Bazaar Broker at threshold",
 				Callback = function(v) S.gather.autoBazaarSell = v end,
 			})
 			gbR:AddSlider("BazaarTriggerCount", {
@@ -29761,7 +29762,7 @@ do (function()
 
 			local tgChop = gbL:AddToggle("ChopEnabled", {
 				Text = "Auto Chop", Default = S.chop.enabled,
-				Tooltip = "Adapts automatically to choppable trees on your floor and skips stuck/unreachable trees.",
+				Tooltip = "Skips stuck or unreachable trees on your floor",
 				Callback = function(v)
 					S.chop.enabled = v
 					if v then
@@ -29818,7 +29819,7 @@ do (function()
 			gbR:AddDivider("Bazaar Auto Seller")
 			local tgChopBaz = gbR:AddToggle("ChopBazaarAutoSell", {
 				Text = "Auto Sell Wood at Bazaar", Default = S.chop.autoBazaarSell,
-				Tooltip = "Automatically glides to nearest Bazaar Broker & lists checked logs/bark when stack reaches threshold",
+				Tooltip = "Lists checked logs/bark at nearest Bazaar Broker at threshold",
 				Callback = function(v) S.chop.autoBazaarSell = v end,
 			})
 			gbR:AddSlider("ChopBazaarTriggerCount", {
@@ -29852,9 +29853,9 @@ do (function()
 		-- 5A. WORLD -> FISHING
 		-- ====================================================================
 		do
-			local tab = modFishing:AddSubTab("Fishing", "fish", "100% Perfect Catch, underground safe fish, cooking & webhook")
+			local tab = modFishing:AddSubTab("Fishing", "fish", "Auto fish, cooking & webhook")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Auto Fish & Prep",    IconName = "fish", Description = "Cast, hook, perfect reel, underground & cooking" })
-			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Webhook & Telemetry", IconName = "bell", Description = "Discord catch alerts, water travel & session" })
+			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Webhook", IconName = "bell" })
 
 			local tgFish = gbL:AddToggle("FishEnabled", {
 				Text = "Auto Fish", Default = S.fish.enabled,
@@ -29888,7 +29889,7 @@ do (function()
 			})
 			local tgFishHop = gbL:AddToggle("FishProxHop", {
 				Text = "Auto Hop When Player Near", Default = S.fish.proxHop == true,
-				Tooltip = "Automatically hops to the lowest-population server on your current Floor via the in-game Server List when another player approaches within 150 studs",
+				Tooltip = "Hops to lowest-pop server when another player comes within 150 studs",
 				Callback = function(v) S.fish.proxHop = v end,
 			})
 			local depFishHop = gbL:AddDependencyBox()
@@ -29914,7 +29915,7 @@ do (function()
 			})
 			gbL:AddToggle("SessionFishAutoEatLuck", {
 				Text = "Auto Eat Grilled Carp (+8 Luck)", Default = S.fish.autoEatLuckFood,
-				Tooltip = "Automatically eats Grilled Blue Carp every 15m for +8 Fishing Luck if in inventory",
+				Tooltip = "Eats Grilled Blue Carp every 15m (+8 luck)",
 				Callback = function(v) S.fish.autoEatLuckFood = v end,
 			})
 			gbL:AddToggle("SessionFishAutoFreshBait", {
@@ -29959,8 +29960,8 @@ do (function()
 				notify("Travel", "No matching water streamed nearby.", 2.5)
 			end })
 			gbR:AddDivider("Session")
-			ui.lblFishStatus = gbR:AddLabel("Fish: Idle | Catches: 0", true)
-			ui.lblFishStats  = gbR:AddLabel("Perf: 0 | 2x: 0 | Carp: 0 | Hearts: 0", true)
+			ui.lblFishStatus = gbR:AddLabel("idle, 0 catches", true)
+			ui.lblFishStats  = gbR:AddLabel("0 perf, 0 2x, 0 carp, 0 hearts", true)
 		end
 
 		-- ====================================================================
@@ -29993,7 +29994,7 @@ do (function()
 			})
 			gbL:AddToggle("TameAutoPatrol", {
 				Text = "Auto Patrol / Glide to Mobs", Default = S.tame.autoPatrol,
-				Tooltip = "Automatically glides within 40 studs of eligible mobs (skips failed mobs for 600s server cooldown)",
+				Tooltip = "Glides within 40 studs of eligible mobs (600s skip on fail)",
 				Callback = function(v) S.tame.autoPatrol = v end,
 			})
 			gbL:AddToggle("TameAutoApproach", {
@@ -30018,7 +30019,7 @@ do (function()
 
 			gbR:AddToggle("TameAutoFeed", {
 				Text = "Auto Trigger Feed Prompt", Default = S.tame.autoFeed,
-				Tooltip = "Fires FamiliarRequest('Feed') automatically when Trust reaches ready phase (keep required food in bag)",
+				Tooltip = "Feeds familiar when Trust is ready (food required)",
 				Callback = function(v) S.tame.autoFeed = v end,
 			})
 			gbR:AddToggle("TameAutoPerfectFeed", {
@@ -30032,7 +30033,7 @@ do (function()
 			})
 			gbR:AddToggle("TameAutoMountTame", {
 				Text = "Auto Tame Tired Mount", Default = S.tame.autoMountTame,
-				Tooltip = "Automatically triggers MountRequest('Tame') when a chased mount enters the tired phase",
+				Tooltip = "Tames chased mount on tired phase",
 				Callback = function(v) S.tame.autoMountTame = v end,
 			})
 			gbR:AddButton({ Text = "Nearest Tameable", Func = function()
@@ -30045,8 +30046,8 @@ do (function()
 				end
 			end })
 			gbR:AddDivider("Status")
-			ui.lblTameStatus = gbR:AddLabel("Tame: Idle | Target: None", true)
-			ui.lblTameStats  = gbR:AddLabel("Rolled: 0 | Friendly: 0 | Tamed: 0 | Food: -", true)
+			ui.lblTameStatus = gbR:AddLabel("idle, no target", true)
+			ui.lblTameStats  = gbR:AddLabel("0 rolled, 0 friendly, 0 tamed", true)
 		end
 
 		-- ====================================================================
@@ -30111,7 +30112,7 @@ do (function()
 			gbR:AddDropdown("HopRegion", {
 				Text = "Preferred Region", Default = S.travel.hopRegion or "Singapore",
 				Values = { "Singapore", "Asia (SG Priority)", "Southeast Asia", "Japan", "Oceania", "Europe", "North America", "Any Region" },
-				Tooltip = "Uses the game's built-in ServerListRequest (real country/region, works on Floor 1/2/3/35)",
+				Tooltip = "Uses ServerListRequest for country/region (Floors 1/2/3/35)",
 				Callback = function(v) S.travel.hopRegion = tostring(v or "Singapore") end,
 			})
 			gbR:AddButton({
@@ -30141,7 +30142,7 @@ do (function()
 			gbL:AddToggle("CharAutoSprint", { Text = "Auto Sprint", Default = S.player.autoSprint, Tooltip = "Official CombatRequest Sprint (never mutates WalkSpeed)", Callback = function(v) S.player.autoSprint = v end })
 			gbL:AddToggle("CharAutoPickup", {
 				Text = "Auto Pickup Drops", Default = S.farm.autoCollectDrops == true,
-				Tooltip = "Automatically picks up nearby GroundItems, RareDrops & DeathBags (turn OFF to disable all auto-looting)",
+				Tooltip = "Picks up nearby GroundItems, RareDrops & DeathBags",
 				Callback = function(v) setAutoPickupEnabled(v) end,
 			})
 			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Risky = true, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
@@ -30155,7 +30156,7 @@ do (function()
 			depPot:AddDropdown("CharHealMode", {
 				Text = "Heal Priority", Default = S.player.healMode or "Potions -> Crystals (Max Toxic)",
 				Values = { "Potions -> Crystals (Max Toxic)", "Crystals First", "Potions Only (Crystal <=25%)", "Crystals Only" },
-				Tooltip = "Choose whether to use Healing Crystals first or automatically switch to Crystals once Toxicity is maxed (falls back to potions inside Anti-Crystal zones)",
+				Tooltip = "Use Crystals first or switch at max Toxicity (potion fallback in Anti-Crystal zones)",
 				Callback = function(v) S.player.healMode = v end,
 			})
 			depPot:AddSlider("CharPotHp", { Text = "HP Threshold", Default = S.player.potionHpPct, Min = 15, Max = 90, Rounding = 0, Suffix = "%", Callback = function(v) S.player.potionHpPct = v end })
@@ -30200,8 +30201,8 @@ do (function()
 				Tooltip = "Do not pause or server hop for your Roblox friends or current party members",
 				Callback = function(v) S.guard.proximityIgnoreFriends = v end,
 			})
-			gbL:AddDivider("Telemetry")
-			ui.lblGuardStatus = gbL:AddLabel("Anti-Detect: Safe | Speed: 24 | Corrections: 0", true)
+			gbL:AddDivider("Movement")
+			ui.lblGuardStatus = gbL:AddLabel("safe, speed 24, 0 corrections", true)
 
 			local tgWh = gbR:AddToggle("SessionWebhookOn", { Text = "Discord Webhook", Default = S.guard.webhookEnabled, Callback = function(v) S.guard.webhookEnabled = v end })
 			local depWh = gbR:AddDependencyBox()
@@ -30467,10 +30468,10 @@ do (function()
 				end,
 			})
 
-			ui.lblAccount = gbInfo:AddLabel("Level: ? | Trait: ? | Weapon: None", true)
-			ui.lblStats   = gbInfo:AddLabel("Race: ? | SP: 0 | Col: 0 | Ping: 0ms", true)
+			ui.lblAccount = gbInfo:AddLabel("Lv ?, trait ?, weapon none", true)
+			ui.lblStats   = gbInfo:AddLabel("?, 0 SP, 0 Col, 0 ms", true)
 			gbInfo:AddDivider("Parry Catalog")
-			ui.lblCatalog = gbInfo:AddLabel("Catalog: 0 Anims | 0 MobAtks", true)
+			ui.lblCatalog = gbInfo:AddLabel("0 anims, 0 mob attacks", true)
 		end
 
 		-- ====================================================================
@@ -30479,7 +30480,7 @@ do (function()
 		do
 			local subPerf = modSettings:AddSubTab("Performance", "cpu", "Multi-account low-power & AFK presets")
 			local gbPerf  = subPerf:AddGroupbox({ Side = "Left",  Name = "Low-Power Multi-Account", IconName = "zap",    Description = "3D render pause, FPS cap & potato mode" })
-			local gbMulti = subPerf:AddGroupbox({ Side = "Right", Name = "Multi-Account Presets",   IconName = "layers", Description = "Shared autoload presets & live telemetry" })
+			local gbMulti = subPerf:AddGroupbox({ Side = "Right", Name = "Multi-Account Presets",   IconName = "layers", Description = "Shared autoload presets" })
 
 			local function touchPerf()
 				if type(ClientCtx.syncLowPower) == "function" then
@@ -30500,7 +30501,7 @@ do (function()
 			})
 			depLp:AddToggle("PerfBgOnly", {
 				Text = "Background Windows Only", Default = S.perf.disable3dBgOnly,
-				Tooltip = "ON = resumes 3D automatically when you click this window; OFF = keeps 3D off even while focused",
+				Tooltip = "ON resumes 3D on window focus; OFF keeps 3D off",
 				Callback = function(v) S.perf.disable3dBgOnly = v; touchPerf() end,
 			})
 			depLp:AddToggle("PerfFpsCap", {
@@ -30528,7 +30529,7 @@ do (function()
 			})
 			gbPerf:AddToggle("PerfAutoMin", {
 				Text = "Auto-Minimize UI on Boot", Default = S.perf.autoMinimizeUi,
-				Tooltip = "Automatically collapses Fluffy into compact island pill after launch/autoload (great for 5-account AFK)",
+				Tooltip = "Collapses to island pill after launch/autoload",
 				Callback = function(v) S.perf.autoMinimizeUi = v end,
 			})
 
@@ -30599,13 +30600,13 @@ do (function()
 				end,
 			})
 			gbMulti:AddDivider("Live Status")
-			ui.lblPerfStatus = gbMulti:AddLabel("Perf: Normal | 3D: ON | Focus: Yes | Cap: Off", true)
+			ui.lblPerfStatus = gbMulti:AddLabel("normal, 3D on, focused, uncapped", true)
 		end
 
 		-- ====================================================================
 		-- 10C. SETTINGS -> APPEARANCE & CONFIG (THEMEMANAGER + SAVEMANAGER)
 		-- ====================================================================
-		local subAppear = modSettings:AddSubTab("Themes & Configs", "palette", "Obsidian-Platinum themes, weather & saved configs")
+		local subAppear = modSettings:AddSubTab("Themes & Configs", "palette", "Themes & saved configs")
 		if ThemeManager then
 			pcall(function()
 				ThemeManager:SetLibrary(Library)
@@ -30699,7 +30700,7 @@ do (function()
 		end
 
 		-- ====================================================================
-		-- LIVE HEARTBEAT & TELEMETRY REFRESH (ACTIVE-TAB & DIFF-THROTTLED)
+		-- LIVE HEARTBEAT (ACTIVE-TAB & DIFF-THROTTLED)
 		-- ====================================================================
 		local lastFooterRight = ""
 		local lastPulseState = ""
@@ -30709,6 +30710,19 @@ do (function()
 		local function setLbl(lbl, txt)
 			if lbl and lbl.Text ~= txt then
 				lbl:SetText(txt)
+			end
+		end
+		local lastPillState = {}
+		local function setPill(pill, txt, active)
+			if not pill then return end
+			if type(pill.Set) == "function" then
+				local key = tostring(txt) .. "\0" .. tostring(active == true)
+				if lastPillState[pill] ~= key then
+					lastPillState[pill] = key
+					pill:Set(txt, active)
+				end
+			else
+				setLbl(pill, tostring(txt))
 			end
 		end
 
@@ -30721,17 +30735,26 @@ do (function()
 			pcall(function()
 				if uiOpen then
 					local activeName = Library.ActiveTab and Library.ActiveTab.Name or ""
-					if activeName == "General" then
+					if activeName == "Settings" or activeName == "General" then
 						local lv    = tostring(LocalPlayer:GetAttribute("Level") or 1)
 						local trait = tostring(LocalPlayer:GetAttribute("Trait") or "None")
 						local wp    = tostring(LocalPlayer:GetAttribute("WeaponKind") or LocalPlayer:GetAttribute("WeaponType") or "None")
 						local race  = tostring(LocalPlayer:GetAttribute("Race") or "Human")
 						local sp    = tostring(LocalPlayer:GetAttribute("SP") or 0)
 						local col   = tostring(LocalPlayer:GetAttribute("Col") or 0)
-						setLbl(ui.lblAccount, ("Level: %s | Trait: %s | Weapon: %s"):format(lv, trait, wp))
-						setLbl(ui.lblStats, ("Race: %s | SP: %s | Col: %s | Ping: %dms"):format(race, sp, col, pingMs))
-						setLbl(ui.lblCatalog, ("Catalog: %d Anims | %d MobAtks | %d Clips"):format(PE.catalogCount, PE.mobAtkCount, PE.mobClipCount))
-					elseif activeName == "Mining & Market" then
+						setLbl(ui.lblAccount, ("Lv %s, %s, %s"):format(lv, trait, wp))
+						setLbl(ui.lblStats, ("%s, %s SP, %s Col, %d ms"):format(race, sp, col, pingMs))
+						setLbl(ui.lblCatalog, ("%d anims, %d mob attacks, %d clips"):format(PE.catalogCount, PE.mobAtkCount, PE.mobClipCount))
+						if ClientCtx.PerfState then
+							local ps = ClientCtx.PerfState
+							setLbl(ui.lblPerfStatus, ("%s, 3D %s, %s, %s"):format(
+								S.perf.lowPower and "low-power" or "normal",
+								ps.threeDOff and "off" or "on",
+								ps.windowFocused and "focused" or "bg",
+								ps.fpsCap > 0 and (tostring(ps.fpsCap) .. " fps") or "uncapped"
+							))
+						end
+					elseif activeName == "Mining" or activeName == "Mining & Market" then
 						local function fmtCol(n)
 							local s = tostring(math.floor(tonumber(n) or 0))
 							local k
@@ -30848,42 +30871,35 @@ do (function()
 							local f = ClientCtx.FishState
 							local fProf = tonumber(LocalPlayer:GetAttribute("FishingSkill")) or 0
 							local cProf = tonumber(LocalPlayer:GetAttribute("CookingSkill")) or 0
-							setLbl(ui.lblFishStatus, ("Fish: %s | Catches: %d (%d/hr)"):format(f.status, f.catches, f.fishPerHour or 0))
-							setLbl(ui.lblFishStats, ("Perf: %d | 2x: %d | Carp: %d | Hearts: %d | Joe:%d | Fish:%d Cook:%d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, f.joeTurnIns or 0, fProf, cProf))
+							setLbl(ui.lblFishStatus, ("%s, %d catches (%d/hr)"):format(tostring(f.status):lower(), f.catches, f.fishPerHour or 0))
+							setLbl(ui.lblFishStats, ("%d perf, %d 2x, %d carp, %d hearts, fish lv %d, cook lv %d"):format(f.perfects or 0, f.doubles or 0, f.blueCarps or 0, f.cardinals or 0, fProf, cProf))
 						end
 					elseif activeName == "Taming" and ClientCtx.TameState then
 						local tm = ClientCtx.TameState
-						setLbl(ui.lblTameStatus, ("Tame: %s | Target: %s"):format(tostring(tm.status or "Idle"), tostring(tm.activeMob or "None")))
-						setLbl(ui.lblTameStats, ("Rolled: %d | Kill: %d | Friendly: %d | Tamed: %d | Food: %s"):format(tm.rolledCount or 0, tm.killedCount or 0, tm.friendlyFound or 0, tm.tamedCount or 0, tostring(tm.requiredFood or "-")))
-					elseif activeName == "Safety" and ClientCtx.MovementStatus then
+						setLbl(ui.lblTameStatus, ("%s, %s"):format(tostring(tm.status or "idle"):lower(), tostring(tm.activeMob or "none")))
+						setLbl(ui.lblTameStats, ("%d rolled, %d kill, %d friendly, %d tamed, food %s"):format(tm.rolledCount or 0, tm.killedCount or 0, tm.friendlyFound or 0, tm.tamedCount or 0, tostring(tm.requiredFood or "-")))
+					elseif (activeName == "Misc" or activeName == "Safety") and ClientCtx.MovementStatus then
 						local ms = ClientCtx.MovementStatus
-						setLbl(ui.lblGuardStatus, ("Anti-Detect: Safe | Speed: %d | Corrections: %d"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0))
-					elseif activeName == "Performance" and ClientCtx.PerfState then
-						local ps = ClientCtx.PerfState
-						setLbl(ui.lblPerfStatus, ("Perf: %s | 3D: %s | Focus: %s | Cap: %s"):format(
-							S.perf.lowPower and "Low-Power" or "Normal",
-							ps.threeDOff and "OFF" or "ON",
-							ps.windowFocused and "Yes" or "Bg",
-							ps.fpsCap > 0 and (tostring(ps.fpsCap) .. "fps") or "Off"
-						))
-					elseif activeName == "Player Attach" and type(refreshBlatantPanel) == "function" then
+						setLbl(ui.lblGuardStatus, ("safe, speed %d, %d corrections"):format(math.floor(ms.effectiveSpeed or 0), ms.serverCorrections or 0))
+					elseif (activeName == "PvP" or activeName == "Player Attach") and type(refreshBlatantPanel) == "function" then
 						lastRichBgSyncAt = os.clock()
 						refreshBlatantPanel()
 					elseif activeName == "Parry" and PE then
-						setLbl(ui.lblParryStats, ("Parry: %d | Dodge: %d | Hit: %d | RTT: %dms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
-					elseif activeName == "Leveling" and ClientCtx.Leveler then
+						setLbl(ui.lblParryStats, ("%d parries, %d dodges, %d hits, %d ms"):format(PE.perfectBlocks or 0, PE.perfectDodges or 0, PE.totalMisses or 0, pingMs))
+					elseif (activeName == "Farm" or activeName == "Leveling") and ClientCtx.Leveler then
 						local lvState = ClientCtx.Leveler
 						local lv = tostring(LocalPlayer:GetAttribute("Level") or 1)
 						local curXp = tonumber(LocalPlayer:GetAttribute("XP")) or 0
 						local maxXp = math.max(1, tonumber(LocalPlayer:GetAttribute("XPToNext")) or 1)
 						local xpPct = math.floor((curXp / maxXp) * 100)
 						local statPts = tonumber(LocalPlayer:GetAttribute("StatPoints")) or 0
-						setLbl(ui.lblLevelStatus, "Status: " .. tostring(lvState.status or "Idle"))
-						setLbl(ui.lblLevelTarget, "Target: " .. tostring(lvState.targetText or "-"))
-						setLbl(ui.lblLevelXp, ("Level: %s | XP: %d / %d (%d%%)"):format(lv, curXp, maxXp, xpPct))
+						local lvStatusStr = tostring(lvState.status or "idle"):lower()
+						setPill(ui.lblLevelStatus, S.level.enabled and lvStatusStr or "off", S.level.enabled == true)
+						setLbl(ui.lblLevelTarget, tostring(lvState.targetText or "-"))
+						setLbl(ui.lblLevelXp, ("Lv %s, %d/%d XP (%d%%)"):format(lv, curXp, maxXp, xpPct))
 						local rollRate = lvState.rollingXpPerHour or lvState.xpPerHour or 0
-						setLbl(ui.lblLevelRate, ("5m: %d XP/hr | Net: %d XP/hr | +%d Lv"):format(rollRate, lvState.xpPerHour or 0, lvState.levelsGained or 0))
-						setLbl(ui.lblLevelStats, ("Stat Points: %d | Build: %s"):format(statPts, tostring(S.level.statBuild or "Off")))
+						setLbl(ui.lblLevelRate, ("%d XP/hr (5m), %d net, +%d Lv"):format(rollRate, lvState.xpPerHour or 0, lvState.levelsGained or 0))
+						setLbl(ui.lblLevelStats, ("%d pts, %s"):format(statPts, tostring(S.level.statBuild or "off")))
 					elseif activeName == "Travel" and ui.lblServerPing then
 						local sName = tostring(Workspace:GetAttribute("ServerName") or "Aincrad")
 						local sReg = tostring(Workspace:GetAttribute("ServerRegion") or "Unknown")
@@ -30892,9 +30908,10 @@ do (function()
 
 					if ui.lblBossStatus then
 						local br = ClientCtx.BossRunner or {}
-						setLbl(ui.lblBossStatus, "Status: " .. tostring(br.status or "Idle"))
+						local brStatusStr = tostring(br.status or "idle"):lower()
+						setPill(ui.lblBossStatus, (S.boss and S.boss.enabled) and brStatusStr or "off", (S.boss and S.boss.enabled) == true)
 						setLbl(ui.lblBossTarget, "Target: " .. tostring(br.targetText or "-"))
-						setLbl(ui.lblBossKills, ("Estimated clears: %d | Floor: %d"):format(br.estimatedClears or 0, br.floor or ClientCtx.getCurrentFloor()))
+						setLbl(ui.lblBossKills, ("%d clears, floor %d"):format(br.estimatedClears or 0, br.floor or ClientCtx.getCurrentFloor()))
 					end
 
 					local footerStr = ("%s · %dfps"):format(editionBadge, fpsInt)
