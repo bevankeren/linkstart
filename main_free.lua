@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "5.9",
+	Version        = "6.0",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -27860,6 +27860,7 @@ do
 		state    = "UNRESOLVED",
 	}
 	ClientCtx.Branding = branding
+	ClientCtx.AccentHex = "E8799B" -- Dusty Rose house accent
 
 	local function validLogo(data)
 		return type(data) == "string" and #data == branding.bytes
@@ -28827,6 +28828,23 @@ do (function()
 				Text = "Detection buffer (+125 studs)", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = " studs",
 				Callback = function(v) S.parry.range = v end,
 			})
+
+			local tgDebug = gbR:AddToggle("ParryDebugMenu", {
+				Text = "Parry Logs", Default = false,
+				Tooltip = "Session logs recorded while Auto Parry is enabled",
+			})
+			local depDebug = gbR:AddDependencyBox()
+			depDebug:SetupDependencies({ { tgDebug, true } })
+			bindFlags(depDebug, "ParryDebugOpts", "Display", S.parry, {
+				{ "Response Alerts", "notifyResponse" },
+				{ "Log HUD", "logHud" },
+			})
+			depDebug:AddButton({ Text = "Export Logs (JSON)", Func = function()
+				notify("Parry Logs", PE.exportStatus(), 2.5)
+			end }):AddButton({ Text = "Clear Logs", Func = function()
+				PE.clearLogs()
+				notify("Parry Logs", "Session logs cleared.", 2)
+			end })
 		end
 
 		local syncingOreEsp = false
@@ -28871,7 +28889,7 @@ do (function()
 		local refreshBlatantPanel = nil
 		do
 			local tab = modBlatant:AddSubTab("Player Attach", "zap", "1:1 spine lock, richest player guide & advanced ESP")
-			local gbL    = tab:AddGroupbox({ Side = "Left",  Name = "Blatant Player Attach", IconName = "zap",   Description = "1:1 zero-gap spine lock & roll/knockback snap" })
+			local gbL    = tab:AddGroupbox({ Side = "Left",  Name = "Blatant Player Attach", IconName = "zap",   Description = "1:1 spine lock and roll/knockback snap" })
 			local gbRich = tab:AddGroupbox({ Side = "Left",  Name = "Richest Players",       IconName = "coins", Description = "Live server wealth · click a row to toggle guide arrow" })
 			local gbAdv  = tab:AddGroupbox({ Side = "Right", Name = "Advanced ESP",          IconName = "eye",   Description = "Dedicated gold, Z/S weapon tier & open-bag ESP" })
 
@@ -30210,6 +30228,58 @@ do (function()
 			local depRadar = gbR:AddDependencyBox()
 			depRadar:SetupDependencies({ { tgRadar, true } })
 			depRadar:AddSlider("EspRadarRng", { Text = "Radar Range", Default = S.esp.radarRange, Min = 60, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.radarRange = v end })
+
+			gbR:AddDivider("Universal Chat Logger")
+			local tgChat = gbR:AddToggle("ChatLogEnabled", {
+				Text = "Show Chat Logger Overlay", Default = S.chat.enabled,
+				Tooltip = "Draggable overlay logging TextChatService + legacy Chatted messages even when the game hides chat history",
+				Callback = function(v)
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.setVisible(v) end
+				end,
+			})
+			tgChat:AddKeyPicker("ChatLogKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Chat Logger" })
+			gbR:AddToggle("ChatLogCaptureBg", {
+				Text = "Capture In Background", Default = S.chat.captureAlways,
+				Tooltip = "Keep logging incoming chat while the overlay is hidden",
+				Callback = function(v) S.chat.captureAlways = v end,
+			})
+			gbR:AddToggle("ChatLogShowSystem", {
+				Text = "Show System / NPC Messages", Default = S.chat.showSystem,
+				Tooltip = "Include RBXSystem and scripted NPC chat messages in the feed",
+				Callback = function(v)
+					S.chat.showSystem = v
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.refresh() end
+				end,
+			})
+			gbR:AddToggle("ChatLogShowDist", {
+				Text = "Show Sender Distance", Default = S.chat.showDistance,
+				Tooltip = "Show live distance in studs next to each player's name",
+				Callback = function(v)
+					S.chat.showDistance = v
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.refresh() end
+				end,
+			})
+			gbR:AddToggle("ChatLogUnlockNative", {
+				Text = "Unlock Default Roblox Chat Box", Default = S.chat.unlockNativeChat,
+				Tooltip = "Also re-enables Roblox's native ChatWindowConfiguration alongside the custom logger",
+				Callback = function(v)
+					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.setNativeChatUnlocked(v) end
+				end,
+			})
+			gbR:AddToggle("ChatLogConsole", {
+				Text = "Mirror To Console", Default = S.chat.consoleMirror,
+				Tooltip = "Print captured chat lines to your executor console",
+				Callback = function(v) S.chat.consoleMirror = v end,
+			})
+			gbR:AddButton({ Text = "Copy Chat Log", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.copyAll() end
+			end })
+			gbR:AddButton({ Text = "Save Chat Log (.txt)", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.saveToFile() end
+			end })
+			gbR:AddButton({ Text = "Clear Chat Log", Func = function()
+				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.clear() end
+			end })
 		end
 
 		-- ====================================================================
@@ -30219,15 +30289,6 @@ do (function()
 			local subGeneral = modSettings:AddSubTab("General", "sliders-horizontal", "Window controls, keybind & account info")
 			local gbMenu = subGeneral:AddGroupbox({ Side = "Left",  Name = "Interface & Shell", IconName = "wrench", Description = "Scale, privacy & menu keybind" })
 
-			gbMenu:AddDropdown("DPIScaleSelect", {
-				Text = "DPI Scale", Values = { "75%", "85%", "100%", "115%", "125%", "150%" }, Default = "100%",
-				Callback = function(v)
-					local n = tonumber((tostring(v):gsub("%%", "")))
-					if n and Library and type(Library.SetDPIScale) == "function" then
-						pcall(Library.SetDPIScale, Library, n)
-					end
-				end,
-			})
 			gbMenu:AddToggle("HideName", { Text = "Hide Name", Default = S.ui.hideName, Callback = function(v) applyHideName(v) end })
 			gbMenu:AddToggle("ShowIslandPill", {
 				Text = "Show Minimized Island Pill", Default = S.ui.showIsland ~= false,
