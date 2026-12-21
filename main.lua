@@ -503,8 +503,8 @@ end
 local Library, ThemeManager, SaveManager
 do
 	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
-	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/52ec5dc/"
-	local LIB_REV  = "52ec5dc"
+	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/11596dd/"
+	local LIB_REV  = "11596dd"
 	local LIB_URL  = LIB_PIN .. "Library.lua"
 	local TM_URL   = LIB_PIN .. "addons/ThemeManager.lua"
 	local SM_URL   = LIB_PIN .. "addons/SaveManager.lua"
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "4.8",
+	Version        = "4.9",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -28266,29 +28266,35 @@ do (function()
 		-- ====================================================================
 		-- ICON RAIL MODULES (CONTEXTUAL SUB-TABS PER MODULE)
 		-- ====================================================================
+		local catMain  = (type(Window.AddCategory) == "function") and Window:AddCategory({ Name = "Main",  Order = 1 }) or Window
+		local catOther = (type(Window.AddCategory) == "function") and Window:AddCategory({ Name = "Other", Order = 2 }) or Window
+
 		if type(Window.AddHomeTemplate) == "function" then
 			Window:AddHomeTemplate({
 				Name = "Home",
 				Icon = "home",
 				Order = 0,
+				Category = catMain,
 				Version = "v" .. tostring(S.version),
 				Edition = isFreeEdition and "Free" or "Premium",
 				Stats = false,
 				Changes = {
-					"Dusty Rose UI redesign",
-					"Smooth tab & gleaming toggle animations",
+					"Dusty Rose warm velvet redesign",
+					"36x36 rounded logo badge & gliding nav pill",
+					"Gleaming toggle sweep & smooth animations",
 					"Clean floating pill with live ping",
+					"Quick actions & KPI status tiles",
 					"Player Target Lock & Disable Version Check",
 					"Floor 35 Auto Parry & Patch 3.4 ready",
 				},
 			})
 		end
 
-		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, floor boss & auto parry" })
-		local modBlatant  = Window:AddTab({ Name = "Blatant",  Icon = "zap",      Description = "1:1 PvP back-latch, roll/knock snap & auto-claim" })
-		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })
-		local modPlayer   = Window:AddTab({ Name = "Player",   Icon = "user",     Description = "Character, safety guards & ESP visuals" })
-		local modSettings = Window:AddTab({ Name = "Settings", Icon = "settings", Description = "Interface, low-power, themes & configs" })
+		local modCombat   = catMain:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, floor boss & auto parry" })
+		local modBlatant  = catMain:AddTab({ Name = "Blatant",  Icon = "zap",      Description = "1:1 PvP back-latch, roll/knock snap & auto-claim" })
+		local modWorld    = catMain:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })
+		local modPlayer   = catMain:AddTab({ Name = "Player",   Icon = "user",     Description = "Character, safety guards & ESP visuals" })
+		local modSettings = catOther:AddTab({ Name = "Settings", Icon = "settings", Description = "Interface, low-power, themes & configs" })
 
 		local isFreeFloorLocked = (ClientCtx.IsFreeFloorLocked == true)
 		local FREE_FLOOR_MSG = ClientCtx.FreeFloorMsg or "Floor 2 and 3 are premium exclusive"
