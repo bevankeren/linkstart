@@ -503,8 +503,8 @@ end
 local Library, ThemeManager, SaveManager
 do
 	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
-	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/b2dc65c/"
-	local LIB_REV  = "b2dc65c"
+	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/0dd6d5e/"
+	local LIB_REV  = "0dd6d5e"
 	local LIB_URL  = LIB_REPO .. "Library.lua?v=" .. LIB_REV
 	local TM_URL   = LIB_REPO .. "addons/ThemeManager.lua?v=" .. LIB_REV
 	local SM_URL   = LIB_REPO .. "addons/SaveManager.lua?v=" .. LIB_REV
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "4.1",
+	Version        = "4.2",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -1008,7 +1008,7 @@ local S = {
 
 	ui = {
 		theme               = "Default",
-		tabLayout           = "Top",
+		tabLayout           = "Side",
 		notifySide          = "Right",
 		hideName            = false,
 		showIsland          = true,              -- Show minimized "Fluffy · Idle" top island pill when UI is hidden
@@ -28011,10 +28011,10 @@ do (function()
 			Icon                   = brandLogo,
 			IconSize               = UDim2.fromOffset(22, 22),
 			Version                = isFreeEdition and "Link Start Free" or "Link Start",
-			TabLayout              = S.ui.tabLayout or "Top",
-			IconRail               = true,
-			ExpandIconRail         = true,
-			ModuleAccents          = true,
+			TabLayout              = S.ui.tabLayout or "Side",
+			IconRail               = false,
+			ExpandIconRail         = false,
+			ModuleAccents          = false,
 			AdaptiveColumns        = true,
 			ShowProfile            = true,
 			Username               = true,
@@ -28025,8 +28025,8 @@ do (function()
 			Footer                 = "",
 			FooterLeft             = isFreeEdition and "Fluffy · Link Start Free" or "Fluffy · Link Start",
 			FooterRight            = editionBadge,
-			Size                   = UDim2.fromOffset(900, 520),
-			SideTabsWidth          = 180,
+			Size                   = UDim2.fromOffset(740, 540),
+			SideTabsWidth          = 172,
 			Center                 = true,
 			AutoShow               = true,
 			CornerRadius           = 10,
