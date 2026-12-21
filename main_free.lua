@@ -503,8 +503,8 @@ end
 local Library, ThemeManager, SaveManager
 do
 	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
-	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/c7cfd8c/"
-	local LIB_REV  = "c7cfd8c"
+	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/326e5a3/"
+	local LIB_REV  = "326e5a3"
 	local LIB_URL  = LIB_PIN .. "Library.lua"
 	local TM_URL   = LIB_PIN .. "addons/ThemeManager.lua"
 	local SM_URL   = LIB_PIN .. "addons/SaveManager.lua"
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "5.8",
+	Version        = "5.9",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -28011,7 +28011,7 @@ do (function()
 			Icon                   = brandLogo,
 			IconSize               = UDim2.fromOffset(22, 22),
 			Version                = isFreeEdition and "Link Start Free" or "Link Start",
-			TabLayout              = S.ui.tabLayout or "Side",
+			TabLayout              = "Side",
 			IconRail               = false,
 			ExpandIconRail         = false,
 			ModuleAccents          = false,
@@ -28032,7 +28032,7 @@ do (function()
 			CornerRadius           = 10,
 			ToggleButtonIcon       = brandLogo or "layout-grid",
 			Resizable              = true,
-			NotifySide             = S.ui.notifySide or "Right",
+			NotifySide             = "Right",
 			ToggleKeybind          = Enum.KeyCode.RightShift,
 			Animations             = {
 				ToggleWindow = true,
@@ -28279,12 +28279,10 @@ do (function()
 				Edition = isFreeEdition and "Free" or "Premium",
 				Stats = false,
 				Changes = {
-					"Dusty Rose warm velvet redesign",
-					"36x36 rounded logo badge & gliding nav pill",
-					"Gleaming toggle sweep & smooth animations",
-					"Floating pill with live ping",
+					"Sidebar child clipping & scroll pill fix",
+					"Trimmed debug & duplicate UI controls",
 					"Inline status pills & clean copy",
-					"Quick actions & KPI status tiles",
+					"Dusty Rose warm velvet redesign",
 					"Player Target Lock & Disable Version Check",
 					"Floor 35 Auto Parry & Patch 3.4 ready",
 				},
@@ -28829,39 +28827,6 @@ do (function()
 				Text = "Detection buffer (+125 studs)", Default = S.parry.range, Min = 25, Max = 200, Rounding = 0, Suffix = " studs",
 				Callback = function(v) S.parry.range = v end,
 			})
-
-			local tgAdvTiming = gbR:AddToggle("ParryAdvTiming", {
-				Text = "Advanced Timing", Default = false,
-				Tooltip = "Fine-tune ping compensation, parry lead, guard hold & hitbox padding",
-			})
-			local depAdv = gbR:AddDependencyBox()
-			depAdv:SetupDependencies({ { tgAdvTiming, true } })
-			depAdv:AddToggle("ParryPingComp", {
-				Text = "Ping Compensation (Live RTT)", Default = S.parry.pingComp ~= false,
-				Tooltip = "Leads parry/dodge by live full RTT (2x one-way ping) so high-ping servers parry on time",
-				Callback = function(v) S.parry.pingComp = v end,
-			})
-			depAdv:AddSlider("ParryPingWeight", { Text = "Ping Comp Weight", Default = tonumber(S.parry.pingWeight) or 0.90, Min = 0.50, Max = 1.25, Rounding = 2, Suffix = "x", Callback = function(v) S.parry.pingWeight = v end })
-			depAdv:AddSlider("ParryLeadMs", { Text = "Timing Lead", Default = S.parry.leadMs, Min = 0, Max = 160, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.leadMs = v end })
-			depAdv:AddSlider("ParryHoldMs", { Text = "Guard Hold", Default = S.parry.holdMs, Min = 140, Max = 350, Rounding = 0, Suffix = "ms", Callback = function(v) S.parry.holdMs = v end })
-			depAdv:AddSlider("ParryExtraRange", { Text = "Hitbox Padding", Default = S.parry.extraRange, Min = 0, Max = 12, Rounding = 1, Suffix = " studs", Callback = function(v) S.parry.extraRange = v end })
-
-			local tgDebug = gbR:AddToggle("ParryDebugMenu", {
-				Text = "Parry Logs", Default = false,
-				Tooltip = "Session logs recorded while Auto Parry is enabled",
-			})
-			local depDebug = gbR:AddDependencyBox()
-			depDebug:SetupDependencies({ { tgDebug, true } })
-			bindFlags(depDebug, "ParryDebugOpts", "Display", S.parry, {
-				{ "Response Alerts", "notifyResponse" },
-				{ "Log HUD", "logHud" },
-			})
-			depDebug:AddButton({ Text = "Export Logs (JSON)", Func = function()
-				notify("Parry Logs", PE.exportStatus(), 2.5)
-			end }):AddButton({ Text = "Clear Logs", Func = function()
-				PE.clearLogs()
-				notify("Parry Logs", "Session logs cleared.", 2)
-			end })
 		end
 
 		local syncingOreEsp = false
@@ -28876,13 +28841,8 @@ do (function()
 					pcall(T.EspMaster.SetValue, T.EspMaster, true)
 				end
 			end
-			if T then
-				if T.EspOres and T.EspOres.Value ~= S.esp.ores then
-					pcall(T.EspOres.SetValue, T.EspOres, S.esp.ores)
-				end
-				if T.QuickOreEsp and T.QuickOreEsp.Value ~= S.esp.ores then
-					pcall(T.QuickOreEsp.SetValue, T.QuickOreEsp, S.esp.ores)
-				end
+			if T and T.EspOres and T.EspOres.Value ~= S.esp.ores then
+				pcall(T.EspOres.SetValue, T.EspOres, S.esp.ores)
 			end
 			syncingOreEsp = false
 		end
@@ -28899,13 +28859,8 @@ do (function()
 					pcall(T.EspMaster.SetValue, T.EspMaster, true)
 				end
 			end
-			if T then
-				if T.EspTrees and T.EspTrees.Value ~= S.esp.trees then
-					pcall(T.EspTrees.SetValue, T.EspTrees, S.esp.trees)
-				end
-				if T.QuickTreeEsp and T.QuickTreeEsp.Value ~= S.esp.trees then
-					pcall(T.QuickTreeEsp.SetValue, T.QuickTreeEsp, S.esp.trees)
-				end
+			if T and T.EspTrees and T.EspTrees.Value ~= S.esp.trees then
+				pcall(T.EspTrees.SetValue, T.EspTrees, S.esp.trees)
 			end
 			syncingTreeEsp = false
 		end
@@ -29554,7 +29509,6 @@ do (function()
 					pcall(ddLockSel.SetValues, ddLockSel, nextList)
 				end
 			end
-			depLockSel:AddButton({ Text = "Refresh Player List", Func = refreshLockPlayerDropdown })
 			ClientCtx.regConn(Players.PlayerAdded:Connect(function()
 				task.delay(0.2, function() if isAliveEpoch() then refreshLockPlayerDropdown() end end)
 			end))
@@ -29712,13 +29666,7 @@ do (function()
 			ui.lblGatherStatus = gbL:AddLabel("Idle · Mining Lv.0", true)
 			ui.lblMineBag      = gbL:AddLabel("Sell Queue: Empty", true)
 
-			-- Right Groupbox: Quick Ore ESP & Clean Bazaar Seller
-			gbR:AddToggle("QuickOreEsp", {
-				Text = "Ore ESP (Red Iron & Iron)", Default = S.esp.ores,
-				Tooltip = "Color-coded 3D Chams, live Bazaar prices & danger tags (synced with Player -> Visuals)",
-				Callback = function(v) setOreEspEnabled(v) end,
-			})
-
+			-- Right Groupbox: Bazaar Seller
 			gbR:AddDivider("Bazaar Auto Seller")
 			local tgBaz = gbR:AddToggle("SessionBazaarAutoSell", {
 				Text = "Auto Sell at Bazaar", Default = S.gather.autoBazaarSell,
@@ -29809,12 +29757,6 @@ do (function()
 			gbL:AddDivider("Session")
 			ui.lblChopStatus = gbL:AddLabel("Idle · Lumbering Lv.0", true)
 			ui.lblChopBag    = gbL:AddLabel("Sell Queue: Empty", true)
-
-			gbR:AddToggle("QuickTreeEsp", {
-				Text = "Tree ESP (Logs & Barks)", Default = S.esp.trees,
-				Tooltip = "Color-coded 3D Chams, live Bazaar prices & danger tags (synced with Player -> Visuals)",
-				Callback = function(v) setTreeEspEnabled(v) end,
-			})
 
 			gbR:AddDivider("Bazaar Auto Seller")
 			local tgChopBaz = gbR:AddToggle("ChopBazaarAutoSell", {
@@ -29986,26 +29928,10 @@ do (function()
 				Searchable = true, MaxVisibleDropdownItems = 6,
 				Callback = function(v) S.tame.targetMob = v end,
 			})
-			gbL:AddDropdown("TameOnFailedRoll", {
-				Text = "On Failed Roll", Default = S.tame.onFailedRoll,
-				Values = { "Kill Failed Mob", "Server Hop", "Wait Cooldown" },
-				Tooltip = "Kill Failed Mob forces fresh respawns (+XP), Server Hop jumps when all mobs are on CD, Wait Cooldown skips for 10m",
-				Callback = function(v) S.tame.onFailedRoll = v end,
-			})
 			gbL:AddToggle("TameAutoPatrol", {
 				Text = "Auto Patrol / Glide to Mobs", Default = S.tame.autoPatrol,
 				Tooltip = "Glides within 40 studs of eligible mobs (600s skip on fail)",
 				Callback = function(v) S.tame.autoPatrol = v end,
-			})
-			gbL:AddToggle("TameAutoApproach", {
-				Text = "Auto Approach Friendly Mob", Default = S.tame.autoApproach,
-				Tooltip = "Glides to friendly mob to start Trust Test (stands still for passive mobs, keeps range for aggressive mobs)",
-				Callback = function(v) S.tame.autoApproach = v end,
-			})
-			gbL:AddToggle("TameStopOnFriendly", {
-				Text = "Stop on Friendly (Manual Test)", Default = S.tame.stopOnFriendly,
-				Tooltip = "Pauses movement and alerts you as soon as a mob becomes friendly",
-				Callback = function(v) S.tame.stopOnFriendly = v end,
 			})
 			gbL:AddToggle("TameIncludeMounts", {
 				Text = "Include Mounts in All Mode", Default = S.tame.includeMounts,
@@ -30027,10 +29953,6 @@ do (function()
 				Tooltip = "Fires FamiliarRequest('FeedPress') at the exact gold-zone centre from server timing",
 				Callback = function(v) S.tame.autoPerfectFeed = v end,
 			})
-			gbR:AddSlider("TameFeedBiasMs", {
-				Text = "Feed Timing Bias", Default = S.tame.feedBiasMs, Min = -80, Max = 80, Rounding = 0, Suffix = "ms",
-				Callback = function(v) S.tame.feedBiasMs = v end,
-			})
 			gbR:AddToggle("TameAutoMountTame", {
 				Text = "Auto Tame Tired Mount", Default = S.tame.autoMountTame,
 				Tooltip = "Tames chased mount on tired phase",
@@ -30039,10 +29961,6 @@ do (function()
 			gbR:AddButton({ Text = "Nearest Tameable", Func = function()
 				if type(ClientCtx.glideToNearestTameable) == "function" then
 					ClientCtx.glideToNearestTameable()
-				end
-			end }):AddButton({ Text = "Reset Cooldowns", Func = function()
-				if type(ClientCtx.resetTameCooldowns) == "function" then
-					ClientCtx.resetTameCooldowns()
 				end
 			end })
 			gbR:AddDivider("Status")
@@ -30145,7 +30063,6 @@ do (function()
 				Tooltip = "Picks up nearby GroundItems, RareDrops & DeathBags",
 				Callback = function(v) setAutoPickupEnabled(v) end,
 			})
-			gbL:AddToggle("CharNoclip", { Text = "Noclip (Risky)", Default = S.player.noclip, Risky = true, Tooltip = "Manual only — leave OFF for maximum anti-cheat safety", Callback = function(v) S.player.noclip = v end })
 			local tgPot = gbL:AddToggle("CharAutoPot", {
 				Text = "Auto Heal", Default = S.player.autoPotion,
 				Tooltip = "Uses HP-healing potions/tonics and Healing Crystals (never touches Cardinal Heart/LifeCrystal, buffs, draughts, or Tainted items)",
@@ -30166,7 +30083,6 @@ do (function()
 				{ "No Fog", "noFog" },
 				{ "Unlock Max Zoom", "cameraUnlocked" },
 			})
-			gbR:AddSlider("CharFov", { Text = "Camera FOV", Default = S.player.fov, Min = 50, Max = 110, Rounding = 0, Callback = function(v) S.player.fov = v end })
 		end
 
 		-- ====================================================================
@@ -30266,29 +30182,14 @@ do (function()
 			bindMulti(depTreeEsp, "EspTreeTargets", "Tree Types", S.esp, "treeTargets", ClientCtx.WOOD_KEYS_ORDER, "Select which trees Tree ESP highlights")
 
 			bindFlags(gbR, "EspStyle", "ESP Elements", S.esp, {
-				{ "Pill Cards", "pillStyle" },
 				{ "Names", "names" },
 				{ "Distance", "distance" },
 				{ "Health Bar", "healthBar" },
 				{ "2D Boxes", "boxes" },
 				{ "3D Chams", "chams" },
 				{ "Tracers", "tracers" },
-				{ "Compact Labels", "compactMode" },
-			}, "Customize ESP look — Pill Cards adds crisp dark backdrop + embedded HP bar")
+			}, "Choose which overlays appear on ESP markers")
 			gbR:AddSlider("EspDist", { Text = "Max Distance", Default = S.esp.maxDist, Min = 100, Max = 1500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.maxDist = v end })
-			local hzToLabel = { [30] = "30 Hz (Max FPS)", [60] = "60 Hz (Balanced)", [120] = "120 Hz", [0] = "Uncapped" }
-			local labelToHz = { ["30 Hz (Max FPS)"] = 30, ["60 Hz (Balanced)"] = 60, ["120 Hz"] = 120, ["Uncapped"] = 0 }
-			gbR:AddDropdown("EspRefreshHz", {
-				Text = "ESP Refresh Rate", Default = hzToLabel[tonumber(S.esp.refreshHz) or 60] or "60 Hz (Balanced)",
-				Values = { "60 Hz (Balanced)", "30 Hz (Max FPS)", "120 Hz", "Uncapped" },
-				Tooltip = "Caps ESP redraw rate to preserve 200+ FPS on high-refresh monitors",
-				Callback = function(v) S.esp.refreshHz = labelToHz[v] or 60 end,
-			})
-			gbR:AddSlider("EspMaxEntities", {
-				Text = "Max Mob ESP", Default = S.esp.maxEntities or 40, Min = 10, Max = 100, Rounding = 0,
-				Tooltip = "Renders the nearest N mobs to keep frame times smooth in crowded areas",
-				Callback = function(v) S.esp.maxEntities = v end,
-			})
 			gbR:AddButton({
 				Text = "Clear All ESP Categories",
 				Tooltip = "Unchecks all ESP categories at once (keeps your Ore/Tree type filters)",
@@ -30309,58 +30210,6 @@ do (function()
 			local depRadar = gbR:AddDependencyBox()
 			depRadar:SetupDependencies({ { tgRadar, true } })
 			depRadar:AddSlider("EspRadarRng", { Text = "Radar Range", Default = S.esp.radarRange, Min = 60, Max = 500, Rounding = 0, Suffix = "m", Callback = function(v) S.esp.radarRange = v end })
-
-			gbR:AddDivider("Universal Chat Logger")
-			local tgChat = gbR:AddToggle("ChatLogEnabled", {
-				Text = "Show Chat Logger Overlay", Default = S.chat.enabled,
-				Tooltip = "Draggable overlay logging TextChatService + legacy Chatted messages even when the game hides chat history",
-				Callback = function(v)
-					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.setVisible(v) end
-				end,
-			})
-			tgChat:AddKeyPicker("ChatLogKey", { Default = "None", Mode = "Toggle", SyncToggleState = true, Text = "Chat Logger" })
-			gbR:AddToggle("ChatLogCaptureBg", {
-				Text = "Capture In Background", Default = S.chat.captureAlways,
-				Tooltip = "Keep logging incoming chat while the overlay is hidden",
-				Callback = function(v) S.chat.captureAlways = v end,
-			})
-			gbR:AddToggle("ChatLogShowSystem", {
-				Text = "Show System / NPC Messages", Default = S.chat.showSystem,
-				Tooltip = "Include RBXSystem and scripted NPC chat messages in the feed",
-				Callback = function(v)
-					S.chat.showSystem = v
-					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.refresh() end
-				end,
-			})
-			gbR:AddToggle("ChatLogShowDist", {
-				Text = "Show Sender Distance", Default = S.chat.showDistance,
-				Tooltip = "Show live distance in studs next to each player's name",
-				Callback = function(v)
-					S.chat.showDistance = v
-					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.refresh() end
-				end,
-			})
-			gbR:AddToggle("ChatLogUnlockNative", {
-				Text = "Unlock Default Roblox Chat Box", Default = S.chat.unlockNativeChat,
-				Tooltip = "Also re-enables Roblox's native ChatWindowConfiguration alongside the custom logger",
-				Callback = function(v)
-					if ClientCtx.ChatLogger then ClientCtx.ChatLogger.setNativeChatUnlocked(v) end
-				end,
-			})
-			gbR:AddToggle("ChatLogConsole", {
-				Text = "Mirror To Console", Default = S.chat.consoleMirror,
-				Tooltip = "Print captured chat lines to your executor console",
-				Callback = function(v) S.chat.consoleMirror = v end,
-			})
-			gbR:AddButton({ Text = "Copy Chat Log", Func = function()
-				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.copyAll() end
-			end })
-			gbR:AddButton({ Text = "Save Chat Log (.txt)", Func = function()
-				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.saveToFile() end
-			end })
-			gbR:AddButton({ Text = "Clear Chat Log", Func = function()
-				if ClientCtx.ChatLogger then ClientCtx.ChatLogger.clear() end
-			end })
 		end
 
 		-- ====================================================================
@@ -30368,26 +30217,8 @@ do (function()
 		-- ====================================================================
 		do
 			local subGeneral = modSettings:AddSubTab("General", "sliders-horizontal", "Window controls, keybind & account info")
-			local gbMenu = subGeneral:AddGroupbox({ Side = "Left",  Name = "Interface & Shell", IconName = "wrench", Description = "Layout, scale, privacy & menu keybind" })
-			local gbInfo = subGeneral:AddGroupbox({ Side = "Right", Name = "Account & Engine",  IconName = "info",   Description = "Live character attributes & parry catalog" })
+			local gbMenu = subGeneral:AddGroupbox({ Side = "Left",  Name = "Interface & Shell", IconName = "wrench", Description = "Scale, privacy & menu keybind" })
 
-			gbMenu:AddDropdown("TabLayoutSelect", {
-				Text = "Navigation Layout",
-				Default = type(Window.GetTabLayout) == "function" and Window:GetTabLayout() or (S.ui.tabLayout or "Top"),
-				Values = { "Top", "Side" },
-				Tooltip = "Top = expandable Icon Rail + contextual sub-tabs; Side = classic sidebar + profile card",
-				Callback = function(v)
-					S.ui.tabLayout = v
-					if type(Window.SetTabLayout) == "function" then pcall(Window.SetTabLayout, Window, v) end
-				end,
-			})
-			gbMenu:AddDropdown("NotifySide", {
-				Text = "Notifications", Default = S.ui.notifySide or "Right", Values = { "Right", "Left" },
-				Callback = function(v)
-					S.ui.notifySide = v
-					if Library and type(Library.SetNotifySide) == "function" then pcall(Library.SetNotifySide, Library, v) end
-				end,
-			})
 			gbMenu:AddDropdown("DPIScaleSelect", {
 				Text = "DPI Scale", Values = { "75%", "85%", "100%", "115%", "125%", "150%" }, Default = "100%",
 				Callback = function(v)
@@ -30395,24 +30226,6 @@ do (function()
 					if n and Library and type(Library.SetDPIScale) == "function" then
 						pcall(Library.SetDPIScale, Library, n)
 					end
-				end,
-			})
-			gbMenu:AddSlider("CornerRadiusSlider", {
-				Text = "Corner Radius", Default = Library.CornerRadius or 10, Min = 0, Max = 20, Rounding = 0, Suffix = "px",
-				Callback = function(v)
-					if type(Window.SetCornerRadius) == "function" then pcall(Window.SetCornerRadius, Window, v) end
-				end,
-			})
-			gbMenu:AddCheckbox("KeybindMenuOpen", {
-				Text = "Show Keybind List", Default = Library.KeybindFrame and Library.KeybindFrame.Visible or false,
-				Callback = function(v)
-					if Library.KeybindFrame then Library.KeybindFrame.Visible = v end
-				end,
-			})
-			gbMenu:AddCheckbox("AlwaysOnTopToggle", {
-				Text = "Always On Top", Default = false,
-				Callback = function(v)
-					if type(Window.SetAlwaysOnTop) == "function" then pcall(Window.SetAlwaysOnTop, Window, v) end
 				end,
 			})
 			gbMenu:AddToggle("HideName", { Text = "Hide Name", Default = S.ui.hideName, Callback = function(v) applyHideName(v) end })
@@ -30467,11 +30280,6 @@ do (function()
 					end
 				end,
 			})
-
-			ui.lblAccount = gbInfo:AddLabel("Lv ?, trait ?, weapon none", true)
-			ui.lblStats   = gbInfo:AddLabel("?, 0 SP, 0 Col, 0 ms", true)
-			gbInfo:AddDivider("Parry Catalog")
-			ui.lblCatalog = gbInfo:AddLabel("0 anims, 0 mob attacks", true)
 		end
 
 		-- ====================================================================
@@ -30512,10 +30320,6 @@ do (function()
 			depLp:AddSlider("PerfFpsBg", {
 				Text = "Background FPS", Default = S.perf.fpsBackground, Min = 15, Max = 60, Rounding = 0, Suffix = " fps",
 				Callback = function(v) S.perf.fpsBackground = v; touchPerf() end,
-			})
-			depLp:AddSlider("PerfFpsFocused", {
-				Text = "Focused FPS", Default = S.perf.fpsFocused, Min = 20, Max = 240, Rounding = 0, Suffix = " fps",
-				Callback = function(v) S.perf.fpsFocused = v; touchPerf() end,
 			})
 			depLp:AddToggle("PerfPotato", {
 				Text = "Low-VRAM Potato Graphics", Default = S.perf.potatoGraphics,
@@ -30666,7 +30470,6 @@ do (function()
 					waterFilter      = "FishWaterFilter",
 					undergroundDepth = "FishUndergroundDepth",
 					webhookMode      = "FishWebhookMode",
-					fpsFocused       = "PerfFpsFocused",
 					fpsBackground    = "PerfFpsBg",
 					staffAction      = "GuardStaffAct",
 				}
@@ -30736,15 +30539,6 @@ do (function()
 				if uiOpen then
 					local activeName = Library.ActiveTab and Library.ActiveTab.Name or ""
 					if activeName == "Settings" or activeName == "General" then
-						local lv    = tostring(LocalPlayer:GetAttribute("Level") or 1)
-						local trait = tostring(LocalPlayer:GetAttribute("Trait") or "None")
-						local wp    = tostring(LocalPlayer:GetAttribute("WeaponKind") or LocalPlayer:GetAttribute("WeaponType") or "None")
-						local race  = tostring(LocalPlayer:GetAttribute("Race") or "Human")
-						local sp    = tostring(LocalPlayer:GetAttribute("SP") or 0)
-						local col   = tostring(LocalPlayer:GetAttribute("Col") or 0)
-						setLbl(ui.lblAccount, ("Lv %s, %s, %s"):format(lv, trait, wp))
-						setLbl(ui.lblStats, ("%s, %s SP, %s Col, %d ms"):format(race, sp, col, pingMs))
-						setLbl(ui.lblCatalog, ("%d anims, %d mob attacks, %d clips"):format(PE.catalogCount, PE.mobAtkCount, PE.mobClipCount))
 						if ClientCtx.PerfState then
 							local ps = ClientCtx.PerfState
 							setLbl(ui.lblPerfStatus, ("%s, 3D %s, %s, %s"):format(
