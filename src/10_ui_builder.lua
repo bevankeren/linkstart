@@ -110,12 +110,12 @@ do (function()
 			NotifySide             = S.ui.notifySide or "Right",
 			ToggleKeybind          = Enum.KeyCode.RightShift,
 			Animations             = {
-				ToggleWindow = false,
-				TabSwitch    = false,
-				Groupbox     = false,
+				ToggleWindow = true,
+				TabSwitch    = true,
+				Groupbox     = true,
 				Dropdown     = true,
-				KeyPicker    = false,
-				ScriptPulse  = true,
+				KeyPicker    = true,
+				ScriptPulse  = false,
 			},
 		})
 		ClientCtx.Window = Window
@@ -341,6 +341,24 @@ do (function()
 		-- ====================================================================
 		-- ICON RAIL MODULES (CONTEXTUAL SUB-TABS PER MODULE)
 		-- ====================================================================
+		if type(Window.AddHomeTemplate) == "function" then
+			Window:AddHomeTemplate({
+				Name = "Home",
+				Icon = "home",
+				Order = 0,
+				Version = "v" .. tostring(S.version),
+				Edition = isFreeEdition and "Free" or "Premium",
+				Stats = false,
+				Changes = {
+					"Dusty Rose UI redesign",
+					"Smooth tab & gleaming toggle animations",
+					"Clean floating pill with live ping",
+					"Player Target Lock & Disable Version Check",
+					"Floor 35 Auto Parry & Patch 3.4 ready",
+				},
+			})
+		end
+
 		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, floor boss & auto parry" })
 		local modBlatant  = Window:AddTab({ Name = "Blatant",  Icon = "zap",      Description = "1:1 PvP back-latch, roll/knock snap & auto-claim" })
 		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })

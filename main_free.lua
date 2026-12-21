@@ -503,8 +503,8 @@ end
 local Library, ThemeManager, SaveManager
 do
 	local LIB_REPO = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/refs/heads/main/"
-	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/3f69bc6/"
-	local LIB_REV  = "3f69bc6"
+	local LIB_PIN  = "https://raw.githubusercontent.com/bevankeren/BeverlyLIB/78c46f4/"
+	local LIB_REV  = "78c46f4"
 	local LIB_URL  = LIB_PIN .. "Library.lua"
 	local TM_URL   = LIB_PIN .. "addons/ThemeManager.lua"
 	local SM_URL   = LIB_PIN .. "addons/SaveManager.lua"
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "4.5",
+	Version        = "4.6",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -28035,12 +28035,12 @@ do (function()
 			NotifySide             = S.ui.notifySide or "Right",
 			ToggleKeybind          = Enum.KeyCode.RightShift,
 			Animations             = {
-				ToggleWindow = false,
-				TabSwitch    = false,
-				Groupbox     = false,
+				ToggleWindow = true,
+				TabSwitch    = true,
+				Groupbox     = true,
 				Dropdown     = true,
-				KeyPicker    = false,
-				ScriptPulse  = true,
+				KeyPicker    = true,
+				ScriptPulse  = false,
 			},
 		})
 		ClientCtx.Window = Window
@@ -28266,6 +28266,24 @@ do (function()
 		-- ====================================================================
 		-- ICON RAIL MODULES (CONTEXTUAL SUB-TABS PER MODULE)
 		-- ====================================================================
+		if type(Window.AddHomeTemplate) == "function" then
+			Window:AddHomeTemplate({
+				Name = "Home",
+				Icon = "home",
+				Order = 0,
+				Version = "v" .. tostring(S.version),
+				Edition = isFreeEdition and "Free" or "Premium",
+				Stats = false,
+				Changes = {
+					"Dusty Rose UI redesign",
+					"Smooth tab & gleaming toggle animations",
+					"Clean floating pill with live ping",
+					"Player Target Lock & Disable Version Check",
+					"Floor 35 Auto Parry & Patch 3.4 ready",
+				},
+			})
+		end
+
 		local modCombat   = Window:AddTab({ Name = "Combat",   Icon = "swords",   Description = "Farm, leveling, floor boss & auto parry" })
 		local modBlatant  = Window:AddTab({ Name = "Blatant",  Icon = "zap",      Description = "1:1 PvP back-latch, roll/knock snap & auto-claim" })
 		local modWorld    = Window:AddTab({ Name = "World",    Icon = "globe",    Description = "Mining, lumbering, fishing, taming & travel" })
