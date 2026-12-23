@@ -10,7 +10,7 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 |---|---|---|---|
 | Auto Parry vs mobs (`ParryEnabled`) | 04_timing_runtime, 03_anim_catalog | QC pass (Frenzy Boar only) | v6.7 live, ~49 ms ping: every attack answered, 0 hits taken in three runs. v6.9, character forced to face away: 29 of 29 parried. Other mobs and higher ping not tested |
 | Auto Parry vs players | 04_timing_runtime | QC fail | v6.6 live: hits got through from several players at once, character died. Likely cause found and fixed in v6.9 (farm faced its mob, so attacks from behind could not be parried), proven with a boar but not yet against several players |
-| Boss parry: Illfang and floor bosses | 04_timing_runtime | inventoried | |
+| Boss parry: Illfang and floor bosses | 04_timing_runtime | inventoried | Attack data matches the game for all six bosses; no boss fight tested |
 | AoE shape handling | 04_timing_runtime | inventoried | |
 | Projectile windows | 04_timing_runtime | inventoried | |
 | 3D hitbox visualizer (`ParryShowHitboxes`) | 04_timing_runtime | inventoried | |
@@ -26,17 +26,17 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 |---|---|---|---|
 | Auto Farm (`FarmEnabled`) | 02_action_loop, 04_timing_runtime | QC pass (Nearest Mob, Greatsword, Frenzy Boar) | v6.7 live, 70 s: 37 of 37 swings hit, 0 refused, 0 hits taken. v6.7 before the scheduling fix: 6 of 37 hit, 15 refused. Other modes and weapons not tested |
 | Auto weapon skills (`FarmAutoSkills`) | 02_action_loop | inventoried | |
-| Auto Leveling (`LevelEnabled`) | 06_task_runner | inventoried | |
+| Auto Leveling (`LevelEnabled`) | 06_task_runner | blocked | Not run: it spends stat points and changes gear, which cannot be undone |
 | Level: sword skills, include bosses, gear changes, restock potions, auto sell junk | 06_task_runner | inventoried | |
-| Auto Floor Boss (`BossEnabled`) | 06_task_runner | inventoried | |
+| Auto Floor Boss (`BossEnabled`) | 06_task_runner | audited, not run | Loop read, 3 fixes in v6.9. Default minimum level is 12, character is 11 |
 | Boss back off when low (`BossBackOff`) | 06_task_runner | inventoried | |
 
 ## Life skills
 | Feature | Module | Status | Evidence |
 |---|---|---|---|
-| Auto Mine (`GatherEnabled`), avoid danger, buy tool | 06/07 | inventoried | |
-| Auto Chop (`ChopEnabled`), avoid danger, buy axe | 06/07 | inventoried | |
-| Auto Fish (`FishEnabled`), underground, prox hop, rod, cook, eat luck, fresh bait, webhook | 06/07 | inventoried | |
+| Auto Mine (`GatherEnabled`) | 07_world_tasks | QC pass (Floor 1, default settings) | v6.9 live, 100 s: 4 Coal and 3 IronOre in the bag, 0 ServerMove, HP 100%. Danger evasion, tool purchase and smelting not tested |
+| Auto Chop (`ChopEnabled`) | 07_world_tasks | QC pass (Floor 1, default settings) | v6.9 live, 100 s: 11 BirchLog and 6 OakLog, 42 of 43 strikes perfect, 0 ServerMove, HP 100%. Danger evasion and axe purchase not tested |
+| Auto Fish (`FishEnabled`), underground, prox hop, rod, cook, eat luck, fresh bait, webhook | 07_world_tasks | blocked | No fishing rod in the bag; needs one bought first |
 | Auto Tame (`TameEnabled`), patrol, mounts, feed, perfect feed, tired mount | 07b_taming_tasks | inventoried | |
 | Bazaar auto sell (`SessionBazaarAutoSell`, `ChopBazaarAutoSell`) | 06/07 | inventoried | |
 
