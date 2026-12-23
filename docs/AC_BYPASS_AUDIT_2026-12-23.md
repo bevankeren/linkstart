@@ -175,6 +175,17 @@ Whether each value draws a `ServerMove` correction is **[unknown]**. The server 
 ### 9.7 Live test to add to section 7
 7. For each mode (glide, attach, Blatant), run 2 minutes with the same target and record the correction count and distance from `ClientCtx.MovementStatus`. Then repeat attach at 24 st/s and compare.
 
+## 11. v6.4 applied (2026-12-23)
+
+Extends v6.3. Changes are additive, cleanup paths preserved.
+
+- **Layer 1 (fresh-join hardening):** before unparenting the real `Remotes.ClientError`, install a silent sibling decoy of the same name/class. ClientErrors.luau's `WaitForChild("ClientError")` and every fresh `FindFirstChild` now resolve to the decoy (verified live: 5 us, no yield). Cached refs still see unparented real remote (`FireServer` 13 us, `ok=true`, no replication). Unload destroys decoy first, then reparents real remote.
+- **Stealth speed cap (addresses section 9):** `ClientCtx.getLegalSprintCap` mirrors CombatClient `state.legalTop` via `Shared.MoveSpeed.course` + `.top` (reads `WalkSpeedOverride`, `GearSpeed`, `MemTravelSpeed`, `ReboundSpeed`, `Race`, `Windrunner`, `RushPreviewUntil`). `getStealthSpeedCap` keeps a 0.4 st/s margin; cached 1 s. Live on AnchikaOn3 at base stats: `legalCap=25.92`, `stealthCap=25.5`.
+- **Every movement path runtime-clamps to stealth cap:** `moveToCFrame`, `engageTargetStep` (Farm + Level), `02_action_loop` attach follow + long-step, BossRoom-approach step, Blatant 1:1 spine-lock, Blatant snap/catch-up, Blatant gap close, level glide. Post-ServerMove floor dropped from `max(22, speedCap)` / `max(28, speedCap+8)` to `max(14, speedCap)` so recovery never re-exceeds the server-corrected cap.
+- **Default speeds lowered to legal:** `attachSpeed` 30 -> 24, `level.attachSpeed` 30 -> 24, `blatant.burstSpeed` 55 -> 24, snap bonus budget now `(speedCap - cfgSpd) * 0.42`. UI slider ranges tightened to 14..40.
+- **Live checks (v6.3 -> v6.4 on AnchikaOn3, PlaceVersion 5152 unchanged):** version 6.4, 0 console logs, `quarantined=true`, `quarantineCount=1`, `decoyParent=ReplicatedStorage.Remotes`, `lookupIsDecoy=true`, WaitForChild 5 us, cached dot-call 13 us, `zoomPatched=true`, RenderWatch Heartbeat conn `disarmed=1`, remote-spy 0 outgoing ClientError. `MovementStatus.serverCorrections=0`, `quarantineState=READY`.
+- **Still open:** fresh-join (whole-session) test of decoy (only re-exec observed live); RenderWatch 45 s stall path; Floors 2/3/35 PlaceVersion; measured ServerMove corrections per mode over long farming sessions (instrumentation is in place, log it over 10-30 min farm + Blatant to confirm the cap holds).
+
 ## 10. v6.3 applied (2026-12-23)
 
 Replaced the v6.2 approach. Do not re-add it.
