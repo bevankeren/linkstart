@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.2",
+	Version        = "7.3",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -7911,7 +7911,8 @@ do (function()
 
 	local function guardOrigin(item)
 		if item.geoSource == "RICOCHET_DIVE" then
-			return getActorCF(item.attacker) or item.fixedOriginCF
+			-- face where the boss lands (live: at press time it was right above us, 1.2 studs, so its own position gives no direction)
+			return item.landingCF or getActorCF(item.attacker) or item.fixedOriginCF
 		end
 		if item.geoSource == "SERVER_AOE" and (item.source == "RightJab" or item.source == "LeftJab")
 			and not item.deathblow and not item.jumpOnly and item.phase == "base" and neriusF3(item.attacker) then
@@ -8552,6 +8553,24 @@ do (function()
 		for i = #queue, 1, -1 do
 			local q = queue[i]
 			if q.attacker == spec.attacker then
+				-- The ricochet's ground AoE (SERVER_AOE: exact centre and clock) arrives after the dive event. Fold it into the
+				-- dive threat instead of pressing again: live Skyfall, a second Block 0.19 s after the first was refused.
+				if q.geoSource == "RICOCHET_DIVE" and spec.geoSource == "SERVER_AOE" and type(spec.source) == "string"
+					and tostring(q.source) == spec.source .. ":Dive" and math.abs(q.hitAt - hitAt) <= 0.45 then
+					if not q.handled then
+						q.hitAt = hitAt
+						q.serverSynced = spec.serverSynced or q.serverSynced
+						if spec.fixedOriginCF then q.fixedOriginCF = spec.fixedOriginCF end
+					end
+					q.landingCF = spec.fixedOriginCF or q.landingCF
+					return q
+				end
+				if q.geoSource == "SERVER_AOE" and spec.geoSource == "RICOCHET_DIVE" and type(q.source) == "string"
+					and tostring(spec.source) == q.source .. ":Dive" and math.abs(q.hitAt - hitAt) <= 0.45 then
+					q.deathblow = q.deathblow or spec.deathblow
+					q.relentless = q.relentless or spec.relentless
+					return q
+				end
 				-- Trample alone has three fixed footfalls (MobData:10631-10650).
 				-- #1 and #3 reuse the same foot; require both location and time.
 				if spec.trample and q.trample and not q.handled and q.geoSource ~= spec.geoSource
@@ -9401,7 +9420,9 @@ do (function()
 			end
 			if not atk then return end
 			local dive = (atk.diveTime and atk.diveTime > 0) and atk.diveTime or 0.5
-			local hitAt = isMark and (now + (tonumber(args[3]) or 1.2) + dive) or (now + dive)
+			-- Live 2026-12-23 (Skyfall): the hit landed 0.61 s after the dive event = perch 0.15 + diveTime 0.45.
+			local fall = (tonumber(atk.perch) or 0) + dive
+			local hitAt = isMark and (now + (tonumber(args[3]) or 1.2) + fall) or (now + fall)
 			cancelByGeoSourceSet({ RICOCHET_DIVE = true }, handle)
 			local hrp = getHRP()
 			local defScale = (tonumber(atk.defScale) and atk.defScale > 0) and atk.defScale or 1
