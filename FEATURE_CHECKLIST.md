@@ -25,8 +25,9 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 | Feature | Module | Status | Evidence |
 |---|---|---|---|
 | Auto Farm (`FarmEnabled`) | 02_action_loop, 04_timing_runtime | QC pass (Nearest Mob, Greatsword, Frenzy Boar) | v6.7 live, 70 s: 37 of 37 swings hit, 0 refused, 0 hits taken. v6.7 before the scheduling fix: 6 of 37 hit, 15 refused. Other modes and weapons not tested |
-| Auto weapon skills (`FarmAutoSkills`) | 02_action_loop | inventoried | |
-| Auto Leveling (`LevelEnabled`) | 06_task_runner | blocked | Not run: it spends stat points and changes gear, which cannot be undone |
+| Auto weapon skills (`FarmAutoSkills`) | 02_action_loop | QC pass (Crag Lizards, Greatsword) | v7.0 live, 420 s: 60 skills sent, 0 refused (was 24 refused in 346 s). Skills stay refused only if the skill cost or range is not met, not tested on other weapons |
+| Auto Leveling (`LevelEnabled`) | 06_task_runner | rewritten, QC in progress (Floor 1, Lv.11) | v7.0 live, Crag Lizards, 346 s: 75 parried, 4 dodged, 5 hit, 24 skills refused. Quest hand-in works (+2250 XP). v7.0 re-run, Crag Lizards, 420 s: 68 parried, 3 dodged, 6 hit (71 of 77 stopped), 60 skills, 0 refused, lowest HP 35%, 0 lives lost. All 6 hits were Lunge or TailSpin pressed at the normal 145-162 ms lead; nothing separated them from the successes. Stat points, gear, restock and selling are off by default |
+| Auto Repair (Auto Leveling) | 06_task_runner | QC pass | v7.0 live: durability 0 to 300, cost 150 Col |
 | Level: sword skills, include bosses, gear changes, restock potions, auto sell junk | 06_task_runner | inventoried | |
 | Auto Floor Boss (`BossEnabled`) | 06_task_runner | audited, not run | Loop read, 3 fixes in v6.9. Default minimum level is 12, character is 11 |
 | Boss back off when low (`BossBackOff`) | 06_task_runner | inventoried | |
@@ -96,3 +97,4 @@ Remote names and argument shapes, attribute names, animation IDs, timing windows
 - v6.9: while farm, level or boss loops drive the character, Auto Parry now turns it to an attacker at the side or back 0.45 s before the hit. Forced-away test on a boar: turning together with Block let 5 of 12 hits through, turning early let 0 of 29 through. Farm retest, 90 s: 46 swings, 0 refused, 0 ServerMove, 0 hits taken. Manual play is not turned.
 - v6.9: at 25% HP or lower the boss loop asked for a Healing Crystal every frame with no delay. Crystals now have a 1 s gap. Found by reading, not tested live (would use up a crystal).
 - v6.9: Auto Floor Boss switched Auto Parry on without updating the menu toggle, and showed 75% as the resume HP when the default is 55%. Not tested live.
+- v7.0 (not committed yet): see `docs/HANDOFF.md` for the changes and what is still untested.

@@ -396,11 +396,18 @@ do (function()
 		return nil
 	end
 
+	local npcLostUntil = {}
 	local function getNPCCFrame(npcId)
 		local m = findVillagerNPC(npcId)
 		if m and m:IsA("PVInstance") then
-			return m:GetPivot()
+			-- Fighter NPCs can fall through the map: the model stays below it without a root, and nobody can talk to it.
+			if m:GetPivot().Position.Y > Workspace.FallenPartsDestroyHeight then
+				npcLostUntil[npcId] = nil
+				return m:GetPivot()
+			end
+			npcLostUntil[npcId] = os.clock() + 600
 		end
+		if npcId ~= nil and os.clock() < (npcLostUntil[npcId] or 0) then return nil end
 		-- Live server position cache (matches QuestWaypoint: VillagerState.positions + ReplicatedStorage.QuestPlaces)
 		local vs = LS.ps("VillagerState")
 		if type(vs) == "table" and type(vs.positions) == "table" and typeof(vs.positions[npcId]) == "Vector3" then
@@ -712,6 +719,7 @@ do (function()
 				if liveM then break end
 			end
 		end
+		if getNPCCFrame(npcId) == nil then return false end
 		-- Re-check live NPC model after arriving near village/spot (villagers/fighters wander up to leash distance)
 		if liveM and liveM:IsA("PVInstance") then
 			if liveM:GetAttribute("Fighter") ~= nil then

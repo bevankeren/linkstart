@@ -100,6 +100,10 @@ do (function()
 					end
 					local now = os.clock()
 					Combat.nextSwingAt = math.max(Combat.nextSwingAt, now + 0.35)
+				elseif a1 == "Skill" then
+					Combat.refusedSkillSeq = a2 -- the cast never started: drop its release and swing again soon
+					Combat.nextSwingAt = os.clock() + 0.35
+					Combat.lastSwingEndAt = 0
 				end
 			elseif (evName == "Stagger" or evName == "Break" or evName == "Cancel" or evName == "Guard") then
 				local ch = getChar()
@@ -496,7 +500,8 @@ do (function()
 
 		-- Try Hotbar Skills first if enabled (or Auto Leveling with autoSkills) & SP available
 		local wantSkills = S.farm.autoSkills or (S.level and S.level.enabled and S.level.autoSkills ~= false)
-		if wantSkills and now >= Combat.nextSkillAt then
+		-- The server refuses a skill while our own swing still runs.
+		if wantSkills and now >= Combat.nextSkillAt and now >= Combat.lastSwingEndAt + Combat.getNetMargin() then
 			local hs = LS.ps("HotbarState")
 			local cc = LS.shared("CombatConfig")
 			local wType = LocalPlayer:GetAttribute("WeaponType")
@@ -525,18 +530,9 @@ do (function()
 					local slot = order[idx]
 					if allowAllSlots or S.farm.skillSlots[tostring(slot)] then
 						local sk = readOpenSkill(hs, slot)
-						local spCost = baseSpCost
-						if sk then
-							if cc and type(cc.skillCost) == "function" then
-								local okC, cVal = pcall(cc.skillCost, LocalPlayer, sk)
-								if okC and type(cVal) == "number" and cVal > 0 then
-									spCost = cVal
-								end
-							elseif tonumber(sk.sp) or tonumber(sk.cost) then
-								spCost = tonumber(sk.sp) or tonumber(sk.cost)
-							end
-						end
-						if sk and sk.weapon == wType and sp >= spCost then
+						local h1 = sk and type(sk.hits) == "table" and sk.hits[1]
+						local skRange = tonumber(h1 and h1.range) or tonumber(sk and sk.range) or 8.0
+						if sk and sk.weapon == wType and sp >= baseSpCost and horizDist <= mobReach + skRange - 0.35 then
 							local cdAt = Combat.skillCooldowns[sk.id] or 0
 							if now >= cdAt then
 								chosenSlot = slot
@@ -561,6 +557,7 @@ do (function()
 						end
 					end
 					local seq = Combat.nextAttackSeq()
+					ClientCtx.setSprinting(false)
 					setFlatFacing(char, mcf.Position)
 					LS.playSkillWindupAnim(char, chosenSk)
 					pcall(cr.FireServer, cr, "Skill", chosenSlot, aimDir, seq)
@@ -570,7 +567,7 @@ do (function()
 					Combat.lastSwingEndAt = Combat.nextSwingAt
 					Combat.comboIdx = 0
 					task.delay(math.max(wu, 0.08), function()
-						if not isAliveEpoch() or not isLocalAlive() then return end
+						if not isAliveEpoch() or not isLocalAlive() or Combat.refusedSkillSeq == seq then return end
 						local curChar = getChar()
 						if not curChar then return end
 						if curChar:GetAttribute("Ragdolled") == true or curChar:GetAttribute("Blocking") == true then return end

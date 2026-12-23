@@ -114,12 +114,15 @@ do (function()
 						if (wu + hitAt) > 0.04 then
 							localUnfeintableLockUntil = nowT + wu + hitAt
 						end
+						if isSkill then
+							localSwingEndAt = nowT + wu + (tonumber(mv.motion) or hitAt) + (tonumber(mv.postDelay) or 0) + (tonumber(mv.endlag) or 0) + 0.04
+						end
 					elseif wu > 0.04 then
 						-- CombatClient:2124: M1 feint window closes strictly at wu - TimingTolerance * 0.5 (without + hitAt)
 						localAttackKind = "m1"
 						localAttackFeintUntil = nowT + math.max(wu - (tol * 0.5), 0)
 						localUnfeintableLockUntil = nowT + wu + hitAt
-						localSwingEndAt = nowT + wu + (tonumber(mv.motion) or hitAt) + (tonumber(mv.postDelay) or 0) + (tonumber(mv.endlag) or 0)
+						localSwingEndAt = nowT + wu + (tonumber(mv.motion) or hitAt) + (tonumber(mv.postDelay) or 0) + (tonumber(mv.endlag) or 0) + 0.04 -- network jitter: a guard sent right at the end is still refused
 					end
 				end
 				return origPlayAction(charArg, mv, table.unpack(extraArgs))
@@ -131,6 +134,7 @@ do (function()
 					local nowT = os.clock()
 					observed.at, observed.move, observed.kind = nowT, tostring(sk.id or sk.name or "windup"), "skill"
 					local wu = tonumber(sk.windup) or 0.45
+					localSwingEndAt = nowT + wu + (tonumber(sk.motion) or 0) + (tonumber(sk.postDelay) or 0) + (tonumber(sk.endlag) or 0) + 0.04
 					if wu > 0.04 and sk.feint ~= false then
 						localAttackKind = "skill"
 						localAttackFeintUntil = nowT + wu
@@ -840,6 +844,16 @@ do (function()
 				end
 			end
 		end
+		-- A mob that walks through its windup keeps aiming at its target until the windup ends. The facing we see trails
+		-- that aim by 20-37 degrees when we circle it (live), so within reach and roughly facing us counts as aimed at us.
+		if item.geoSource == "MOBDATA" and not item.fixedOriginCF and item.geo and (tonumber(item.geo.walkSpeed) or 0) > 0
+			and item.geo.shape == "lane" and item.geo.behind ~= true and not ClientCtx.isBossModel(item.attacker) then
+			local to = Vector3.new(curPos.X - rawCF.Position.X, 0, curPos.Z - rawCF.Position.Z)
+			local fwd = Vector3.new(rawCF.LookVector.X, 0, rawCF.LookVector.Z)
+			if to.Magnitude > 0.1 and to.Magnitude <= (tonumber(item.geo.range) or 0) + 0.5 and fwd.Magnitude > 0.05 then
+				return fwd.Unit:Dot(to.Unit) >= 0.5
+			end
+		end
 		return false
 	end
 
@@ -1200,6 +1214,12 @@ do (function()
 		return item.fixedOriginCF or getActorCF(item.attacker)
 	end
 
+	-- Turn the character for a parry when a farm loop drives it, or in manual play when Dodge will not be ready in time.
+	local function mayTurnFor(item)
+		if ClientCtx.isAutoEngaging and ClientCtx.isAutoEngaging() then return true end
+		return not S.parry.dodgeEnabled or nextDodgeAt > item.hitAt - 0.05
+	end
+
 	local function waitForDefenseWindow(item, eta, window, action)
 		if eta <= window then return false end
 		item.skipReason = "Waiting for " .. action .. " window"
@@ -1510,7 +1530,7 @@ do (function()
 					local attSpdXZ = Vector3.new(attVel.X, 0, attVel.Z).Magnitude
 					local pointBlankCrossRisk = isFighterOrPvp and (item.geoSource == "PVP_COMBO" or item.geoSource == "PVP_MOVE" or item.geoSource == "PVP_CHARGED")
 						and (curDistXZ < 2.35 or (curDistXZ < 2.85 and (mySpdXZ > 1.5 or attSpdXZ > 1.5)))
-					local canTurn = ClientCtx.isAutoEngaging and ClientCtx.isAutoEngaging() -- the Block branch faces the attacker, keep Dodge for later
+					local canTurn = mayTurnFor(item) -- the Block branch faces the attacker, keep Dodge for later
 					if (minDot < ((cc.crossParry or 0.10) + 0.12) and not canTurn) or pointBlankCrossRisk then
 						action = "Dodge"
 						item.flankDodge = true
@@ -1676,7 +1696,7 @@ do (function()
 			local isHoldGuardInStun = isHitStunned and (now < srvParryReady) and (now >= relentlessUntil) and (not item.relentless) and (not item.deathblow)
 			-- CombatClient:4204 vs 4254: "parry" arg is for StunnedUntil/stagger; plain hold-block while parryCooldown burns uses "hold"; normal parry sends true!
 			local blockArg = isAttrStunned and "parry" or (isHoldGuardInStun and "hold" or true)
-			if (not item.anyFacing) and ClientCtx.isAutoEngaging and ClientCtx.isAutoEngaging() then
+			if (not item.anyFacing) and mayTurnFor(item) then
 				-- Farm faces its mob; the server only parries what is in front. The farm holds still until defendingUntil.
 				local from = guardOrigin(item)
 				if from then ClientCtx.setFlatFacing(char, from.Position) end
@@ -2608,7 +2628,7 @@ do (function()
 			return
 		end
 
-		if evName == "Refused" and args[1] == "Attack" then
+		if evName == "Refused" and (args[1] == "Attack" or args[1] == "Skill") then
 			-- The swing never started on the server, so nothing holds the guard.
 			localAttackKind, localAttackFeintUntil = nil, 0
 			localUnfeintableLockUntil, localSwingEndAt = 0, 0
@@ -5926,11 +5946,11 @@ do (function()
 		if (localAttackKind == "m1" or localAttackKind == "skill") and S.parry.earlyFeint ~= false
 			and (tonumber(S.parry.parryChance) or 100) >= 100 and not activeClash and not activePin then
 			local uplinkE = math.clamp(((tonumber(getLivePingSec()) or 0.05)) * 0.5, 0.01, 0.25)
-			local swingEnd = (localAttackKind == "m1" and localSwingEndAt) or (localAttackFeintUntil + 0.50)
+			local swingEnd = localSwingEndAt
 			for _, item in ipairs(queue) do
 				local etaE = item.hitAt - now
 				if not item.handled and not item.jumpOnly and etaE > 0 and etaE <= 1.2
-					and swingEnd > item.hitAt - uplinkE - 0.06 and threatInside(item, etaE) then
+					and swingEnd > item.hitAt - uplinkE - 0.08 and threatInside(item, etaE) then
 					local remE = LS.getRemotes()
 					local crE = remE and remE.CombatRequest
 					if crE and checkLocalFeintable(now, uplinkE) then
@@ -5943,14 +5963,14 @@ do (function()
 
 		-- A farm loop faces its mob, and the server judges the parry on the facing it last received. Turning together
 		-- with Block was too late (live: 5 of 12 got through), so face an attacker at the side or back well before.
-		if ClientCtx.isAutoEngaging and ClientCtx.isAutoEngaging() and not activeClash and not activePin
+		if not activeClash and not activePin and not (S.blatant and S.blatant.attachEnabled == true)
 			and not (blockingActive and now < lastParryHitAt + 0.10) then
 			local myChar = getChar()
 			local myHrp = getHRP(myChar)
 			for _, item in ipairs(queue) do
 				local etaT = item.hitAt - now
 				if myHrp and not item.handled and not item.anyFacing and not item.jumpOnly and not item.unparryable
-					and etaT > 0 and etaT <= 0.45 and threatInside(item, etaT) then
+					and etaT > 0 and etaT <= 0.45 and mayTurnFor(item) and threatInside(item, etaT) then
 					local from = guardOrigin(item)
 					local to = from and Vector3.new(from.Position.X - myHrp.Position.X, 0, from.Position.Z - myHrp.Position.Z)
 					if to and to.Magnitude > 0.3 then

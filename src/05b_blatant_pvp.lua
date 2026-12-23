@@ -675,7 +675,7 @@ do (function()
 
 		-- 1. Optional PvP Weapon Skill weaving (with melee Claim packets)
 		local curBackCfg = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
-		if S.blatant.autoSkills and now >= combat.nextSkillAt and horizDist <= math.max(10.5, curBackCfg + 3.0) then
+		if S.blatant.autoSkills and now >= combat.nextSkillAt and now >= combat.lastSwingEndAt + combat.getNetMargin() and horizDist <= math.max(10.5, curBackCfg + 3.0) then
 			local hs = LS.ps("HotbarState")
 			local sp = tonumber(LocalPlayer:GetAttribute("SP")) or 0
 			local baseCost = (cc and type(cc.SP) == "table" and tonumber(cc.SP.skillCost)) or 25
@@ -683,14 +683,7 @@ do (function()
 				for slot = 1, 5 do
 					local sk = readOpenHotbarSkill(hs, slot)
 					if sk and sk.weapon == wType then
-						local spCost = baseCost
-						if cc and type(cc.skillCost) == "function" then
-							local okC, cVal = pcall(cc.skillCost, LocalPlayer, sk)
-							if okC and type(cVal) == "number" and cVal > 0 then spCost = cVal end
-						elseif tonumber(sk.sp) or tonumber(sk.cost) then
-							spCost = tonumber(sk.sp) or tonumber(sk.cost)
-						end
-						if sp >= spCost and now >= (combat.skillCooldowns[sk.id] or 0) then
+						if sp >= baseCost and now >= (combat.skillCooldowns[sk.id] or 0) then
 							local wu = tonumber(sk.windup) or 0.45
 							local mot = tonumber(sk.motion) or 0.25
 							local postD = tonumber(sk.postDelay) or 0.10
@@ -713,7 +706,7 @@ do (function()
 							combat.comboIdx = 0
 							schedulePvpClaims(cr, targetChar, sk.hits, wu, mot, tonumber(sk.range) or 9.5, seq)
 							regTask(task.delay(math.max(wu, 0.08), function()
-								if not isAliveEpoch() or not isLocalAlive() then return end
+								if not isAliveEpoch() or not isLocalAlive() or combat.refusedSkillSeq == seq then return end
 								local curCh = getChar()
 								if not curCh or curCh:GetAttribute("Ragdolled") == true or curCh:GetAttribute("Blocking") == true then return end
 								local curH = getHRP(curCh)
