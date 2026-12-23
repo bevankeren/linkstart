@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.7",
+	Version        = "6.8",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -2666,18 +2666,27 @@ local function setFlatFacing(ch, targetPos)
 	return true
 end
 
-local function setTravelSprint(on)
+-- Goes through the HUD button so CombatClient, its WalkSpeed and the server agree. A bare remote call leaves the
+-- client sprinting while the server thinks it stopped. Returns true when a change was requested.
+function ClientCtx.setSprinting(on)
+	if (LocalPlayer:GetAttribute("Sprinting") == true) == on then return false end
+	local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+	local hud = pgui and pgui:FindFirstChild("HUD")
+	local tb = hud and hud:FindFirstChild("TouchButtons")
+	local btn = tb and tb:FindFirstChild("SprintButton")
+	if btn then
+		if type(firesignal) == "function" and pcall(firesignal, btn.Activated) then return true end
+		if type(getconnections) == "function" then
+			local ok, list = pcall(getconnections, btn.Activated)
+			if ok and type(list) == "table" and #list > 0 then
+				for _, conn in ipairs(list) do pcall(function() conn:Fire() end) end
+				return true
+			end
+		end
+	end
 	local rem = LS.getRemotes()
 	local cr = rem and rem.CombatRequest
-	if not cr then return end
-	local ch = getChar()
-	if not ch then return end
-	local isSprinting = ch:GetAttribute("Sprinting") == true
-	if on and not isSprinting then
-		pcall(cr.FireServer, cr, "Sprint", true)
-	elseif (not on) and isSprinting then
-		pcall(cr.FireServer, cr, "Sprint", false)
-	end
+	return cr ~= nil and pcall(cr.FireServer, cr, "Sprint", on)
 end
 
 local function cancelMove()
@@ -2686,7 +2695,6 @@ local function cancelMove()
 	ClientCtx.MovementStatus.active = false
 	setPhysicsHold("Glide", false)
 	setNoclipOwner("Glide", false)
-	setTravelSprint(false)
 end
 
 local function isMoveActive()
@@ -3414,7 +3422,6 @@ ClientCtx.getLegalSprintCap = getLegalSprintCap
 ClientCtx.getStealthSpeedCap= getStealthSpeedCap
 ClientCtx.setRootCFrame     = setRootCFrame
 ClientCtx.setFlatFacing     = setFlatFacing
-ClientCtx.setTravelSprint   = setTravelSprint
 ClientCtx.cancelMove        = cancelMove
 ClientCtx.isMoveActive      = isMoveActive
 ClientCtx.isMoveQuarantined = function() return os.clock() < _movePausedUntil end
@@ -4854,9 +4861,7 @@ do (function()
 
 			local seq = Combat.nextAttackSeq()
 			Combat.swingsTotal = Combat.swingsTotal + 1
-			if LocalPlayer:GetAttribute("Sprinting") == true then
-				pcall(cr.FireServer, cr, "Sprint", false)
-			end
+			ClientCtx.setSprinting(false)
 			setFlatFacing(char, mcf.Position)
 			pcall(cr.FireServer, cr, "Attack", moveTag, aimDir, seq)
 			LS.playAttackAnim(char, moveTag, nextIdx)
@@ -13677,9 +13682,7 @@ do (function()
 		local seq = combat.nextAttackSeq()
 		combat.swingsTotal = combat.swingsTotal + 1
 		Blatant.swingsSent = Blatant.swingsSent + 1
-		if LocalPlayer:GetAttribute("Sprinting") == true then
-			pcall(cr.FireServer, cr, "Sprint", false)
-		end
+		ClientCtx.setSprinting(false)
 		setFlatFacing(myChar, tHrp.Position)
 		pcall(cr.FireServer, cr, "Attack", moveTag, aimDir, seq)
 		LS.playAttackAnim(myChar, moveTag, nextIdx)
@@ -20663,18 +20666,13 @@ do (function()
 			if ncf then bestCF = ncf + Vector3.new(0, 2, 0) end
 		end
 		if bestCF then
-			local rem = LS.getRemotes()
-			local cr = rem and rem.CombatRequest
-			local toggledSprint = false
-			if cr and not S.player.autoSprint then
-				toggledSprint = pcall(cr.FireServer, cr, "Sprint", true)
-				if toggledSprint then task.wait(0.05) end
-			end
+			local toggledSprint = (not S.player.autoSprint) and ClientCtx.setSprinting(true)
+			if toggledSprint then task.wait(0.05) end
 			moveToCFrame(bestCF, 25.2, function()
 				return (not isAliveEpoch()) or (not S.gather.enabled and not (S.chop and S.chop.enabled)) or isGuardPaused()
 			end)
-			if cr and toggledSprint and not S.player.autoSprint then
-				pcall(cr.FireServer, cr, "Sprint", false)
+			if toggledSprint and not S.player.autoSprint then
+				ClientCtx.setSprinting(false)
 			end
 		end
 	end
@@ -24705,46 +24703,24 @@ do (function()
 	-- ========================================================================
 	local lastSprintAt = 0
 	local lastPotionAt = 0
-	local function triggerOfficialSprintToggle()
-		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
-		local hud = pgui and pgui:FindFirstChild("HUD")
-		local tb = hud and hud:FindFirstChild("TouchButtons")
-		local btn = tb and tb:FindFirstChild("SprintButton")
-		if btn then
-			if type(firesignal) == "function" then
-				local ok = pcall(firesignal, btn.Activated)
-				if ok then return true end
-			end
-			if type(getconnections) == "function" then
-				local ok, list = pcall(getconnections, btn.Activated)
-				if ok and type(list) == "table" and #list > 0 then
-					for _, conn in ipairs(list) do
-						pcall(function() conn:Fire() end)
-					end
-					return true
-				end
-			end
-		end
-		return false
-	end
+	local sprintOwned = false
 
 	spawnLoop("CharacterAssist", function()
 		if not isLocalAlive() then task.wait(0.4); return end
 		local ch = getChar()
 		local hum = getHum(ch)
-		local rem = LS.getRemotes()
 
-		-- Auto Sprint via official HUD SprintButton.Activated (lets CombatClient update flag_10 + state.wsWrote + WalkSpeed=25.6 safely!)
 		if S.player.autoSprint and hum then
-			local isSprinting = LocalPlayer:GetAttribute("Sprinting") == true
-			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
 			local now = os.clock()
-			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.35 then
+			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
+				or (ClientCtx.Combat and now < ClientCtx.Combat.nextSwingAt) -- every swing stops sprint; do not fight it
+			if (not busy) and (now - lastSprintAt) >= 0.35 and ClientCtx.setSprinting(true) then
 				lastSprintAt = now
-				if not triggerOfficialSprintToggle() and rem and rem.CombatRequest then
-					pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sprint", true)
-				end
+				sprintOwned = true
 			end
+		elseif sprintOwned then
+			sprintOwned = false
+			ClientCtx.setSprinting(false)
 		end
 
 		-- Auto Heal (Cooked Fish/Food out-of-combat -> Healing Potions in-combat -> Crystal at <25% HP)

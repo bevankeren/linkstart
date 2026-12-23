@@ -1148,46 +1148,24 @@ do (function()
 	-- ========================================================================
 	local lastSprintAt = 0
 	local lastPotionAt = 0
-	local function triggerOfficialSprintToggle()
-		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
-		local hud = pgui and pgui:FindFirstChild("HUD")
-		local tb = hud and hud:FindFirstChild("TouchButtons")
-		local btn = tb and tb:FindFirstChild("SprintButton")
-		if btn then
-			if type(firesignal) == "function" then
-				local ok = pcall(firesignal, btn.Activated)
-				if ok then return true end
-			end
-			if type(getconnections) == "function" then
-				local ok, list = pcall(getconnections, btn.Activated)
-				if ok and type(list) == "table" and #list > 0 then
-					for _, conn in ipairs(list) do
-						pcall(function() conn:Fire() end)
-					end
-					return true
-				end
-			end
-		end
-		return false
-	end
+	local sprintOwned = false
 
 	spawnLoop("CharacterAssist", function()
 		if not isLocalAlive() then task.wait(0.4); return end
 		local ch = getChar()
 		local hum = getHum(ch)
-		local rem = LS.getRemotes()
 
-		-- Auto Sprint via official HUD SprintButton.Activated (lets CombatClient update flag_10 + state.wsWrote + WalkSpeed=25.6 safely!)
 		if S.player.autoSprint and hum then
-			local isSprinting = LocalPlayer:GetAttribute("Sprinting") == true
-			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
 			local now = os.clock()
-			if (not isSprinting) and (not busy) and (now - lastSprintAt) >= 0.35 then
+			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
+				or (ClientCtx.Combat and now < ClientCtx.Combat.nextSwingAt) -- every swing stops sprint; do not fight it
+			if (not busy) and (now - lastSprintAt) >= 0.35 and ClientCtx.setSprinting(true) then
 				lastSprintAt = now
-				if not triggerOfficialSprintToggle() and rem and rem.CombatRequest then
-					pcall(rem.CombatRequest.FireServer, rem.CombatRequest, "Sprint", true)
-				end
+				sprintOwned = true
 			end
+		elseif sprintOwned then
+			sprintOwned = false
+			ClientCtx.setSprinting(false)
 		end
 
 		-- Auto Heal (Cooked Fish/Food out-of-combat -> Healing Potions in-combat -> Crystal at <25% HP)

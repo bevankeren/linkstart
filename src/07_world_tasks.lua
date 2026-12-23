@@ -960,18 +960,13 @@ do (function()
 			if ncf then bestCF = ncf + Vector3.new(0, 2, 0) end
 		end
 		if bestCF then
-			local rem = LS.getRemotes()
-			local cr = rem and rem.CombatRequest
-			local toggledSprint = false
-			if cr and not S.player.autoSprint then
-				toggledSprint = pcall(cr.FireServer, cr, "Sprint", true)
-				if toggledSprint then task.wait(0.05) end
-			end
+			local toggledSprint = (not S.player.autoSprint) and ClientCtx.setSprinting(true)
+			if toggledSprint then task.wait(0.05) end
 			moveToCFrame(bestCF, 25.2, function()
 				return (not isAliveEpoch()) or (not S.gather.enabled and not (S.chop and S.chop.enabled)) or isGuardPaused()
 			end)
-			if cr and toggledSprint and not S.player.autoSprint then
-				pcall(cr.FireServer, cr, "Sprint", false)
+			if toggledSprint and not S.player.autoSprint then
+				ClientCtx.setSprinting(false)
 			end
 		end
 	end

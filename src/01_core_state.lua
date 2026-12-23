@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.7",
+	Version        = "6.8",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -2666,18 +2666,27 @@ local function setFlatFacing(ch, targetPos)
 	return true
 end
 
-local function setTravelSprint(on)
+-- Goes through the HUD button so CombatClient, its WalkSpeed and the server agree. A bare remote call leaves the
+-- client sprinting while the server thinks it stopped. Returns true when a change was requested.
+function ClientCtx.setSprinting(on)
+	if (LocalPlayer:GetAttribute("Sprinting") == true) == on then return false end
+	local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+	local hud = pgui and pgui:FindFirstChild("HUD")
+	local tb = hud and hud:FindFirstChild("TouchButtons")
+	local btn = tb and tb:FindFirstChild("SprintButton")
+	if btn then
+		if type(firesignal) == "function" and pcall(firesignal, btn.Activated) then return true end
+		if type(getconnections) == "function" then
+			local ok, list = pcall(getconnections, btn.Activated)
+			if ok and type(list) == "table" and #list > 0 then
+				for _, conn in ipairs(list) do pcall(function() conn:Fire() end) end
+				return true
+			end
+		end
+	end
 	local rem = LS.getRemotes()
 	local cr = rem and rem.CombatRequest
-	if not cr then return end
-	local ch = getChar()
-	if not ch then return end
-	local isSprinting = ch:GetAttribute("Sprinting") == true
-	if on and not isSprinting then
-		pcall(cr.FireServer, cr, "Sprint", true)
-	elseif (not on) and isSprinting then
-		pcall(cr.FireServer, cr, "Sprint", false)
-	end
+	return cr ~= nil and pcall(cr.FireServer, cr, "Sprint", on)
 end
 
 local function cancelMove()
@@ -2686,7 +2695,6 @@ local function cancelMove()
 	ClientCtx.MovementStatus.active = false
 	setPhysicsHold("Glide", false)
 	setNoclipOwner("Glide", false)
-	setTravelSprint(false)
 end
 
 local function isMoveActive()
@@ -3414,7 +3422,6 @@ ClientCtx.getLegalSprintCap = getLegalSprintCap
 ClientCtx.getStealthSpeedCap= getStealthSpeedCap
 ClientCtx.setRootCFrame     = setRootCFrame
 ClientCtx.setFlatFacing     = setFlatFacing
-ClientCtx.setTravelSprint   = setTravelSprint
 ClientCtx.cancelMove        = cancelMove
 ClientCtx.isMoveActive      = isMoveActive
 ClientCtx.isMoveQuarantined = function() return os.clock() < _movePausedUntil end

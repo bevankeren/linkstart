@@ -824,9 +824,7 @@ do (function()
 		local seq = combat.nextAttackSeq()
 		combat.swingsTotal = combat.swingsTotal + 1
 		Blatant.swingsSent = Blatant.swingsSent + 1
-		if LocalPlayer:GetAttribute("Sprinting") == true then
-			pcall(cr.FireServer, cr, "Sprint", false)
-		end
+		ClientCtx.setSprinting(false)
 		setFlatFacing(myChar, tHrp.Position)
 		pcall(cr.FireServer, cr, "Attack", moveTag, aimDir, seq)
 		LS.playAttackAnim(myChar, moveTag, nextIdx)

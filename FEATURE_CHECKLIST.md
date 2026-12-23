@@ -57,16 +57,16 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 ## Character
 | Feature | Module | Status | Evidence |
 |---|---|---|---|
-| Auto sprint (`CharAutoSprint`) | 02/08 | inventoried | |
+| Auto sprint (`CharAutoSprint`) | 01, 08 | QC pass | v6.8 live, 1.5 s walks: off 24.5 studs at 16.2, on 38.7 studs at 25.9, off again 24.5 at 16.2 |
 | Auto pickup drops (`CharAutoPickup`) | 02 | inventoried | |
 | Auto heal (`CharAutoPot`) | 02 | inventoried | |
 
 ## ESP and overlays
 | Feature | Module | Status | Evidence |
 |---|---|---|---|
-| Advanced player ESP (`AdvEspEnabled`) | 08_overlay_guards | inventoried | |
-| ESP master, ore ESP, tree ESP | 08_overlay_guards | inventoried | |
-| 2D radar (`EspRadar`) | 08_overlay_guards | inventoried | |
+| Advanced player ESP (`AdvEspEnabled`) | 08_overlay_guards | inventoried | toggle smoke test only (v6.7 live): objects appear and are removed, 0 errors, ~60 fps. Positions, labels and filters not checked |
+| ESP master, ore ESP, tree ESP | 08_overlay_guards | inventoried | toggle smoke test only (v6.7 live): objects appear and are removed, 0 errors, ~60 fps. Positions, labels and filters not checked |
+| 2D radar (`EspRadar`) | 08_overlay_guards | inventoried | toggle smoke test only (v6.7 live): objects appear and are removed, 0 errors, ~60 fps. Positions, labels and filters not checked |
 
 ## Utilities
 | Feature | Module | Status | Evidence |
@@ -92,3 +92,4 @@ Remote names and argument shapes, attribute names, animation IDs, timing windows
 - v6.7: the defending state is released on a confirmed parry; Block waits for our own swing to end; a refused attack clears the local swing state.
 - v6.7: boss check in the parry engine used a hand-written list with 4 IDs that do not exist and without Baran and Nato; it now uses `isBossModel`.
 - v6.7: `07_world_tasks` compared `def.boss == true` although it is a table, so that fallback never recognised a boss.
+- v6.8: sprint could not be turned off. Farm, PvP and ore travel sent `Sprint` straight to the server, so the client kept sprinting while the server thought it had stopped; the glide clean-up read the wrong attribute and never ran. All of them now use `ClientCtx.setSprinting`, which presses the game's own button. Farm retest, 75 s: 36 swings, 0 refused, 0 ServerMove.
