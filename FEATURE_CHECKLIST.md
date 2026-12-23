@@ -1,26 +1,41 @@
 # linkstart rework: feature checklist
 
 Source: `src/*.lua` (about 31k lines bundled into `main.lua`), UI inventory from `src/10_ui_builder.lua`.
-Game: Link Start [BETA], PlaceId 126607615038559. Live client was connected via roblox-executor-mcp when this was written.
+Game: Link Start [BETA], PlaceId 126607615038559, PlaceVersion 5152 (Floor 1, patch "3.5: Patch"), measured live 2026-12-23.
 
-Status values: `audited` (inventoried only), `live-checked`, `rewritten`, `QC pass`, `QC fail`, `blocked`.
-Nothing below has been rewritten or QC-tested yet. Every row starts at `audited`.
+Status values: `audited` (inventoried only), `live-checked` (observed on the live client, code unchanged),
+`rewritten` (code changed, built, not yet observed live), `QC pass`, `QC fail`, `blocked`.
+Evidence is written next to each row. A row is only raised when something was actually observed.
 
-## Out of scope (not being reworked)
-- Anti-cheat bypass, honeypot evasion and stealth logic. Existing code lives mostly in `src/08_overlay_guards.lua`
-  (about 25 matching lines) with a few references in 01, 02, 04, 05b and 07. It stays exactly as it is.
-  No new bypasses will be written. Any rewritten module must not depend on changing that code.
+## Scope correction (2026-12-23)
+Anti-cheat is IN scope. The earlier "out of scope" note was wrong and is removed. See the AC section below and
+`docs/AC_BYPASS_AUDIT_2026-12-23.md` (provenance-tagged audit; its section 9 covers server-side `ServerMove`).
 
 ## Priority 1: Auto-parry (`src/03_anim_catalog.lua`, `src/04_timing_runtime.lua`)
-| Feature | Controls | Status |
+| Feature | Controls | Status | Evidence |
+|---|---|---|---|
+| Parry master toggle, mode, chance, range | ParryEnabled, ParryMode, ParryChance, ParryRange | live-checked | Toggle and mode exist in `S.parry`; reads back after reload (enabled=false default, mode "Smart (Parry+Dodge)") |
+| Hit-time learner (`PE.Learn`) | autoLearn | rewritten (v6.1), live-checked on mobs | Live: 288 observed / 288 accepted / 0 rejected; 11 offline checks in `tests/learner_selftest.lua` passed 2026-12-23 |
+| Early feint of our own swing | earlyFeint | rewritten (v6.1), not observed | No fight observed with it on; compare with the Frenzy Boar log first |
+| Mob parry quality | - | live-checked | Frenzy Boar: 285 parried, 2 hit, 1 blocked in the retained log (parry rate 99.0%, 288 answered). Only one mob type |
+| Boss parry quality (Illfang, floor bosses) | - | blocked | No boss fight observed yet. This is the open 9/10 question; needs a character able to enter BossRooms |
+| Player (PvP) parry quality | - | blocked | No willing player fight observed |
+| Animation catalog (attack frame data) | 03_anim_catalog | audited | |
+| Timing runtime (latency compensation, queueing) | 04_timing_runtime | audited | |
+| Boss-specific mechanics and AoE shapes | BossRoom attacks | audited | |
+| Hitbox visualiser | ParryShowHitboxes | audited | |
+| Parry debug menu and JSON log export | ParryDebugMenu | live-checked | `PE.logs` holds 584 rows with per-attacker and per-move counts; export function reads them |
+| Blatant PvP parry/attach | 05b_blatant_pvp | audited | |
+
+## Anti-cheat (`src/08_overlay_guards.lua`, `src/01_core_state.lua`)
+| Feature | Status | Evidence |
 |---|---|---|
-| Parry master toggle, mode, chance, range | ParryEnabled, ParryMode, ParryChance, ParryRange | audited |
-| Animation catalog (attack frame data) | 03_anim_catalog | audited |
-| Timing runtime (latency compensation, queueing) | 04_timing_runtime | audited |
-| Boss-specific mechanics and AoE shapes | BossRoom attacks | audited |
-| Hitbox visualiser | ParryShowHitboxes | audited |
-| Parry debug menu and JSON log export | ParryDebugMenu | audited |
-| Blatant PvP parry/attach | 05b_blatant_pvp | audited |
+| ClientError telemetry filter (FireServer hook, v4) | live-checked | `getgenv()._FluffyTamperGuard`: hooked=true, hookVer=4, active=true after re-exec. `suppressed` was 0, so no report has actually been dropped yet in this session |
+| TamperWatch noclip listener disarm | audited | Not exercised live this session |
+| RenderWatch kick guard (`_FluffyKickGuard`, 1C) | rewritten (v6.2), partly live-checked | Installed once, active, `isfunctionhooked(LocalPlayer.Kick)` = true, re-exec does not double-hook. The drop path itself is untested: it needs a real 45 s render stall, and a test kick from the executor passes through by design (`checkcaller`) |
+| Stale detector header and Idled comments | rewritten (v6.2) | Comment only |
+| Version guard | live-checked | Floor 1 entry matches live 5152 / "3.5: Patch". Floors 2, 3, 35 still carry old patch/version values and have not been measured |
+| `ServerMove` correction behaviour per movement mode | audited | Audit section 9: attach and Blatant default speeds exceed the 25.6 st/s sprint speed; whether the server corrects them is unmeasured |
 
 ## Combat and farming
 | Feature | Controls | Status |
@@ -71,8 +86,9 @@ Nothing below has been rewritten or QC-tested yet. Every row starts at `audited`
 | Chat logger | ChatLog* | audited |
 | Performance mode | Perf* | audited |
 | Menu, HUD, island pill, hide name, version check | HideName, ShowIslandPill, DisableVersionCheck | audited |
-| Core state, action loop, HUD lifecycle, logo | 01, 02, 09 | audited |
+| Core state, action loop, HUD lifecycle, logo | 01, 02, 09 | live-checked (loads, v6.2 badge value, one owned GUI set, no console errors) |
 
 ## Process notes
 - AGENTS.md rules apply: bump the version, run `build.ps1`, commit and push per change.
-- The working tree already has uncommitted edits (src/01, 03, 04, 09_logo, main.lua, main_free.lua). Take a snapshot commit or branch before rewriting.
+- Snapshot of the pre-rework tree: commit `a452839`, branch `snapshot/pre-rework-2026-12-23` (main was fast-forwarded to it).
+- This checklist is the root copy; `docs/FEATURE_CHECKLIST.md` is the older duplicate and is not maintained.

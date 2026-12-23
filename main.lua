@@ -170,7 +170,7 @@ do
 		warn(("[Fluffy LinkStart] Version check disabled by user setting | PlaceId %s | PlaceVersion v%s"):format(tostring(game.PlaceId), tostring(game.PlaceVersion)))
 	else
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1",  version = 4991, patch = "3.3: Christmas Event" }, -- Verified live on Floor 1 (PlaceVersion 4991)
+		[126607615038559] = { floor = "Floor 1",  version = 5152, patch = "3.5: Patch" },           -- Verified live on Floor 1 2026-12-23 (PlaceVersion 5152, UpdateLog "3.5: Patch")
 		[79696697291467]  = { floor = "Floor 2",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
 		[95274786237968]  = { floor = "Floor 3",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
 		[79592993776638]  = { floor = "Floor 4",  version = nil,  patch = nil },                    -- Closed / unverified PlaceVersion
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.1",
+	Version        = "6.2",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -928,7 +928,7 @@ local S = {
 	},
 
 	player = {
-		antiAfk           = true,              -- Safe VirtualUser anti-AFK (never touches Player.Idled!)
+		antiAfk           = true,              -- VirtualUser anti-AFK
 		autoSprint        = false,             -- Uses CombatRequest("Sprint", true), never writes WalkSpeed!
 		autoPotion        = false,
 		potionHpPct       = 45,
@@ -2183,7 +2183,7 @@ end
 -- ============================================================================
 -- IMPORTANT: CombatClient monitors Humanoid.WalkSpeed against state.wsWrote and
 -- fires ClientError("[tamper] walkspeed") if modified. Therefore, we NEVER write
--- Humanoid.WalkSpeed or disconnect LocalPlayer.Idled (TamperWatch).
+-- Humanoid.WalkSpeed. Movement uses LinearVelocity, never the legacy Body* movers TamperWatch reports.
 local _noclipOwners = {}
 local _physicsOwners = {}
 local _moveActive = false
@@ -6568,7 +6568,7 @@ do (function()
 	local getMobDisplayName = ClientCtx.getMobDisplayName
 	local notify            = ClientCtx.notify
 
-	-- Authoritative CombatConfig constants (PlaceVersion 3520)
+	-- CombatConfig values read at runtime; fallbacks match PlaceVersion 5152 (Block, Dodge, DefenceGrace)
 	local function getCombatConsts()
 		local cc = LS.shared("CombatConfig") or {}
 		local blk = type(cc.Block) == "table" and cc.Block or {}
@@ -23520,8 +23520,8 @@ do (function()
 	local notify            = ClientCtx.notify
 
 	-- ========================================================================
-	-- 1. SAFE ANTI-AFK (TamperWatch monitors Player.Idled connections! NEVER
-	--    disable/disconnect LocalPlayer.Idled; use VirtualUser activity only.)
+	-- 1. SAFE ANTI-AFK (VirtualUser activity only. TamperWatch no longer watches Idled as of 3.5, but cutting the
+	--    connection is still never needed.)
 	-- ========================================================================
 	local lastAfkPulse = 0
 	spawnLoop("SafeAntiAfk", function()
@@ -23563,14 +23563,19 @@ do (function()
 	-- ========================================================================
 	-- 1B. TAMPERWATCH, NAMECALLWATCH, RENDERWATCH & CLIENTERROR TELEMETRY BYPASS
 	-- ========================================================================
-	-- Game builds >= PlaceVersion 4221 (F1) / 2613 (F2) monitor:
-	--   1) Torso/Head CanCollide=false held >=3s while onFeet OR toggled 20+ times in 5s (TamperWatch)
-	--   2) LocalPlayer.Idled connection cut (TamperWatch - NEVER touch LocalPlayer.Idled!)
-	--   3) Humanoid.WalkSpeed / MoveSpeed deviation (CombatClient)
-	--   4) C stack overflow on workspace:GetAttribute("NamecallProbe") (NamecallWatch)
-	--   5) Stalled BindToRenderStep while RenderStepped runs (RenderWatch)
-	-- Layer 1: Single-install zero-reentrancy RemoteEvent.FireServer hook blocking anti-cheat/watch telemetry on Remotes.ClientError.
-	-- Layer 2: Disable ONLY TamperWatch's watchNoclip listeners via getconnections (keep Idled intact).
+	-- Detectors read from the live client on PlaceVersion 5152 (patch "3.5: Patch"); all client reports go out through
+	-- Remotes.ClientError:
+	--   1) TamperWatch noclip: Torso non-solid inside solid, 20+ CanCollide toggles in 5 s or 3 polls of 1 s
+	--   2) TamperWatch movers (legacy Body* / RocketPropulsion), gravity, camera zoom, R6 HipHeight
+	--      (the Idled watch was removed in 3.5; we still never touch LocalPlayer.Idled)
+	--   3) CombatClient WalkSpeed / MoveSpeed deviation
+	--   4) AreaClient fog tamper
+	--   5) NamecallWatch: stack overflow on workspace:GetAttribute("NamecallProbe") means a __namecall hook
+	--   6) RenderWatch: bound render step stalled while RenderStepped runs -> report, then LocalPlayer:Kick after 45 s
+	-- Layer 1: Single-install zero-reentrancy RemoteEvent.FireServer hook blocking the reports on Remotes.ClientError.
+	-- Layer 2: Disable ONLY TamperWatch's watchNoclip listeners via getconnections.
+	-- Layer 3 (1C below): drop the RenderWatch kick, and only that kick.
+	-- Reports are all this suppresses. The server also corrects position through Remotes.ServerMove; no hook changes that.
 	local getCharBaseParts = ClientCtx.getCharBaseParts
 	local function restoreSolidTorsoAndHead(ch, partsOpt)
 		local parts = partsOpt or (type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants())
@@ -23725,6 +23730,39 @@ do (function()
 				restoreSolidTorsoAndHead(chNow)
 			end
 			tg.active = false
+		end)
+	end)
+
+	-- ========================================================================
+	-- 1C. RENDERWATCH KICK GUARD
+	-- RenderWatch kicks the player after BindToRenderStep("RenderWatch") stalls for 45 s while RenderStepped runs. The
+	-- report is already filtered above; the kick itself was not. One hookfunction on Player.Kick, installed once. It
+	-- drops that exact message for the local player and passes every other kick (admin, account age) through.
+	-- ========================================================================
+	local RENDERWATCH_KICK_MSG = "Your game stopped working properly. Rejoin to keep playing."
+	pcall(function()
+		if type(hookfunction) ~= "function" then return end
+		local genv = (type(getgenv) == "function" and getgenv()) or _G
+		genv._FluffyKickGuard = genv._FluffyKickGuard or { blocked = 0 }
+		local kg = genv._FluffyKickGuard
+		kg.active = true
+		kg.localPlayer = LocalPlayer
+		if not kg.installed then
+			local checkCallerFn = type(checkcaller) == "function" and checkcaller or function() return false end
+			local wrapClosure = type(newcclosure) == "function" and newcclosure or function(f) return f end
+			local origKick
+			origKick = hookfunction(LocalPlayer.Kick, wrapClosure(function(self, msg, ...)
+				if kg.active and not checkCallerFn() and rawequal(self, kg.localPlayer) and msg == RENDERWATCH_KICK_MSG then
+					kg.blocked = kg.blocked + 1
+					kg.lastAt = os.clock()
+					return
+				end
+				return origKick(self, msg, ...)
+			end))
+			kg.installed = true
+		end
+		regCleanup(function()
+			kg.active = false
 		end)
 	end)
 
