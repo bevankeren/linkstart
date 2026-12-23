@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.0",
+	Version        = "6.1",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -732,7 +732,8 @@ local S = {
 		dodgeUnblockables = true,              -- Auto-dodge red/purple unblockable/deathblow cues
 		autoClash         = true,              -- Auto-time ClashPress on ClashStart / ClashMark
 		autoPin           = true,              -- Auto-mash ClashPress on PinStart
-		autoLearn         = true,              -- Learn & refine unknown AnimationId hit offsets
+		autoLearn         = true,              -- Learn the real hit time of each attack from the server's Hit event
+		earlyFeint        = true,              -- Cancel our own swing as soon as an attack we must answer is coming
 		supportAllAnims   = true,              -- Track ALL Roblox AnimationTracks + MobClips + SkillData
 		showHitboxes      = false,             -- 3D threat hitbox visualizer
 		hitboxShowLabels  = true,
@@ -5663,21 +5664,152 @@ do (function()
 	-- ========================================================================
 	-- 2. AUTO-LEARN CALIBRATION PERSISTENCE
 	-- ========================================================================
+	-- ========================================================================
+	-- 2a. HIT-TIME LEARNER
+	-- A telegraph says when a hit should land (windup + hold). The server's Hit event says when it did. Both reach
+	-- this client after the same one-way delay, so ping cancels and what is left is the error in the data. The median
+	-- of the last samples per attack is added to the next prediction. Positive = the hit came later than predicted.
+	-- ========================================================================
+	local Learn = { observed = 0, accepted = 0, rejected = 0, lastKey = nil, lastResidual = nil }
+	PE.Learn = Learn
+
+	local LEARN_MATCH     = 0.35 -- how far a Hit may be from the prediction it answers
+	local LEARN_AMBIGUITY = 0.10 -- two predictions closer than this cannot be told apart
+	local LEARN_MAX_BIAS  = 0.12
+	local LEARN_RING      = 9
+	local LEARN_MIN       = 3    -- samples needed, or two that agree within LEARN_PAIR
+	local LEARN_PAIR      = 0.05
+	local LEARN_TTL       = 1.5
+	local LEARN_LEDGER    = 96
+	local LEARN_MAX_KEYS  = 600
+	local learnRing, learnBias, learnLedger = {}, {}, {}
+
+	local function medianOf(list)
+		local copy = table.clone(list)
+		table.sort(copy)
+		local n = #copy
+		if n % 2 == 1 then return copy[(n + 1) // 2] end
+		return (copy[n // 2] + copy[n // 2 + 1]) * 0.5
+	end
+
+	local function rebuildBias(key)
+		local ring = learnRing[key]
+		local pair = ring and #ring == 2 and math.abs(ring[1] - ring[2]) <= LEARN_PAIR
+		if not ring or (#ring < LEARN_MIN and not pair) then
+			learnBias[key] = nil
+			return
+		end
+		learnBias[key] = math.clamp(medianOf(ring), -LEARN_MAX_BIAS, LEARN_MAX_BIAS)
+	end
+
+	function Learn.bias(key)
+		return key and learnBias[key] or 0
+	end
+
+	function Learn.count()
+		local n = 0
+		for _ in pairs(learnBias) do n = n + 1 end
+		return n
+	end
+
+	-- rawAt is the prediction BEFORE the learned bias was added.
+	function Learn.predict(key, attacker, rawAt)
+		if #learnLedger >= LEARN_LEDGER then table.remove(learnLedger, 1) end
+		learnLedger[#learnLedger + 1] = { key = key, attacker = attacker, rawAt = rawAt }
+	end
+
+	-- A Hit from `attacker` reached us at `now`. Returns key, residual when it could be matched to one prediction.
+	function Learn.resolve(attacker, now)
+		Learn.observed = Learn.observed + 1
+		local best, bestGap, secondGap = nil, math.huge, math.huge
+		for i = #learnLedger, 1, -1 do
+			local e = learnLedger[i]
+			if now - e.rawAt > LEARN_TTL then
+				table.remove(learnLedger, i)
+			elseif e.attacker == attacker then
+				local gap = math.abs(now - e.rawAt)
+				if gap < bestGap then
+					best, secondGap, bestGap = e, bestGap, gap
+				elseif gap < secondGap then
+					secondGap = gap
+				end
+			end
+		end
+		if not best or bestGap > LEARN_MATCH or (secondGap <= LEARN_MATCH and secondGap - bestGap < LEARN_AMBIGUITY) then
+			Learn.rejected = Learn.rejected + 1
+			return nil
+		end
+		table.remove(learnLedger, table.find(learnLedger, best))
+		local residual = now - best.rawAt
+		local ring = learnRing[best.key]
+		if not ring then
+			if Learn.count() >= LEARN_MAX_KEYS then
+				Learn.rejected = Learn.rejected + 1
+				return nil
+			end
+			ring = {}
+			learnRing[best.key] = ring
+		end
+		ring[#ring + 1] = residual
+		if #ring > LEARN_RING then table.remove(ring, 1) end
+		rebuildBias(best.key)
+		Learn.accepted, Learn.lastKey, Learn.lastResidual = Learn.accepted + 1, best.key, residual
+		PE.calDirty = true
+		return best.key, residual
+	end
+
+	function Learn.dump()
+		return learnRing
+	end
+
+	function Learn.load(data)
+		table.clear(learnRing)
+		table.clear(learnBias)
+		if type(data) ~= "table" then return end
+		local keys = 0
+		for key, ring in pairs(data) do
+			if type(key) == "string" and #key <= 120 and type(ring) == "table" and keys < LEARN_MAX_KEYS then
+				local clean = {}
+				for _, v in ipairs(ring) do
+					if type(v) == "number" and v == v and math.abs(v) <= LEARN_MATCH and #clean < LEARN_RING then
+						clean[#clean + 1] = v
+					end
+				end
+				if #clean > 0 then
+					learnRing[key] = clean
+					rebuildBias(key)
+					keys = keys + 1
+				end
+			end
+		end
+	end
+
+	function Learn.reset()
+		table.clear(learnRing)
+		table.clear(learnBias)
+		table.clear(learnLedger)
+		Learn.observed, Learn.accepted, Learn.rejected, Learn.lastKey, Learn.lastResidual = 0, 0, 0, nil, nil
+	end
+
+	-- Saved values belong to one game build: a patch changes timings, so a file from another PlaceVersion is ignored.
 	function PE.loadCalibrations()
 		if type(isfile) ~= "function" or type(readfile) ~= "function" then return end
 		if not isfile(CAL_PATH) then return end
 		local ok, raw = pcall(readfile, CAL_PATH)
 		if not ok or type(raw) ~= "string" or #raw < 2 then return end
 		local okJ, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
-		if okJ and type(decoded) == "table" and type(decoded.learned) == "table" then
-			local cnt = 0
-			for id, v in pairs(decoded.learned) do
-				if type(id) == "string" and type(v) == "table" then
-					PE.learned[id] = v
-					cnt = cnt + 1
+		if okJ and type(decoded) == "table" and decoded.placeVersion == game.PlaceVersion then
+			if type(decoded.learned) == "table" then
+				local cnt = 0
+				for id, v in pairs(decoded.learned) do
+					if type(id) == "string" and type(v) == "table" then
+						PE.learned[id] = v
+						cnt = cnt + 1
+					end
 				end
+				PE.learnedCount = cnt
 			end
-			PE.learnedCount = cnt
+			Learn.load(decoded.hitTimes)
 		end
 	end
 
@@ -5693,9 +5825,10 @@ do (function()
 				if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
 			end
 			writefile(CAL_PATH, HttpService:JSONEncode({
-				version = 1,
+				version = 2,
 				placeVersion = game.PlaceVersion,
 				learned = PE.learned,
+				hitTimes = Learn.dump(),
 			}))
 		end)
 	end
@@ -5703,6 +5836,7 @@ do (function()
 	function PE.resetCalibrations()
 		table.clear(PE.learned)
 		PE.learnedCount = 0
+		Learn.reset()
 		PE.calDirty = true
 		PE.flushCalibrations(true)
 		PE.hudDirty = true
@@ -5729,12 +5863,9 @@ do (function()
 		elseif outcome == "HIT" then
 			rec.hits = rec.hits + 1
 		end
-		-- If we took a hit or blocked late/early, nudge bias smoothly when S.parry.autoLearn is on
-		if S.parry.autoLearn and type(deltaSec) == "number" and math.abs(deltaSec) < 0.6 then
-			local step = math.clamp(deltaSec * 0.35, -0.06, 0.06)
-			rec.biasSec = math.clamp((rec.biasSec or 0) + step, -0.25, 0.25)
-			PE.calDirty = true
-		end
+		-- Timing error is measured by PE.Learn from the server's Hit event. A fixed nudge per outcome moved the press
+		-- the same way for early and late hits alike.
+		PE.calDirty = true
 	end
 
 	-- ========================================================================
@@ -6250,11 +6381,7 @@ do (function()
 		end
 
 		local pos = tonumber(track.TimePosition) or 0
-		local bias = 0
-		local lRec = PE.learned[id]
-		if lRec and type(lRec.biasSec) == "number" then
-			bias = lRec.biasSec
-		end
+		local bias = 0 -- the learned error is added once, in enqueueThreat (PE.Learn)
 
 		local hitTimes = {}
 		local range, width, unblockable, sourceKind = 9.5, 8.5, false, "UNIVERSAL_DYNAMIC"
@@ -6471,6 +6598,7 @@ do (function()
 	-- Runtime defense & tracking state
 	local queue = {}
 	local nextSeq = 0
+	local telegraphLearnKey = nil -- "<MobId>/<AttackId>" while one Telegraph is being turned into threats
 	local nextParryAt = 0
 	local nextDodgeAt = 0
 	local nextDefense = 0
@@ -8206,6 +8334,19 @@ do (function()
 			return nil
 		end
 
+		-- Learned hit-time error (PE.Learn). Only for timings that are a fixed delay from the telegraph: anything that
+		-- follows geometry, a projectile or a server clock is recomputed every frame or already exact.
+		local learnKey, rawHitAt = nil, hitAt
+		local learnBase = spec.learnKey or telegraphLearnKey or ((spec.animId and spec.animId ~= "-") and ("anim:" .. spec.animId) or nil)
+		if learnBase and S.parry.autoLearn and typeof(spec.attacker) == "Instance"
+			and not Players:GetPlayerFromCharacter(spec.attacker)
+			and not (spec.sweep or spec.crack or spec.axeFlight or spec.ringSpeed or spec.waveSpeed or spec.whirlSweep
+				or spec.lifePath or spec.projectile or spec.dashSchedule or spec.leapOriginPredict or spec.trample
+				or spec.roofRain or spec.serverSynced or spec.isPlayerSkillWindup or spec.catalogMiss) then
+			learnKey = learnBase .. "|" .. tostring(spec.source or "") .. (spec.hitIndex and ("#" .. spec.hitIndex) or "")
+			hitAt = hitAt + PE.Learn.bias(learnKey)
+		end
+
 		-- Deduplicate same attacker + source within 0.08s; also absorb duplicate SERVER_AOE when authoritative MOBDATA/LEAP/RICOCHET arrives
 		for i = #queue, 1, -1 do
 			local q = queue[i]
@@ -8343,7 +8484,9 @@ do (function()
 			holdExpiresAt     = spec.holdExpiresAt,
 			dist              = dist,
 			handled           = false,
+			learnKey          = learnKey,
 		}
+		if learnKey then PE.Learn.predict(learnKey, spec.attacker, rawHitAt) end
 		table.insert(queue, item)
 		if #queue > 64 then
 			table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
@@ -8589,6 +8732,7 @@ do (function()
 		local rem = LS.getRemotes()
 		local cr = rem and rem.CombatRequest
 		local args = { ... }
+		telegraphLearnKey = nil
 
 		-- A. Auto Clash & Auto Pin (Bosses & PvP — supports both Ring QTE {start,lap,arcs} & Classic Mash Clash!)
 		if evName == "ClashStart" then
@@ -8766,6 +8910,7 @@ do (function()
 
 			local res = tostring(info.result or "")
 			local att = info.attacker
+			if S.parry.autoLearn then PE.Learn.resolve(resolveMobHandle(att) or att, now) end
 			local attLabel = getMobDisplayName(att)
 			local outcome = PE.matchOutcome(att, now, res)
 			local dHit, fDeg = measureActorGeometry(att, nil)
@@ -9039,6 +9184,10 @@ do (function()
 
 			-- Telegraph has no arm geometry. Only VineSpin may start this clock.
 			if atk and atk.kind == "vinespin" and neriusF3(handle) then return end
+			if type(mobId) == "string" and attackId then
+				telegraphLearnKey = mobId .. "/" .. attackId .. (isFP and "/FP" or "")
+				task.defer(function() telegraphLearnKey = nil end) -- never leaks into later callers
+			end
 
 			-- Cancel any superseded non-detached windup/combo hits from this attacker (e.g. SwordTempest/VenomTempest reprisal!)
 			cancelWindupThreats(handle)
@@ -12293,6 +12442,28 @@ do (function()
 		end
 
 		table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
+
+		-- The server refuses the guard while our own swing runs, and the M1 feint window shuts before the strike.
+		-- Cancel the swing as soon as an attack we must answer is on its way, not when the parry is already due.
+		if (localAttackKind == "m1" or localAttackKind == "skill") and S.parry.earlyFeint ~= false
+			and (tonumber(S.parry.parryChance) or 100) >= 100 and not activeClash and not activePin then
+			local uplinkE = math.clamp(((tonumber(getLivePingSec()) or 0.05)) * 0.5, 0.01, 0.25)
+			local swingEnd = (localAttackKind == "m1" and (tonumber(localUnfeintableLockUntil) or 0) + 0.30)
+				or (localAttackFeintUntil + 0.50) -- 0.30 = strike to end of recovery for the M1 combos in CombatConfig
+			local parryWinE = getCombatConsts().parryWindow
+			for _, item in ipairs(queue) do
+				local etaE = item.hitAt - now
+				if not item.handled and not item.jumpOnly and etaE > 0 and etaE <= 1.2
+					and swingEnd > item.hitAt - parryWinE - uplinkE and threatInside(item, etaE) then
+					local remE = LS.getRemotes()
+					local crE = remE and remE.CombatRequest
+					if crE and checkLocalFeintable(now, uplinkE) then
+						tryFeintCancelBeforeParry(getChar(), crE, now)
+					end
+					break
+				end
+			end
+		end
 
 		local inputSent = false
 		for _, item in ipairs(queue) do

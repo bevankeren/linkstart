@@ -28,7 +28,7 @@ do (function()
 	local getMobDisplayName = ClientCtx.getMobDisplayName
 	local notify            = ClientCtx.notify
 
-	-- Authoritative CombatConfig constants (PlaceVersion 3520)
+	-- CombatConfig values read at runtime; fallbacks match PlaceVersion 5152 (Block, Dodge, DefenceGrace)
 	local function getCombatConsts()
 		local cc = LS.shared("CombatConfig") or {}
 		local blk = type(cc.Block) == "table" and cc.Block or {}
@@ -58,6 +58,7 @@ do (function()
 	-- Runtime defense & tracking state
 	local queue = {}
 	local nextSeq = 0
+	local telegraphLearnKey = nil -- "<MobId>/<AttackId>" while one Telegraph is being turned into threats
 	local nextParryAt = 0
 	local nextDodgeAt = 0
 	local nextDefense = 0
@@ -1793,6 +1794,19 @@ do (function()
 			return nil
 		end
 
+		-- Learned hit-time error (PE.Learn). Only for timings that are a fixed delay from the telegraph: anything that
+		-- follows geometry, a projectile or a server clock is recomputed every frame or already exact.
+		local learnKey, rawHitAt = nil, hitAt
+		local learnBase = spec.learnKey or telegraphLearnKey or ((spec.animId and spec.animId ~= "-") and ("anim:" .. spec.animId) or nil)
+		if learnBase and S.parry.autoLearn and typeof(spec.attacker) == "Instance"
+			and not Players:GetPlayerFromCharacter(spec.attacker)
+			and not (spec.sweep or spec.crack or spec.axeFlight or spec.ringSpeed or spec.waveSpeed or spec.whirlSweep
+				or spec.lifePath or spec.projectile or spec.dashSchedule or spec.leapOriginPredict or spec.trample
+				or spec.roofRain or spec.serverSynced or spec.isPlayerSkillWindup or spec.catalogMiss) then
+			learnKey = learnBase .. "|" .. tostring(spec.source or "") .. (spec.hitIndex and ("#" .. spec.hitIndex) or "")
+			hitAt = hitAt + PE.Learn.bias(learnKey)
+		end
+
 		-- Deduplicate same attacker + source within 0.08s; also absorb duplicate SERVER_AOE when authoritative MOBDATA/LEAP/RICOCHET arrives
 		for i = #queue, 1, -1 do
 			local q = queue[i]
@@ -1930,7 +1944,9 @@ do (function()
 			holdExpiresAt     = spec.holdExpiresAt,
 			dist              = dist,
 			handled           = false,
+			learnKey          = learnKey,
 		}
+		if learnKey then PE.Learn.predict(learnKey, spec.attacker, rawHitAt) end
 		table.insert(queue, item)
 		if #queue > 64 then
 			table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
@@ -2176,6 +2192,7 @@ do (function()
 		local rem = LS.getRemotes()
 		local cr = rem and rem.CombatRequest
 		local args = { ... }
+		telegraphLearnKey = nil
 
 		-- A. Auto Clash & Auto Pin (Bosses & PvP — supports both Ring QTE {start,lap,arcs} & Classic Mash Clash!)
 		if evName == "ClashStart" then
@@ -2353,6 +2370,7 @@ do (function()
 
 			local res = tostring(info.result or "")
 			local att = info.attacker
+			if S.parry.autoLearn then PE.Learn.resolve(resolveMobHandle(att) or att, now) end
 			local attLabel = getMobDisplayName(att)
 			local outcome = PE.matchOutcome(att, now, res)
 			local dHit, fDeg = measureActorGeometry(att, nil)
@@ -2626,6 +2644,10 @@ do (function()
 
 			-- Telegraph has no arm geometry. Only VineSpin may start this clock.
 			if atk and atk.kind == "vinespin" and neriusF3(handle) then return end
+			if type(mobId) == "string" and attackId then
+				telegraphLearnKey = mobId .. "/" .. attackId .. (isFP and "/FP" or "")
+				task.defer(function() telegraphLearnKey = nil end) -- never leaks into later callers
+			end
 
 			-- Cancel any superseded non-detached windup/combo hits from this attacker (e.g. SwordTempest/VenomTempest reprisal!)
 			cancelWindupThreats(handle)
@@ -5880,6 +5902,28 @@ do (function()
 		end
 
 		table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
+
+		-- The server refuses the guard while our own swing runs, and the M1 feint window shuts before the strike.
+		-- Cancel the swing as soon as an attack we must answer is on its way, not when the parry is already due.
+		if (localAttackKind == "m1" or localAttackKind == "skill") and S.parry.earlyFeint ~= false
+			and (tonumber(S.parry.parryChance) or 100) >= 100 and not activeClash and not activePin then
+			local uplinkE = math.clamp(((tonumber(getLivePingSec()) or 0.05)) * 0.5, 0.01, 0.25)
+			local swingEnd = (localAttackKind == "m1" and (tonumber(localUnfeintableLockUntil) or 0) + 0.30)
+				or (localAttackFeintUntil + 0.50) -- 0.30 = strike to end of recovery for the M1 combos in CombatConfig
+			local parryWinE = getCombatConsts().parryWindow
+			for _, item in ipairs(queue) do
+				local etaE = item.hitAt - now
+				if not item.handled and not item.jumpOnly and etaE > 0 and etaE <= 1.2
+					and swingEnd > item.hitAt - parryWinE - uplinkE and threatInside(item, etaE) then
+					local remE = LS.getRemotes()
+					local crE = remE and remE.CombatRequest
+					if crE and checkLocalFeintable(now, uplinkE) then
+						tryFeintCancelBeforeParry(getChar(), crE, now)
+					end
+					break
+				end
+			end
+		end
 
 		local inputSent = false
 		for _, item in ipairs(queue) do

@@ -401,21 +401,152 @@ do (function()
 	-- ========================================================================
 	-- 2. AUTO-LEARN CALIBRATION PERSISTENCE
 	-- ========================================================================
+	-- ========================================================================
+	-- 2a. HIT-TIME LEARNER
+	-- A telegraph says when a hit should land (windup + hold). The server's Hit event says when it did. Both reach
+	-- this client after the same one-way delay, so ping cancels and what is left is the error in the data. The median
+	-- of the last samples per attack is added to the next prediction. Positive = the hit came later than predicted.
+	-- ========================================================================
+	local Learn = { observed = 0, accepted = 0, rejected = 0, lastKey = nil, lastResidual = nil }
+	PE.Learn = Learn
+
+	local LEARN_MATCH     = 0.35 -- how far a Hit may be from the prediction it answers
+	local LEARN_AMBIGUITY = 0.10 -- two predictions closer than this cannot be told apart
+	local LEARN_MAX_BIAS  = 0.12
+	local LEARN_RING      = 9
+	local LEARN_MIN       = 3    -- samples needed, or two that agree within LEARN_PAIR
+	local LEARN_PAIR      = 0.05
+	local LEARN_TTL       = 1.5
+	local LEARN_LEDGER    = 96
+	local LEARN_MAX_KEYS  = 600
+	local learnRing, learnBias, learnLedger = {}, {}, {}
+
+	local function medianOf(list)
+		local copy = table.clone(list)
+		table.sort(copy)
+		local n = #copy
+		if n % 2 == 1 then return copy[(n + 1) // 2] end
+		return (copy[n // 2] + copy[n // 2 + 1]) * 0.5
+	end
+
+	local function rebuildBias(key)
+		local ring = learnRing[key]
+		local pair = ring and #ring == 2 and math.abs(ring[1] - ring[2]) <= LEARN_PAIR
+		if not ring or (#ring < LEARN_MIN and not pair) then
+			learnBias[key] = nil
+			return
+		end
+		learnBias[key] = math.clamp(medianOf(ring), -LEARN_MAX_BIAS, LEARN_MAX_BIAS)
+	end
+
+	function Learn.bias(key)
+		return key and learnBias[key] or 0
+	end
+
+	function Learn.count()
+		local n = 0
+		for _ in pairs(learnBias) do n = n + 1 end
+		return n
+	end
+
+	-- rawAt is the prediction BEFORE the learned bias was added.
+	function Learn.predict(key, attacker, rawAt)
+		if #learnLedger >= LEARN_LEDGER then table.remove(learnLedger, 1) end
+		learnLedger[#learnLedger + 1] = { key = key, attacker = attacker, rawAt = rawAt }
+	end
+
+	-- A Hit from `attacker` reached us at `now`. Returns key, residual when it could be matched to one prediction.
+	function Learn.resolve(attacker, now)
+		Learn.observed = Learn.observed + 1
+		local best, bestGap, secondGap = nil, math.huge, math.huge
+		for i = #learnLedger, 1, -1 do
+			local e = learnLedger[i]
+			if now - e.rawAt > LEARN_TTL then
+				table.remove(learnLedger, i)
+			elseif e.attacker == attacker then
+				local gap = math.abs(now - e.rawAt)
+				if gap < bestGap then
+					best, secondGap, bestGap = e, bestGap, gap
+				elseif gap < secondGap then
+					secondGap = gap
+				end
+			end
+		end
+		if not best or bestGap > LEARN_MATCH or (secondGap <= LEARN_MATCH and secondGap - bestGap < LEARN_AMBIGUITY) then
+			Learn.rejected = Learn.rejected + 1
+			return nil
+		end
+		table.remove(learnLedger, table.find(learnLedger, best))
+		local residual = now - best.rawAt
+		local ring = learnRing[best.key]
+		if not ring then
+			if Learn.count() >= LEARN_MAX_KEYS then
+				Learn.rejected = Learn.rejected + 1
+				return nil
+			end
+			ring = {}
+			learnRing[best.key] = ring
+		end
+		ring[#ring + 1] = residual
+		if #ring > LEARN_RING then table.remove(ring, 1) end
+		rebuildBias(best.key)
+		Learn.accepted, Learn.lastKey, Learn.lastResidual = Learn.accepted + 1, best.key, residual
+		PE.calDirty = true
+		return best.key, residual
+	end
+
+	function Learn.dump()
+		return learnRing
+	end
+
+	function Learn.load(data)
+		table.clear(learnRing)
+		table.clear(learnBias)
+		if type(data) ~= "table" then return end
+		local keys = 0
+		for key, ring in pairs(data) do
+			if type(key) == "string" and #key <= 120 and type(ring) == "table" and keys < LEARN_MAX_KEYS then
+				local clean = {}
+				for _, v in ipairs(ring) do
+					if type(v) == "number" and v == v and math.abs(v) <= LEARN_MATCH and #clean < LEARN_RING then
+						clean[#clean + 1] = v
+					end
+				end
+				if #clean > 0 then
+					learnRing[key] = clean
+					rebuildBias(key)
+					keys = keys + 1
+				end
+			end
+		end
+	end
+
+	function Learn.reset()
+		table.clear(learnRing)
+		table.clear(learnBias)
+		table.clear(learnLedger)
+		Learn.observed, Learn.accepted, Learn.rejected, Learn.lastKey, Learn.lastResidual = 0, 0, 0, nil, nil
+	end
+
+	-- Saved values belong to one game build: a patch changes timings, so a file from another PlaceVersion is ignored.
 	function PE.loadCalibrations()
 		if type(isfile) ~= "function" or type(readfile) ~= "function" then return end
 		if not isfile(CAL_PATH) then return end
 		local ok, raw = pcall(readfile, CAL_PATH)
 		if not ok or type(raw) ~= "string" or #raw < 2 then return end
 		local okJ, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
-		if okJ and type(decoded) == "table" and type(decoded.learned) == "table" then
-			local cnt = 0
-			for id, v in pairs(decoded.learned) do
-				if type(id) == "string" and type(v) == "table" then
-					PE.learned[id] = v
-					cnt = cnt + 1
+		if okJ and type(decoded) == "table" and decoded.placeVersion == game.PlaceVersion then
+			if type(decoded.learned) == "table" then
+				local cnt = 0
+				for id, v in pairs(decoded.learned) do
+					if type(id) == "string" and type(v) == "table" then
+						PE.learned[id] = v
+						cnt = cnt + 1
+					end
 				end
+				PE.learnedCount = cnt
 			end
-			PE.learnedCount = cnt
+			Learn.load(decoded.hitTimes)
 		end
 	end
 
@@ -431,9 +562,10 @@ do (function()
 				if not isfolder("Fluffy/linkstart") then makefolder("Fluffy/linkstart") end
 			end
 			writefile(CAL_PATH, HttpService:JSONEncode({
-				version = 1,
+				version = 2,
 				placeVersion = game.PlaceVersion,
 				learned = PE.learned,
+				hitTimes = Learn.dump(),
 			}))
 		end)
 	end
@@ -441,6 +573,7 @@ do (function()
 	function PE.resetCalibrations()
 		table.clear(PE.learned)
 		PE.learnedCount = 0
+		Learn.reset()
 		PE.calDirty = true
 		PE.flushCalibrations(true)
 		PE.hudDirty = true
@@ -467,12 +600,9 @@ do (function()
 		elseif outcome == "HIT" then
 			rec.hits = rec.hits + 1
 		end
-		-- If we took a hit or blocked late/early, nudge bias smoothly when S.parry.autoLearn is on
-		if S.parry.autoLearn and type(deltaSec) == "number" and math.abs(deltaSec) < 0.6 then
-			local step = math.clamp(deltaSec * 0.35, -0.06, 0.06)
-			rec.biasSec = math.clamp((rec.biasSec or 0) + step, -0.25, 0.25)
-			PE.calDirty = true
-		end
+		-- Timing error is measured by PE.Learn from the server's Hit event. A fixed nudge per outcome moved the press
+		-- the same way for early and late hits alike.
+		PE.calDirty = true
 	end
 
 	-- ========================================================================
@@ -988,11 +1118,7 @@ do (function()
 		end
 
 		local pos = tonumber(track.TimePosition) or 0
-		local bias = 0
-		local lRec = PE.learned[id]
-		if lRec and type(lRec.biasSec) == "number" then
-			bias = lRec.biasSec
-		end
+		local bias = 0 -- the learned error is added once, in enqueueThreat (PE.Learn)
 
 		local hitTimes = {}
 		local range, width, unblockable, sourceKind = 9.5, 8.5, false, "UNIVERSAL_DYNAMIC"

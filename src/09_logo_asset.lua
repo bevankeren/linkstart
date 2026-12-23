@@ -10,6 +10,7 @@ do
 		state    = "UNRESOLVED",
 	}
 	ClientCtx.Branding = branding
+	ClientCtx.AccentHex = "E8799B" -- Dusty Rose house accent
 
 	local function validLogo(data)
 		return type(data) == "string" and #data == branding.bytes

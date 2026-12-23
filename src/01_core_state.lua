@@ -170,7 +170,7 @@ do
 		warn(("[Fluffy LinkStart] Version check disabled by user setting | PlaceId %s | PlaceVersion v%s"):format(tostring(game.PlaceId), tostring(game.PlaceVersion)))
 	else
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1",  version = 4991, patch = "3.3: Christmas Event" }, -- Verified live on Floor 1 (PlaceVersion 4991)
+		[126607615038559] = { floor = "Floor 1",  version = 5152, patch = "3.5: Patch" },           -- Verified live on Floor 1 2026-12-23 (PlaceVersion 5152, UpdateLog "3.5: Patch")
 		[79696697291467]  = { floor = "Floor 2",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
 		[95274786237968]  = { floor = "Floor 3",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
 		[79592993776638]  = { floor = "Floor 4",  version = nil,  patch = nil },                    -- Closed / unverified PlaceVersion
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.0",
+	Version        = "6.1",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -732,7 +732,8 @@ local S = {
 		dodgeUnblockables = true,              -- Auto-dodge red/purple unblockable/deathblow cues
 		autoClash         = true,              -- Auto-time ClashPress on ClashStart / ClashMark
 		autoPin           = true,              -- Auto-mash ClashPress on PinStart
-		autoLearn         = true,              -- Learn & refine unknown AnimationId hit offsets
+		autoLearn         = true,              -- Learn the real hit time of each attack from the server's Hit event
+		earlyFeint        = true,              -- Cancel our own swing as soon as an attack we must answer is coming
 		supportAllAnims   = true,              -- Track ALL Roblox AnimationTracks + MobClips + SkillData
 		showHitboxes      = false,             -- 3D threat hitbox visualizer
 		hitboxShowLabels  = true,
@@ -927,7 +928,7 @@ local S = {
 	},
 
 	player = {
-		antiAfk           = true,              -- Safe VirtualUser anti-AFK (never touches Player.Idled!)
+		antiAfk           = true,              -- VirtualUser anti-AFK
 		autoSprint        = false,             -- Uses CombatRequest("Sprint", true), never writes WalkSpeed!
 		autoPotion        = false,
 		potionHpPct       = 45,
@@ -2182,7 +2183,7 @@ end
 -- ============================================================================
 -- IMPORTANT: CombatClient monitors Humanoid.WalkSpeed against state.wsWrote and
 -- fires ClientError("[tamper] walkspeed") if modified. Therefore, we NEVER write
--- Humanoid.WalkSpeed or disconnect LocalPlayer.Idled (TamperWatch).
+-- Humanoid.WalkSpeed. Movement uses LinearVelocity, never the legacy Body* movers TamperWatch reports.
 local _noclipOwners = {}
 local _physicsOwners = {}
 local _moveActive = false
