@@ -1011,6 +1011,7 @@ do (function()
 	ClientCtx.isPlayerInCombat = isPlayerInCombat
 
 	local lastHealConsumableUntil = 0
+	local crystalReadyAt = 0
 
 	-- Strict HP-heal-only consumable selector with Toxicity-aware Crystal support:
 	-- Only uses verified HP-regen potions/tonics (def.liquid ~= nil and def.regen > 0, no buff/food/cure/Tainted*)
@@ -1075,6 +1076,8 @@ do (function()
 		local canUsePot = (bestPot ~= nil) and (not potBlockedByToxic)
 
 		local function useCrystalNow()
+			if now < crystalReadyAt then return false, nil end -- callers run every frame; HP needs a round trip to update
+			crystalReadyAt = now + 1.0
 			pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", bestCrystal.uid)
 			lastHealConsumableUntil = now + 2.5
 			return true, bestCrystal.id

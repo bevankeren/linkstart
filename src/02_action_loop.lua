@@ -707,6 +707,8 @@ do (function()
 	-- Direct HRP CFrame (no R6 Head sink), verified ground Y only (nil-safe, <= 1.2 stud/frame Y clamp -> impossible to rocket!).
 	-- Keeps Combat noclip owner active while attached so Behind/Orbit never snags on ruin pillars, rocks, or fences.
 	local lastCombatAttachAt = 0
+	-- True while a farm, level or boss loop is moving the character, so Auto Parry may turn it.
+	function ClientCtx.isAutoEngaging() return (os.clock() - lastCombatAttachAt) <= 0.45 end
 	local _bossFloorY = nil
 	local function engageTargetStep(target, dt, isActiveFn, allowLurking, posOpts)
 		local now = os.clock()

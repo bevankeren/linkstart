@@ -8,8 +8,8 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 ## Combat
 | Feature (UI key) | Module | Status | Evidence |
 |---|---|---|---|
-| Auto Parry vs mobs (`ParryEnabled`) | 04_timing_runtime, 03_anim_catalog | QC pass (Frenzy Boar only) | v6.7 live, ~49 ms ping: every attack answered, 0 hits taken in three runs. Other mobs and higher ping not tested |
-| Auto Parry vs players | 04_timing_runtime | QC fail | v6.6 live: hits got through from several players at once, character died. Cause unknown; v6.7 logs the reason for each missed defence |
+| Auto Parry vs mobs (`ParryEnabled`) | 04_timing_runtime, 03_anim_catalog | QC pass (Frenzy Boar only) | v6.7 live, ~49 ms ping: every attack answered, 0 hits taken in three runs. v6.9, character forced to face away: 29 of 29 parried. Other mobs and higher ping not tested |
+| Auto Parry vs players | 04_timing_runtime | QC fail | v6.6 live: hits got through from several players at once, character died. Likely cause found and fixed in v6.9 (farm faced its mob, so attacks from behind could not be parried), proven with a boar but not yet against several players |
 | Boss parry: Illfang and floor bosses | 04_timing_runtime | inventoried | |
 | AoE shape handling | 04_timing_runtime | inventoried | |
 | Projectile windows | 04_timing_runtime | inventoried | |
@@ -93,3 +93,6 @@ Remote names and argument shapes, attribute names, animation IDs, timing windows
 - v6.7: boss check in the parry engine used a hand-written list with 4 IDs that do not exist and without Baran and Nato; it now uses `isBossModel`.
 - v6.7: `07_world_tasks` compared `def.boss == true` although it is a table, so that fallback never recognised a boss.
 - v6.8: sprint could not be turned off. Farm, PvP and ore travel sent `Sprint` straight to the server, so the client kept sprinting while the server thought it had stopped; the glide clean-up read the wrong attribute and never ran. All of them now use `ClientCtx.setSprinting`, which presses the game's own button. Farm retest, 75 s: 36 swings, 0 refused, 0 ServerMove.
+- v6.9: while farm, level or boss loops drive the character, Auto Parry now turns it to an attacker at the side or back 0.45 s before the hit. Forced-away test on a boar: turning together with Block let 5 of 12 hits through, turning early let 0 of 29 through. Farm retest, 90 s: 46 swings, 0 refused, 0 ServerMove, 0 hits taken. Manual play is not turned.
+- v6.9: at 25% HP or lower the boss loop asked for a Healing Crystal every frame with no delay. Crystals now have a 1 s gap. Found by reading, not tested live (would use up a crystal).
+- v6.9: Auto Floor Boss switched Auto Parry on without updating the menu toggle, and showed 75% as the resume HP when the default is 55%. Not tested live.

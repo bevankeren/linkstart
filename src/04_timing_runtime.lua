@@ -1449,7 +1449,7 @@ do (function()
 			end
 		end
 
-		-- Directional crossParry & point-blank cross-up awareness (without rotating character CFrame):
+		-- Directional crossParry & point-blank cross-up awareness (the character is only turned while a farm loop drives it):
 		-- Server directional Block/Parry requires flatLook:Dot(toThreatUnit) >= Block.crossParry (0.10).
 		-- 1) Against non-boss Model Fighters/Players AND real non-boss overworld CFrameValue mobs attacking from flank/back,
 		--    roll-dodge instead of eating a failed back-hit (preserving Dodge cooldown in Boss fights for unparryable hazards).
@@ -1510,7 +1510,8 @@ do (function()
 					local attSpdXZ = Vector3.new(attVel.X, 0, attVel.Z).Magnitude
 					local pointBlankCrossRisk = isFighterOrPvp and (item.geoSource == "PVP_COMBO" or item.geoSource == "PVP_MOVE" or item.geoSource == "PVP_CHARGED")
 						and (curDistXZ < 2.35 or (curDistXZ < 2.85 and (mySpdXZ > 1.5 or attSpdXZ > 1.5)))
-					if minDot < ((cc.crossParry or 0.10) + 0.12) or pointBlankCrossRisk then
+					local canTurn = ClientCtx.isAutoEngaging and ClientCtx.isAutoEngaging() -- the Block branch faces the attacker, keep Dodge for later
+					if (minDot < ((cc.crossParry or 0.10) + 0.12) and not canTurn) or pointBlankCrossRisk then
 						action = "Dodge"
 						item.flankDodge = true
 						item.fallback = pointBlankCrossRisk and (minDot >= ((cc.crossParry or 0.10) + 0.12)) and "Point-blank cross-up" or "Flank angle"
@@ -1675,6 +1676,11 @@ do (function()
 			local isHoldGuardInStun = isHitStunned and (now < srvParryReady) and (now >= relentlessUntil) and (not item.relentless) and (not item.deathblow)
 			-- CombatClient:4204 vs 4254: "parry" arg is for StunnedUntil/stagger; plain hold-block while parryCooldown burns uses "hold"; normal parry sends true!
 			local blockArg = isAttrStunned and "parry" or (isHoldGuardInStun and "hold" or true)
+			if (not item.anyFacing) and ClientCtx.isAutoEngaging and ClientCtx.isAutoEngaging() then
+				-- Farm faces its mob; the server only parries what is in front. The farm holds still until defendingUntil.
+				local from = guardOrigin(item)
+				if from then ClientCtx.setFlatFacing(char, from.Position) end
+			end
 			local ok = pcall(cr.FireServer, cr, "Block", blockArg)
 			item.localOk = ok
 			if not ok then
@@ -5929,6 +5935,31 @@ do (function()
 					local crE = remE and remE.CombatRequest
 					if crE and checkLocalFeintable(now, uplinkE) then
 						tryFeintCancelBeforeParry(getChar(), crE, now)
+					end
+					break
+				end
+			end
+		end
+
+		-- A farm loop faces its mob, and the server judges the parry on the facing it last received. Turning together
+		-- with Block was too late (live: 5 of 12 got through), so face an attacker at the side or back well before.
+		if ClientCtx.isAutoEngaging and ClientCtx.isAutoEngaging() and not activeClash and not activePin
+			and not (blockingActive and now < lastParryHitAt + 0.10) then
+			local myChar = getChar()
+			local myHrp = getHRP(myChar)
+			for _, item in ipairs(queue) do
+				local etaT = item.hitAt - now
+				if myHrp and not item.handled and not item.anyFacing and not item.jumpOnly and not item.unparryable
+					and etaT > 0 and etaT <= 0.45 and threatInside(item, etaT) then
+					local from = guardOrigin(item)
+					local to = from and Vector3.new(from.Position.X - myHrp.Position.X, 0, from.Position.Z - myHrp.Position.Z)
+					if to and to.Magnitude > 0.3 then
+						local look = myHrp.CFrame.LookVector
+						if item.turned or Vector3.new(look.X, 0, look.Z).Unit:Dot(to.Unit) < 0.45 then
+							item.turned = true
+							ClientCtx.setFlatFacing(myChar, from.Position)
+							PE.defendingUntil = math.max(PE.defendingUntil or 0, now + 0.06) -- keeps the farm from turning back
+						end
 					end
 					break
 				end

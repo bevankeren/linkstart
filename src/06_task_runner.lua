@@ -5205,7 +5205,12 @@ do (function()
 		end
 
 		if S.boss.autoEnableParry then
-			if not S.parry.enabled then S.parry.enabled = true end
+			if not S.parry.enabled then
+				S.parry.enabled = true
+				if ClientCtx.Toggles and ClientCtx.Toggles.ParryEnabled then
+					pcall(ClientCtx.Toggles.ParryEnabled.SetValue, ClientCtx.Toggles.ParryEnabled, true)
+				end
+			end
 			if not S.parry.parryMobs then S.parry.parryMobs = true end
 			if not S.parry.dodgeEnabled then S.parry.dodgeEnabled = true end
 			if not S.parry.autoClash then S.parry.autoClash = true end
@@ -5376,7 +5381,7 @@ do (function()
 		)
 
 		if BR.backingOff then
-			BR.status = ("Back Off (HP %d%% -> %d%%)"):format(math.floor(hpPct), tonumber(S.boss.resumePct) or 75)
+			BR.status = ("Back Off (HP %d%% -> %d%%)"):format(math.floor(hpPct), tonumber(S.boss.resumePct) or 55)
 			if not apBusy then
 				local mcf = getMobCF(target)
 				if mcf then
