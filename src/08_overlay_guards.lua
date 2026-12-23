@@ -557,6 +557,47 @@ do (function()
 	end)
 
 	-- ========================================================================
+	-- 1E. ACCOUNTAGEKICK DISARM (v6.6)
+	-- `ReplicatedFirst.AccountAgeKick` runs pre-join and connects
+	--   `LocalPlayer:GetAttributeChangedSignal("AccountAgeKick"):Connect(kick)`
+	-- which kicks via `LocalPlayer:Kick(AccountAgeKick)` whenever the server sets the `AccountAgeKick` attribute to a
+	-- string. The one-shot kick at script load has already run by the time the hub executes (so we're safe for
+	-- current joins), but the attribute-changed signal is still live and would kick us if the server ever set that
+	-- attribute later (e.g. server-side flag). Disarm via `getconnections` on the attribute signal, filtered by
+	-- script name "AccountAgeKick" so we never disable unrelated listeners. Re-applied by the sync loop below.
+	-- ========================================================================
+	local function disarmAccountAgeKick()
+		if not isAliveEpoch() or type(getconnections) ~= "function" then return 0 end
+		local okSig, sig = pcall(LocalPlayer.GetAttributeChangedSignal, LocalPlayer, "AccountAgeKick")
+		if not (okSig and sig) then return 0 end
+		local count = disarmSignalConnections(sig, "AccountAgeKick")
+		if count > 0 then
+			local genv = (type(getgenv) == "function" and getgenv()) or _G
+			local aag = genv._FluffyAccountAgeGuard
+			if aag then
+				aag.disarmed = (aag.disarmed or 0) + count
+				aag.lastDisarmedAt = os.clock()
+			end
+		end
+		return count
+	end
+	pcall(function()
+		local genv = (type(getgenv) == "function" and getgenv()) or _G
+		genv._FluffyAccountAgeGuard = genv._FluffyAccountAgeGuard or { disarmed = 0 }
+		local aag = genv._FluffyAccountAgeGuard
+		aag.active = true
+		aag.mode = "AccountAgeKick AttributeChangedSignal disarm"
+		disarmAccountAgeKick()
+		regCleanup(function()
+			aag.active = false
+		end)
+	end)
+	spawnLoop("AccountAgeKickDisarmSync", function()
+		disarmAccountAgeKick()
+		task.wait(5.0)
+	end)
+
+	-- ========================================================================
 	-- 2. STAFF & PLAYER PROXIMITY GUARDS (Admins, GameMaster, CmdrModerator, Invisible)
 	-- ========================================================================
 	local function getStaffReason(pl)
