@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.2",
+	Version        = "6.3",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -23561,21 +23561,37 @@ do (function()
 	end)
 
 	-- ========================================================================
-	-- 1B. TAMPERWATCH, NAMECALLWATCH, RENDERWATCH & CLIENTERROR TELEMETRY BYPASS
+	-- 1B. CLIENTERROR TELEMETRY QUARANTINE, TAMPERWATCH & RENDERWATCH DISARM
 	-- ========================================================================
-	-- Detectors read from the live client on PlaceVersion 5152 (patch "3.5: Patch"); all client reports go out through
-	-- Remotes.ClientError:
-	--   1) TamperWatch noclip: Torso non-solid inside solid, 20+ CanCollide toggles in 5 s or 3 polls of 1 s
-	--   2) TamperWatch movers (legacy Body* / RocketPropulsion), gravity, camera zoom, R6 HipHeight
-	--      (the Idled watch was removed in 3.5; we still never touch LocalPlayer.Idled)
-	--   3) CombatClient WalkSpeed / MoveSpeed deviation
-	--   4) AreaClient fog tamper
-	--   5) NamecallWatch: stack overflow on workspace:GetAttribute("NamecallProbe") means a __namecall hook
-	--   6) RenderWatch: bound render step stalled while RenderStepped runs -> report, then LocalPlayer:Kick after 45 s
-	-- Layer 1: Single-install zero-reentrancy RemoteEvent.FireServer hook blocking the reports on Remotes.ClientError.
-	-- Layer 2: Disable ONLY TamperWatch's watchNoclip listeners via getconnections.
-	-- Layer 3 (1C below): drop the RenderWatch kick, and only that kick.
-	-- Reports are all this suppresses. The server also corrects position through Remotes.ServerMove; no hook changes that.
+	-- Live client: PlaceId 126607615038559, PlaceVersion 5152, patch "3.5: Patch". Every client-side detector
+	-- reports through Remotes.ClientError (FireServer):
+	--   1) TamperWatch noclip: Torso CanCollide toggled 20+ times in 5 s on feet inside a solid, or 3 consecutive
+	--      1 s poll hits inside solid
+	--   2) TamperWatch movers (legacy Body* / RocketPropulsion), gravity != PlaceGravity by > 0.5, camera zoom
+	--      > max(40, StarterPlayer value) + 0.5, R6 Humanoid.HipHeight magnitude > 0.05. 3.5 removed the Idled
+	--      watch. No feature here writes those properties except cameraUnlocked's zoom (handled in Layer 4).
+	--   3) CombatClient WalkSpeed overlap after 5 s and MoveSpeed self-check 0.6 s over legalTop without PushedUntil
+	--   4) AreaClient fog tamper on two 2 s checks or a removed Atmosphere
+	--   5) NamecallWatch: stack overflow on workspace:GetAttribute("NamecallProbe") 3 times, 5 s apart
+	--   6) RenderWatch: [note] when BindToRenderStep("RenderWatch") stalls 20 s while RenderStepped runs, then
+	--      LocalPlayer:Kick("Your game stopped working properly...") after 45 s unless ProgressionConfig.inFight
+	--   7) ClientErrors: ScriptContext errors plus [note] animation-track limit
+	--
+	-- Layer 1: quarantine Remotes.ClientError locally (Parent = nil; never replicated). Fresh FindFirstChild lookups
+	--   in TamperWatch/AreaClient/CombatClient/RenderWatch become nil and cached references (NamecallWatch,
+	--   ClientErrors, CombatClient error path) turn FireServer into a silent no-op. This replaces v6.2's
+	--   RemoteEvent.FireServer property hook: colon calls bypassed it, dot calls such as Auto Farm's
+	--   `pcall(cr.FireServer, cr, ...)` hung inside the hook, and one hook patched every RemoteEvent. No hook on
+	--   FireServer or __namecall remains; upgrading restores the old FireServer hook once.
+	-- Layer 2: disable ONLY TamperWatch's CharacterAdded connection and current Torso/Head CanCollide listeners via
+	--   getconnections (never LocalPlayer.Idled; 3.5 no longer watches it). Its poll loop stays and is covered by
+	--   Layer 1.
+	-- Layer 3 (1C): disable RenderWatch's Heartbeat monitoring connection so its note and kick never run; other
+	--   Heartbeat connections stay untouched.
+	-- Layer 4: PropertySigns.zoom (only consumer: TamperWatch) is stubbed against its live module table so
+	--   cameraUnlocked can set max zoom 120 without report attempts or TamperWatch snapping it back to 40.
+	-- Layers 2-4 are re-applied by the sync loop. All of this suppresses client telemetry only; Remotes.ServerMove
+	-- and server-side movement checks are untouched.
 	local getCharBaseParts = ClientCtx.getCharBaseParts
 	local function restoreSolidTorsoAndHead(ch, partsOpt)
 		local parts = partsOpt or (type(getCharBaseParts) == "function" and getCharBaseParts(ch) or ch:GetDescendants())
@@ -23586,34 +23602,130 @@ do (function()
 		end
 	end
 
+	local function readConnProp(conn, prop)
+		local ok, val = pcall(function()
+			return conn[prop]
+		end)
+		if ok then
+			return val
+		end
+		return nil
+	end
+
+	local function isScriptConnection(conn, scriptName)
+		if readConnProp(conn, "ForeignState") == true then return false end
+		local fn = readConnProp(conn, "Function")
+		if type(fn) ~= "function" then return false end
+		if type(debug) ~= "table" or type(debug.info) ~= "function" then return false end
+		local okInfo, src = pcall(debug.info, fn, "s")
+		if not okInfo or type(src) ~= "string" then return false end
+		return string.find(src, scriptName, 1, true) ~= nil
+	end
+
+	local function disarmSignalConnections(sig, scriptName)
+		if type(getconnections) ~= "function" or not sig then return 0 end
+		local okList, list = pcall(getconnections, sig)
+		if not okList or type(list) ~= "table" then return 0 end
+		local disabled = 0
+		for _, conn in ipairs(list) do
+			if readConnProp(conn, "Enabled") ~= false and isScriptConnection(conn, scriptName) then
+				local okDis = pcall(function()
+					conn:Disable()
+				end)
+				if okDis then
+					disabled = disabled + 1
+				end
+			end
+		end
+		return disabled
+	end
+
 	local tamperBypassState = {
-		namecallInstalled = false,
 		connsDisarmed = 0,
 		ceRefReady = false,
+		quarantined = false,
+		zoomPatched = false,
 		suppressedCount = function()
 			local genv = (type(getgenv) == "function" and getgenv()) or _G
 			local tg = genv._FluffyTamperGuard
-			return tg and tg.suppressed or 0
+			return tg and (tg.quarantineCount or 0) or 0
 		end,
 	}
 	ClientCtx.TamperBypass = tamperBypassState
 
+	local disarmRenderWatch
 	pcall(function()
 		local genv = (type(getgenv) == "function" and getgenv()) or _G
 		genv._FluffyTamperGuard = genv._FluffyTamperGuard or {}
 		local tg = genv._FluffyTamperGuard
 		tg.active = true
-		tg.suppressed = tg.suppressed or 0
+
+		-- v6.2 and earlier hooked RemoteEvent.FireServer through its instance method property. Namecall
+		-- (`ClientError:FireServer(...)`) bypassed it, while dot-style callers (`pcall(cr.FireServer, cr, ...)`)
+		-- hung inside the hooked original. Restore the C method once so upgraded sessions drop the stale hook.
+		if tg.fireServerHooked then
+			local oldCe = tg.ceRef
+			if oldCe and oldCe:IsA("RemoteEvent") and type(oldCe.FireServer) == "function" then
+				if type(restorefunction) == "function" then
+					pcall(restorefunction, oldCe.FireServer)
+				elseif type(hookfunction) == "function" and type(tg.origFireServer) == "function" then
+					pcall(hookfunction, oldCe.FireServer, tg.origFireServer)
+				end
+			end
+		end
+		tg.fireServerHooked = false
+		tg.hookVer = nil
+		tg.origFireServer = nil
+		tg.shouldSuppress = nil
+		tg.mode = "ClientError remote quarantine"
+		tg.quarantineCount = tg.quarantineCount or 0
+		tg.lastMsg = nil
+		tg.lastAt = nil
 
 		local remotesWatched = setmetatable({}, { __mode = "k" })
+		local function quarantineClientError(ce)
+			if not (ce and ce:IsA("RemoteEvent")) then return false end
+			if ce.Parent ~= nil then
+				tg.ceLastParent = ce.Parent
+				ce.Parent = nil
+				tg.quarantineCount = (tg.quarantineCount or 0) + 1
+				tg.lastQuarantineAt = os.clock()
+			end
+			tg.ceRef = ce
+			tg.quarantined = (ce.Parent == nil)
+			tamperBypassState.quarantined = tg.quarantined
+			tamperBypassState.ceRefReady = true
+			return true
+		end
+
+		local function patchPropertySignsZoom()
+			local shared = ReplicatedStorage:FindFirstChild("Shared")
+			local ps = shared and shared:FindFirstChild("PropertySigns")
+			if not (ps and ps:IsA("ModuleScript")) then return false end
+			local okMod, mod = pcall(require, ps)
+			if okMod and type(mod) == "table" and type(mod.zoom) == "function" then
+				if tg.zoomPatched and tg.propertySignsInst == ps and mod.zoom == tg.zoomStub then
+					tamperBypassState.zoomPatched = true
+					return true
+				end
+				tg.origPropertyZoom = mod.zoom
+				tg.zoomStub = function() return nil end
+				mod.zoom = tg.zoomStub
+				tg.propertySignsInst = ps
+				tg.zoomPatched = true
+				tamperBypassState.zoomPatched = true
+				return true
+			end
+			return false
+		end
+
 		local function watchRemotesFolder(rf)
 			if not rf or remotesWatched[rf] then return end
 			remotesWatched[rf] = true
 			regConn(rf.ChildAdded:Connect(function(child)
 				if not isAliveEpoch() then return end
 				if child and child.Name == "ClientError" and child:IsA("RemoteEvent") then
-					tg.ceRef = child
-					tamperBypassState.ceRefReady = true
+					quarantineClientError(child)
 				end
 			end))
 		end
@@ -23625,92 +23737,27 @@ do (function()
 			end
 			local ce = remotes and remotes:FindFirstChild("ClientError")
 			if ce and ce:IsA("RemoteEvent") then
-				tg.ceRef = ce
-				tamperBypassState.ceRefReady = true
-				return ce
+				quarantineClientError(ce)
+			elseif tg.ceRef and tg.ceRef:IsA("RemoteEvent") and tg.ceRef.Parent ~= nil then
+				quarantineClientError(tg.ceRef)
 			end
-			tamperBypassState.ceRefReady = (tg.ceRef ~= nil and tg.ceRef.Parent ~= nil)
+			tamperBypassState.ceRefReady = (tg.ceRef ~= nil)
 			return tg.ceRef
 		end
 		tamperBypassState.refreshCeRef = refreshClientErrorRef
 		refreshClientErrorRef()
+		patchPropertySignsZoom()
 
-		-- Keep ceRef updated outside __namecall so the hook never invokes Instance methods.
 		regConn(ReplicatedStorage.ChildAdded:Connect(function(child)
 			if not isAliveEpoch() then return end
 			if child and child.Name == "Remotes" then
 				refreshClientErrorRef()
+			elseif child and child.Name == "Shared" then
+				task.delay(0.1, function()
+					if isAliveEpoch() then patchPropertySignsZoom() end
+				end)
 			end
 		end))
-
-		tg.shouldSuppress = function(msg, _stack, src)
-			-- TamperWatch fires an empty ClientError:FireServer() follow-up right after a noclip report
-			if msg == nil or msg == "" then return true end
-			if type(msg) == "string" then
-				local low = string.lower(msg)
-				if string.find(low, "[tamper]", 1, true) ~= nil
-					or string.find(low, "over the anticheat's top", 1, true) ~= nil
-					or string.find(low, "bound render steps", 1, true) ~= nil then
-					return true
-				end
-			end
-			if type(src) == "string" then
-				local lowSrc = string.lower(src)
-				if lowSrc == "tamperwatch"
-					or lowSrc == "namecallwatch"
-					or string.find(lowSrc, "renderwatch", 1, true) ~= nil then
-					return true
-				end
-			end
-			return false
-		end
-
-		-- Safe single-install hookfunction on RemoteEvent.FireServer (zero global __namecall hook -> zero C stack overflow in NamecallWatch/HUDController)
-		local function installFireServerGuard()
-			if type(hookfunction) ~= "function" then return end
-			local ce = tg.ceRef
-			if not (ce and type(ce.FireServer) == "function") then return end
-			if not tg.fireServerHooked then
-				local checkCallerFn = checkcaller
-				if type(checkCallerFn) ~= "function" then
-					checkCallerFn = function() return false end
-				end
-				local wrapClosure = newcclosure
-				if type(wrapClosure) ~= "function" then
-					wrapClosure = function(f) return f end
-				end
-				local rawEqFn = rawequal
-				local origFireServer
-				local function fireServerFilter(self, ...)
-					if tg.active and not checkCallerFn() then
-						local targetCe = tg.ceRef
-						if targetCe ~= nil and rawEqFn(self, targetCe) then
-							local pred = tg.shouldSuppress
-							if select("#", ...) == 0 or (type(pred) == "function" and pred(...)) then
-								tg.suppressed = (tg.suppressed or 0) + 1
-								tg.lastMsg = select(1, ...) or "<empty>"
-								tg.lastAt = os.clock()
-								return
-							end
-						end
-					end
-					return origFireServer(self, ...)
-				end
-				origFireServer = hookfunction(ce.FireServer, wrapClosure(fireServerFilter))
-				tg.origFireServer = origFireServer
-				tg.fireServerHooked = true
-				tg.hookVer = 4
-			end
-			tamperBypassState.namecallInstalled = true
-		end
-		installFireServerGuard()
-		local _origRefreshCeRef = refreshClientErrorRef
-		refreshClientErrorRef = function()
-			local res = _origRefreshCeRef()
-			installFireServerGuard()
-			return res
-		end
-		tamperBypassState.refreshCeRef = refreshClientErrorRef
 
 		regCleanup(function()
 			-- Restore solid Torso/Head collision before disabling the tamper hook so Unload cannot strand non-solid parts.
@@ -23729,85 +23776,73 @@ do (function()
 			if chNow and not overlapping then
 				restoreSolidTorsoAndHead(chNow)
 			end
+			local ps = tg.propertySignsInst
+			if ps and tg.zoomPatched and type(tg.origPropertyZoom) == "function" then
+				local okMod, mod = pcall(require, ps)
+				if okMod and type(mod) == "table" and mod.zoom == tg.zoomStub then
+					pcall(function() mod.zoom = tg.origPropertyZoom end)
+				end
+			end
+			tg.propertySignsInst = nil
+			tg.origPropertyZoom = nil
+			tg.zoomStub = nil
+			tg.zoomPatched = false
+			tamperBypassState.zoomPatched = false
+			local ce = tg.ceRef
+			if ce and ce:IsA("RemoteEvent") and ce.Parent == nil and tg.ceLastParent then
+				pcall(function() ce.Parent = tg.ceLastParent end)
+			end
+			tg.ceLastParent = nil
+			tg.ceRef = nil
+			tg.quarantined = false
 			tg.active = false
+			tamperBypassState.quarantined = false
+			tamperBypassState.ceRefReady = false
 		end)
 	end)
 
 	-- ========================================================================
 	-- 1C. RENDERWATCH KICK GUARD
-	-- RenderWatch kicks the player after BindToRenderStep("RenderWatch") stalls for 45 s while RenderStepped runs. The
-	-- report is already filtered above; the kick itself was not. One hookfunction on Player.Kick, installed once. It
-	-- drops that exact message for the local player and passes every other kick (admin, account age) through.
+	-- RenderWatch sends its note and kicks via `LocalPlayer:Kick(...)` after Heartbeat observes the bound render
+	-- step stalled for 20 s + 45 s. Colon calls bypass a hookfunction on the LocalPlayer.Kick property, so disarm
+	-- RenderWatch's Heartbeat monitoring connection instead. Its bind, note and kick never run; other Heartbeat
+	-- connections are left untouched. Re-applied by the sync loop if the script restarts.
 	-- ========================================================================
-	local RENDERWATCH_KICK_MSG = "Your game stopped working properly. Rejoin to keep playing."
-	pcall(function()
-		if type(hookfunction) ~= "function" then return end
-		local genv = (type(getgenv) == "function" and getgenv()) or _G
-		genv._FluffyKickGuard = genv._FluffyKickGuard or { blocked = 0 }
-		local kg = genv._FluffyKickGuard
-		kg.active = true
-		kg.localPlayer = LocalPlayer
-		if not kg.installed then
-			local checkCallerFn = type(checkcaller) == "function" and checkcaller or function() return false end
-			local wrapClosure = type(newcclosure) == "function" and newcclosure or function(f) return f end
-			local origKick
-			origKick = hookfunction(LocalPlayer.Kick, wrapClosure(function(self, msg, ...)
-				if kg.active and not checkCallerFn() and rawequal(self, kg.localPlayer) and msg == RENDERWATCH_KICK_MSG then
-					kg.blocked = kg.blocked + 1
-					kg.lastAt = os.clock()
-					return
-				end
-				return origKick(self, msg, ...)
-			end))
-			kg.installed = true
+	disarmRenderWatch = function()
+		if not isAliveEpoch() then return 0 end
+		local count = disarmSignalConnections(RunService.Heartbeat, "RenderWatch")
+		if count > 0 then
+			local genv = (type(getgenv) == "function" and getgenv()) or _G
+			local kg = genv._FluffyKickGuard
+			if kg then
+				kg.disarmed = (kg.disarmed or 0) + count
+				kg.lastDisarmedAt = os.clock()
+			end
 		end
+		return count
+	end
+	pcall(function()
+		local genv = (type(getgenv) == "function" and getgenv()) or _G
+		genv._FluffyKickGuard = genv._FluffyKickGuard or { blocked = 0, disarmed = 0 }
+		local kg = genv._FluffyKickGuard
+		-- v6.2 installed a LocalPlayer.Kick property hook that colon callers bypassed; restore it once.
+		if kg.installed and not kg.mode and type(restorefunction) == "function" then
+			pcall(restorefunction, LocalPlayer.Kick)
+		end
+		kg.active = true
+		kg.mode = "RenderWatch Heartbeat connection disarm"
+		kg.installed = type(getconnections) == "function"
+		kg.disarmed = kg.disarmed or 0
+		disarmRenderWatch()
 		regCleanup(function()
 			kg.active = false
 		end)
 	end)
 
-	local function readConnProp(conn, prop)
-		local ok, val = pcall(function()
-			return conn[prop]
-		end)
-		if ok then
-			return val
-		end
-		return nil
-	end
-
-	local function isTamperWatchConn(conn)
-		if readConnProp(conn, "ForeignState") == true then return false end
-		local fn = readConnProp(conn, "Function")
-		if type(fn) ~= "function" then return false end
-		if type(debug) ~= "table" or type(debug.info) ~= "function" then return false end
-		local okInfo, src = pcall(debug.info, fn, "s")
-		if not okInfo or type(src) ~= "string" then return false end
-		return string.find(src, "TamperWatch", 1, true) ~= nil
-	end
-
-	local function disarmSignalTamperWatch(sig)
-		if type(getconnections) ~= "function" or not sig then return 0 end
-		local disabled = 0
-		local okList, list = pcall(getconnections, sig)
-		if not okList or type(list) ~= "table" then return 0 end
-		for _, conn in ipairs(list) do
-			if readConnProp(conn, "Enabled") ~= false and isTamperWatchConn(conn) then
-				local okDis = pcall(function()
-					conn:Disable()
-				end)
-				if okDis then
-					disabled = disabled + 1
-				end
-			end
-		end
-		return disabled
-	end
-
 	local function disarmTamperWatch(ch)
 		if not isAliveEpoch() or type(getconnections) ~= "function" then return end
-		-- Never touch LocalPlayer.Idled! Only disable watchNoclip CharacterAdded & CanCollide listeners.
-		local count = disarmSignalTamperWatch(LocalPlayer.CharacterAdded)
+		-- Never touch LocalPlayer.Idled (3.5 removed that watch); only CharacterAdded & CanCollide listeners.
+		local count = disarmSignalConnections(LocalPlayer.CharacterAdded, "TamperWatch")
 		local targetChar = ch or getChar()
 		if targetChar then
 			for _, partName in ipairs({ "Torso", "Head", "UpperTorso", "LowerTorso" }) do
@@ -23815,7 +23850,7 @@ do (function()
 				if part and part:IsA("BasePart") then
 					local okSig, sig = pcall(part.GetPropertyChangedSignal, part, "CanCollide")
 					if okSig and sig then
-						count = count + disarmSignalTamperWatch(sig)
+						count = count + disarmSignalConnections(sig, "TamperWatch")
 					end
 				end
 			end
@@ -23828,22 +23863,22 @@ do (function()
 	disarmTamperWatch(getChar())
 	regConn(LocalPlayer.CharacterAdded:Connect(function(newCh)
 		if not isAliveEpoch() then return end
-		disarmTamperWatch(newCh)
-		task.delay(0.35, function()
-			if isAliveEpoch() and getChar() == newCh then
+		task.spawn(function()
+			for _, waitSec in ipairs({ 0, 0.05, 0.15, 0.4, 1.0 }) do
+				if waitSec > 0 then task.wait(waitSec) end
+				if not isAliveEpoch() or getChar() ~= newCh then return end
 				disarmTamperWatch(newCh)
 			end
 		end)
 	end))
 	spawnLoop("TamperWatchDisarmSync", function()
 		if type(tamperBypassState.refreshCeRef) == "function" then
-			local genv = (type(getgenv) == "function" and getgenv()) or _G
-			local tg = genv._FluffyTamperGuard
-			if not tg or not tg.ceRef or not tg.ceRef.Parent then
-				tamperBypassState.refreshCeRef()
-			end
+			tamperBypassState.refreshCeRef()
 		end
 		disarmTamperWatch(getChar())
+		if type(disarmRenderWatch) == "function" then
+			disarmRenderWatch()
+		end
 		task.wait(2.5)
 	end)
 

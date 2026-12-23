@@ -174,3 +174,16 @@ Whether each value draws a `ServerMove` correction is **[unknown]**. The server 
 
 ### 9.7 Live test to add to section 7
 7. For each mode (glide, attach, Blatant), run 2 minutes with the same target and record the correction count and distance from `ClientCtx.MovementStatus`. Then repeat attach at 24 st/s and compare.
+
+## 10. v6.3 applied (2026-12-23)
+
+Replaced the v6.2 approach. Do not re-add it.
+
+- **Removed:** `hookfunction` on `RemoteEvent.FireServer` (v6.2 `hookVer=4`) and on `LocalPlayer.Kick`. The FireServer property hook only caught dot-style calls and hung their original call, stalling Auto Farm in `fireCombatRotation`; colon calls bypassed it. One hook also patched the shared C method for every RemoteEvent.
+- **Layer 1 (new):** quarantine `Remotes.ClientError` locally by setting `Parent = nil`. Fresh `FindFirstChild` lookups in TamperWatch / AreaClient / CombatClient / RenderWatch return nil; cached refs in NamecallWatch / ClientErrors / CombatClient become silent no-ops; `ClientErrors.luau`'s `WaitForChild("ClientError")` yields on a fresh join. No `__namecall` hook, no `FireServer` hook. `tg.quarantineCount` replaces `tg.suppressed`.
+- **Layer 2:** TamperWatch `CharacterAdded` and Torso `CanCollide` connections disabled via `getconnections`; re-applied on `CharacterAdded` and every 2.5 s.
+- **Layer 3:** RenderWatch's Heartbeat monitoring connection disabled via `getconnections`; 1 connection disabled, other Heartbeat connections untouched.
+- **Layer 4:** `PropertySigns.zoom` stubbed on the live module table (`require` identity confirmed by `rawequal`), so `CameraMaxZoomDistance` writes from `cameraUnlocked` neither report nor snap back to 40. `noFog` stays refused at runtime because `LightingConfig.fogTampered` exists (no `FogEnd` write).
+- **Upgrade path:** on re-exec over v6.2 the stale `FireServer` and `Kick` hooks are restored once with `restorefunction`. Unload restores the `ClientError` parent and the original `PropertySigns.zoom`.
+- **Live checks (v6.2 -> v6.3 on AnchikaOn3, PlaceVersion 5152):** version 6.3, 0 console logs, `hooked=false`, `hookVer=nil`, `quarantineCount=1`, cached dot-call 10 us, RenderWatch Heartbeat conn disabled, TamperWatch CharacterAdded + Torso conn disabled, zoom=120 held then restored to 24, Auto Farm engaged and swung, 0 `ServerMove` corrections during 24 st/s glide, remote-spy list showed no outgoing ClientError traffic.
+- **Still open:** `ServerMove` corrections per movement mode; fresh-join test; RenderWatch 45 s stall path; Floors 2/3/35 PlaceVersion.

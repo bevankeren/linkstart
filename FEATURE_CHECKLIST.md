@@ -30,12 +30,14 @@ Anti-cheat is IN scope. The earlier "out of scope" note was wrong and is removed
 ## Anti-cheat (`src/08_overlay_guards.lua`, `src/01_core_state.lua`)
 | Feature | Status | Evidence |
 |---|---|---|
-| ClientError telemetry filter (FireServer hook, v4) | live-checked | `getgenv()._FluffyTamperGuard`: hooked=true, hookVer=4, active=true after re-exec. `suppressed` was 0, so no report has actually been dropped yet in this session |
-| TamperWatch noclip listener disarm | audited | Not exercised live this session |
-| RenderWatch kick guard (`_FluffyKickGuard`, 1C) | rewritten (v6.2), partly live-checked | Installed once, active, `isfunctionhooked(LocalPlayer.Kick)` = true, re-exec does not double-hook. The drop path itself is untested: it needs a real 45 s render stall, and a test kick from the executor passes through by design (`checkcaller`) |
-| Stale detector header and Idled comments | rewritten (v6.2) | Comment only |
+| ClientError quarantine (v6.3, replaces v6.2 FireServer property hook) | live-checked | Close all seven audited client reporters at once: `Remotes.ClientError` is unparented locally (`FindFirstChild` returns nil; cached refs turn `FireServer` into a silent no-op). After v6.2 -> v6.3 re-exec: `_FluffyTamperGuard.hooked=false`, `hookVer=nil`, `mode="ClientError remote quarantine"`, `quarantineCount=1`, `ceRef.Parent == nil`. Dot-style call on the cached unparented ref returned `ok=true` in 10 us. No `__namecall` or `FireServer` hook remains; v6.2's stale hook is restored once with `restorefunction` on upgrade. Remote spy list showed no outgoing `ClientError` calls |
+| TamperWatch listener disarm | live-checked | After re-exec: TamperWatch `CharacterAdded` connection and current `Torso.CanCollide` listener are disabled (`Enabled=false` via `getconnections`); after a death/respawn the new character has no TamperWatch Torso listener attached. The `HipHeight` listener stays enabled and is covered by the quarantined `ClientError` |
+| `PropertySigns.zoom` stub | live-checked | Wrote `CameraMaxZoomDistance = 120` on the live client; readback stayed 120 (TamperWatch did not snap it back to 40 or report), then restored to 24. `PropertySigns.zoom` is consumed only by TamperWatch in the dump |
+| RenderWatch kick guard (`_FluffyKickGuard`, 1C) | live-checked (v6.3) | v6.2 `LocalPlayer.Kick` property hook restored via `restorefunction`. Disarmed RenderWatch's Heartbeat monitoring connection (`rwConnections=1`, disabled=1; other Heartbeat connections untouched, `kg.disarmed=1`, `mode="RenderWatch Heartbeat connection disarm"`). The 45 s stall path itself is still unobserved |
+| Auto Farm FireServer hang (v6.2 regression) | live-checked fixed | On v6.3, Auto Farm enabled on the live client engaged (`Fighting -> Frenzy Boar`), swings kept firing, target HP dropped, glide at 24 st/s had 0 `ServerMove` corrections, console stayed empty (0/0 logs). v6.2's dot-style call hung inside the hooked original |
+| No Fog / Camera Unlock writes | live-checked | `noFog` is refused while `LightingConfig.fogTampered` exists (no `FogEnd` write). `cameraUnlocked` writes only `CameraMaxZoomDistance`, covered by the zoom stub above |
 | Version guard | live-checked | Floor 1 entry matches live 5152 / "3.5: Patch". Floors 2, 3, 35 still carry old patch/version values and have not been measured |
-| `ServerMove` correction behaviour per movement mode | audited | Audit section 9: attach and Blatant default speeds exceed the 25.6 st/s sprint speed; whether the server corrects them is unmeasured |
+| `ServerMove` correction behaviour per movement mode | audited | Audit section 9: attach (30) and Blatant (55) default speeds exceed the 25.6 st/s sprint speed; whether the server corrects them is unmeasured |
 
 ## Combat and farming
 | Feature | Controls | Status |
@@ -86,7 +88,7 @@ Anti-cheat is IN scope. The earlier "out of scope" note was wrong and is removed
 | Chat logger | ChatLog* | audited |
 | Performance mode | Perf* | audited |
 | Menu, HUD, island pill, hide name, version check | HideName, ShowIslandPill, DisableVersionCheck | audited |
-| Core state, action loop, HUD lifecycle, logo | 01, 02, 09 | live-checked (loads, v6.2 badge value, one owned GUI set, no console errors) |
+| Core state, action loop, HUD lifecycle, logo | 01, 02, 09 | live-checked (loads, v6.3 badge value, one owned GUI set: Obsidian, ObsidianOverlay, ClientGuideGui, no console errors) |
 
 ## Process notes
 - AGENTS.md rules apply: bump the version, run `build.ps1`, commit and push per change.
