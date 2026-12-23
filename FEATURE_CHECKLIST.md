@@ -9,9 +9,9 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 | Feature (UI key) | Module | Status | Evidence |
 |---|---|---|---|
 | Auto Parry vs mobs (`ParryEnabled`) | 04_timing_runtime, 03_anim_catalog | QC pass (Frenzy Boar only) | v6.7 live, ~49 ms ping: every attack answered, 0 hits taken in three runs. v6.9, character forced to face away: 29 of 29 parried. Other mobs and higher ping not tested |
-| Auto Parry vs players | 04_timing_runtime | QC fail | v6.6 live: hits got through from several players at once, character died. Likely cause found and fixed in v6.9 (farm faced its mob, so attacks from behind could not be parried), proven with a boar but not yet against several players |
-| Boss parry: Illfang and floor bosses | 04_timing_runtime | inventoried | Attack data matches the game for all six bosses; no boss fight tested |
-| AoE shape handling | 04_timing_runtime | inventoried | |
+| Auto Parry vs players | 04_timing_runtime | QC fail | v6.6 live: hits got through from several players at once, character died. Likely cause found and fixed in v6.9 (farm faced its mob, so attacks from behind could not be parried), proven with a boar but not yet against several players. v7.1: in Illfang's room two non-party players (Lv.25 and Lv.40) hit us with no defence attempted, because every player in a boss room was skipped; now only party members are skipped. Not retested |
+| Boss parry: Illfang and floor bosses | 04_timing_runtime | QC partial (Illfang phase 1 pass, final phase fail) | v7.1 live, one fight, ~4.5 min. Phase 1: 25 parried, 0 hit (AxeChop 2, AxeCleave 2, BucklerBash 5, BucklerSlam 4, Groundbreaker 4, JumpSlam 3, Kick 1+1 dodge, LowSweep 1, TailSweep 5); adds 5 parried, 1 dodged, 0 hit. Final phase: BladeFlurry and TailSweep hit with Block sent but facing 141/163 degrees (boss loop backing off), one hit at 18 studs with no threat logged (likely BladeRush or LungeThrust charge), and Skyfall pressed 4.3 s early with the real 240-damage dive unanswered. Character died, 1 life lost. Facing and Skyfall/HelmSplitter dive fixed in v7.1, not yet tested in a fight. Other bosses not fought |
+| AoE shape handling | 04_timing_runtime | QC partial (Illfang) | Groundbreaker 4 of 4 and JumpSlam 3 of 3 parried in the Illfang fight. Other bosses' AoE not seen |
 | Projectile windows | 04_timing_runtime | inventoried | |
 | 3D hitbox visualizer (`ParryShowHitboxes`) | 04_timing_runtime | inventoried | |
 | Parry logs (`ParryDebugMenu`) | 04_timing_runtime | inventoried | |
@@ -25,11 +25,11 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 | Feature | Module | Status | Evidence |
 |---|---|---|---|
 | Auto Farm (`FarmEnabled`) | 02_action_loop, 04_timing_runtime | QC pass (Nearest Mob, Greatsword, Frenzy Boar) | v6.7 live, 70 s: 37 of 37 swings hit, 0 refused, 0 hits taken. v6.7 before the scheduling fix: 6 of 37 hit, 15 refused. Other modes and weapons not tested |
-| Auto weapon skills (`FarmAutoSkills`) | 02_action_loop | QC pass (Crag Lizards, Greatsword) | v7.0 live, 420 s: 60 skills sent, 0 refused (was 24 refused in 346 s). Skills stay refused only if the skill cost or range is not met, not tested on other weapons |
+| Auto weapon skills (`FarmAutoSkills`) | 02_action_loop | rewritten v7.1 | v7.0 live, 420 s: 60 skills sent, 0 refused, but skills caused most leaked hits: with skills 10 hit of 102 attacks, with skills off 1 of 109 (same mobs, 420 s each). A Greatsword skill holds us 1.5-1.9 s and the lizards attack every ~1.3 s. v7.1 starts a skill only when no mob near can land a hit before it ends (`PE.quietWindow`, from each mob's last telegraph plus MobData recover/cooldown/telegraph). v7.1 live, same mobs, 420 s: 86 parried, 1 dodged, 0 hit, lowest HP 100%, 8 skills, 85 of our hits landed (v7.0: 92% stopped, 93 hits; skills off: 99% stopped, 67 hits) |
 | Auto Leveling (`LevelEnabled`) | 06_task_runner | rewritten, QC in progress (Floor 1, Lv.11) | v7.0 live, Crag Lizards, 346 s: 75 parried, 4 dodged, 5 hit, 24 skills refused. Quest hand-in works (+2250 XP). v7.0 re-run, Crag Lizards, 420 s: 68 parried, 3 dodged, 6 hit (71 of 77 stopped), 60 skills, 0 refused, lowest HP 35%, 0 lives lost. All 6 hits were Lunge or TailSpin pressed at the normal 145-162 ms lead; nothing separated them from the successes. Stat points, gear, restock and selling are off by default |
 | Auto Repair (Auto Leveling) | 06_task_runner | QC pass | v7.0 live: durability 0 to 300, cost 150 Col |
 | Level: sword skills, include bosses, gear changes, restock potions, auto sell junk | 06_task_runner | inventoried | |
-| Auto Floor Boss (`BossEnabled`) | 06_task_runner | audited, not run | Loop read, 3 fixes in v6.9. Default minimum level is 12, character is 11 |
+| Auto Floor Boss (`BossEnabled`) | 06_task_runner | QC fail (Illfang, Lv.12, no potions) | v7.1 live: travelled ~1,350 m to the F1 door with 0 ServerMove, entered, fought Illfang from 91% to the final phase, then died (see boss parry row). The boss room has no exit ("Not in a boss room" in ExitClient), so a fight ends only on win, death or the 900 s limit |
 | Boss back off when low (`BossBackOff`) | 06_task_runner | inventoried | |
 
 ## Life skills
@@ -97,4 +97,5 @@ Remote names and argument shapes, attribute names, animation IDs, timing windows
 - v6.9: while farm, level or boss loops drive the character, Auto Parry now turns it to an attacker at the side or back 0.45 s before the hit. Forced-away test on a boar: turning together with Block let 5 of 12 hits through, turning early let 0 of 29 through. Farm retest, 90 s: 46 swings, 0 refused, 0 ServerMove, 0 hits taken. Manual play is not turned.
 - v6.9: at 25% HP or lower the boss loop asked for a Healing Crystal every frame with no delay. Crystals now have a 1 s gap. Found by reading, not tested live (would use up a crystal).
 - v6.9: Auto Floor Boss switched Auto Parry on without updating the menu toggle, and showed 75% as the resume HP when the default is 55%. Not tested live.
-- v7.0 (not committed yet): see `docs/HANDOFF.md` for the changes and what is still untested.
+- v7.0: see `docs/HANDOFF.md` history in git for the changes.
+- v7.1: skills only in a quiet window (leak 10 of 102 down to 0 of 87 on lizards); Auto Parry turns to the attacker in boss rooms while the boss loop backs off; Skyfall/HelmSplitter dive tracked from `RicochetMark`/`Ricochet`; non-party players in boss rooms are parried. The last three are not fight-tested, see `docs/HANDOFF.md`.

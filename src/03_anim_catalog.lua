@@ -975,6 +975,11 @@ do (function()
 									atTarget       = a.atTarget == true,
 									deathblow      = tonumber(a.deathblow) or nil,
 									hold           = tonumber(a.hold) or 0,
+									recover        = tonumber(a.recover),   -- nil = not in MobData (kept distinct from 0)
+									cooldown       = tonumber(a.cooldown),
+									weight         = tonumber(a.weight),
+									quick          = tonumber(a.quick),
+									followUp       = a.followUp == true,
 									first          = tonumber(a.first) or 0,
 									perch          = tonumber(a.perch) or 0,
 									diveTime       = tonumber(a.diveTime) or 0,
@@ -1074,6 +1079,61 @@ do (function()
 			return PE.mobAttackDbFinal[mobId] or PE.mobAttackDbPhase[mobId] or PE.mobAttackDb[mobId]
 		end
 		return PE.mobAttackDb[mobId]
+	end
+
+	-- Seconds from `now` until a mob could land its next hit, given its last attack (pure: no game calls apart from the DB lookup).
+	-- hist = { lastAtk = attackId, lastEndAt = clock the last hit landed, [attackId] = clock that attack last started }.
+	-- Returns nil for a mob that is not in the DB. Estimates run early on purpose (a hit that comes later than this costs us nothing).
+	-- Not modelled: movement toward us, leap/charge travel time after the telegraph, phase changes.
+	function PE.earliestNextHit(mobId, isFinalPhase, hist, now)
+		local map = PE.getMobAttackMap(mobId, isFinalPhase)
+		if type(map) ~= "table" or next(map) == nil then return nil end
+		hist = hist or {}
+		local last = hist.lastAtk and map[hist.lastAtk] or nil
+		local readyAt = now
+		if type(hist.lastEndAt) == "number" then
+			readyAt = math.max(now, hist.lastEndAt + ((last and last.recover) or 0))
+		end
+		local best = math.huge
+		for id, a in pairs(map) do
+			if (a.weight == nil or a.weight > 0) and not a.followUp and not a.nonDamaging then
+				local avail = readyAt
+				local startedAt = hist[id]
+				if type(startedAt) == "number" and a.cooldown then
+					avail = math.max(avail, startedAt + a.cooldown)
+				end
+				local hitAt = avail + (a.telegraph or 0.7) + (a.hold or 0)
+				if hitAt < best then best = hitAt end
+			end
+		end
+		-- A combo can chain its next blow straight after the last one lands (AxeChop -> AxeChopAgain after gap + quick).
+		if last and type(last.combo) == "table" and type(hist.lastEndAt) == "number" and type(last.combo.next) == "table" then
+			local gap = tonumber(last.combo.gap) or 0.3
+			for _, nid in ipairs(last.combo.next) do
+				local n = map[nid]
+				if n then
+					local hitAt = hist.lastEndAt + gap + (n.quick or n.telegraph or 0.7) + (n.hold or 0)
+					if hitAt < best then best = hitAt end
+				end
+			end
+		end
+		if best == math.huge then return nil end
+		return math.max(0, best - now)
+	end
+
+	-- Remembers when a mob's attack started and when it lands, for PE.earliestNextHit.
+	PE.attackHist = setmetatable({}, { __mode = "k" })
+	function PE.noteAttackStart(handle, mobId, attackId, startAt, hitAt)
+		if typeof(handle) ~= "Instance" or type(attackId) ~= "string" then return end
+		local h = PE.attackHist[handle]
+		if not h then
+			h = {}
+			PE.attackHist[handle] = h
+		end
+		h[attackId] = startAt
+		h.lastAtk = attackId
+		h.lastEndAt = hitAt
+		h.mobId = mobId
 	end
 
 	-- ========================================================================

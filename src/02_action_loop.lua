@@ -544,6 +544,17 @@ do (function()
 					end
 				end
 
+				-- A skill holds Block and Dodge until it ends (Greatsword Avalanche 1.6 s, live: every leaked hit came 0.8-1.3 s into one).
+				-- Start one only when no mob can land a hit before it ends; otherwise fall through to a normal swing.
+				if chosenSk and S.parry.enabled and pe and type(pe.quietWindow) == "function" then
+					local lock = (tonumber(chosenSk.windup) or 0.45) + (tonumber(chosenSk.motion) or 0.25)
+						+ (tonumber(chosenSk.postDelay) or 0.1) + (tonumber(chosenSk.endlag) or 0)
+					local rtt = (type(pe.getPingCompSec) == "function" and pe.getPingCompSec()) or 0.05
+					if pe.quietWindow(36) < lock + 0.04 + rtt + 0.15 then
+						chosenSlot, chosenSk = nil, nil
+					end
+				end
+
 				if chosenSlot and chosenSk then
 					local wu = tonumber(chosenSk.windup) or 0.45
 					local mot = tonumber(chosenSk.motion) or 0.25

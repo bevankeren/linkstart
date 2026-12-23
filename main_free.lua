@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.0",
+	Version        = "7.1",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -4717,6 +4717,17 @@ do (function()
 					end
 				end
 
+				-- A skill holds Block and Dodge until it ends (Greatsword Avalanche 1.6 s, live: every leaked hit came 0.8-1.3 s into one).
+				-- Start one only when no mob can land a hit before it ends; otherwise fall through to a normal swing.
+				if chosenSk and S.parry.enabled and pe and type(pe.quietWindow) == "function" then
+					local lock = (tonumber(chosenSk.windup) or 0.45) + (tonumber(chosenSk.motion) or 0.25)
+						+ (tonumber(chosenSk.postDelay) or 0.1) + (tonumber(chosenSk.endlag) or 0)
+					local rtt = (type(pe.getPingCompSec) == "function" and pe.getPingCompSec()) or 0.05
+					if pe.quietWindow(36) < lock + 0.04 + rtt + 0.15 then
+						chosenSlot, chosenSk = nil, nil
+					end
+				end
+
 				if chosenSlot and chosenSk then
 					local wu = tonumber(chosenSk.windup) or 0.45
 					local mot = tonumber(chosenSk.motion) or 0.25
@@ -6296,6 +6307,11 @@ do (function()
 									atTarget       = a.atTarget == true,
 									deathblow      = tonumber(a.deathblow) or nil,
 									hold           = tonumber(a.hold) or 0,
+									recover        = tonumber(a.recover),   -- nil = not in MobData (kept distinct from 0)
+									cooldown       = tonumber(a.cooldown),
+									weight         = tonumber(a.weight),
+									quick          = tonumber(a.quick),
+									followUp       = a.followUp == true,
 									first          = tonumber(a.first) or 0,
 									perch          = tonumber(a.perch) or 0,
 									diveTime       = tonumber(a.diveTime) or 0,
@@ -6395,6 +6411,61 @@ do (function()
 			return PE.mobAttackDbFinal[mobId] or PE.mobAttackDbPhase[mobId] or PE.mobAttackDb[mobId]
 		end
 		return PE.mobAttackDb[mobId]
+	end
+
+	-- Seconds from `now` until a mob could land its next hit, given its last attack (pure: no game calls apart from the DB lookup).
+	-- hist = { lastAtk = attackId, lastEndAt = clock the last hit landed, [attackId] = clock that attack last started }.
+	-- Returns nil for a mob that is not in the DB. Estimates run early on purpose (a hit that comes later than this costs us nothing).
+	-- Not modelled: movement toward us, leap/charge travel time after the telegraph, phase changes.
+	function PE.earliestNextHit(mobId, isFinalPhase, hist, now)
+		local map = PE.getMobAttackMap(mobId, isFinalPhase)
+		if type(map) ~= "table" or next(map) == nil then return nil end
+		hist = hist or {}
+		local last = hist.lastAtk and map[hist.lastAtk] or nil
+		local readyAt = now
+		if type(hist.lastEndAt) == "number" then
+			readyAt = math.max(now, hist.lastEndAt + ((last and last.recover) or 0))
+		end
+		local best = math.huge
+		for id, a in pairs(map) do
+			if (a.weight == nil or a.weight > 0) and not a.followUp and not a.nonDamaging then
+				local avail = readyAt
+				local startedAt = hist[id]
+				if type(startedAt) == "number" and a.cooldown then
+					avail = math.max(avail, startedAt + a.cooldown)
+				end
+				local hitAt = avail + (a.telegraph or 0.7) + (a.hold or 0)
+				if hitAt < best then best = hitAt end
+			end
+		end
+		-- A combo can chain its next blow straight after the last one lands (AxeChop -> AxeChopAgain after gap + quick).
+		if last and type(last.combo) == "table" and type(hist.lastEndAt) == "number" and type(last.combo.next) == "table" then
+			local gap = tonumber(last.combo.gap) or 0.3
+			for _, nid in ipairs(last.combo.next) do
+				local n = map[nid]
+				if n then
+					local hitAt = hist.lastEndAt + gap + (n.quick or n.telegraph or 0.7) + (n.hold or 0)
+					if hitAt < best then best = hitAt end
+				end
+			end
+		end
+		if best == math.huge then return nil end
+		return math.max(0, best - now)
+	end
+
+	-- Remembers when a mob's attack started and when it lands, for PE.earliestNextHit.
+	PE.attackHist = setmetatable({}, { __mode = "k" })
+	function PE.noteAttackStart(handle, mobId, attackId, startAt, hitAt)
+		if typeof(handle) ~= "Instance" or type(attackId) ~= "string" then return end
+		local h = PE.attackHist[handle]
+		if not h then
+			h = {}
+			PE.attackHist[handle] = h
+		end
+		h[attackId] = startAt
+		h.lastAtk = attackId
+		h.lastEndAt = hitAt
+		h.mobId = mobId
 	end
 
 	-- ========================================================================
@@ -6921,6 +6992,19 @@ do (function()
 		return false
 	end
 
+	local function isPartyMate(pl)
+		if not pl or pl == LocalPlayer then return false end
+		local ps = LS.ps("PartyState")
+		if type(ps) == "table" and type(ps.members) == "table" then
+			for _, m in ipairs(ps.members) do
+				if m == pl or (type(m) == "table" and (m.player == pl or m.userId == pl.UserId)) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	local function actorAllowed(actor)
 		if not actor or not actor.Parent then return false end
 		if typeof(actor) == "Instance" and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(actor) then
@@ -6934,11 +7018,9 @@ do (function()
 		local po = LS.shared("PlayerOf")
 		local p = po and type(po.character) == "function" and po.character(actor) or Players:GetPlayerFromCharacter(actor)
 		if p then
-			-- Inside a PvE Boss Room (BossFight attribute or X > 4000 fallback), never waste parry cooldowns on raid teammates!
-			local myHrp = getHRP()
-			if LocalPlayer:GetAttribute("BossFight") ~= nil or (myHrp and myHrp.Position.X > 4000) then
-				return false
-			end
+			-- Party members never hit us. Other players in a boss room can (live 2026-12-23: two hits from non-party players
+			-- in Illfang's room went unanswered while every player there was skipped), so only the party is left out.
+			if isPartyMate(p) then return false end
 			return (S.parry.parryPlayers == true) or (S.blatant ~= nil and S.blatant.attachEnabled == true)
 		end
 		return S.parry.parryFighters == true
@@ -7805,6 +7887,9 @@ do (function()
 	end
 
 	local function guardOrigin(item)
+		if item.geoSource == "RICOCHET_DIVE" then
+			return getActorCF(item.attacker) or item.fixedOriginCF
+		end
 		if item.geoSource == "SERVER_AOE" and (item.source == "RightJab" or item.source == "LeftJab")
 			and not item.deathblow and not item.jumpOnly and item.phase == "base" and neriusF3(item.attacker) then
 			return getActorCF(item.attacker) or item.fixedOriginCF
@@ -7815,6 +7900,9 @@ do (function()
 	-- Turn the character for a parry when a farm loop drives it, or in manual play when Dodge will not be ready in time.
 	local function mayTurnFor(item)
 		if ClientCtx.isAutoEngaging and ClientCtx.isAutoEngaging() then return true end
+		-- In a boss room the boss loop also backs off and steps out of AoE facing where it walks. Live: BladeFlurry and
+		-- TailSweep landed at 141 and 163 degrees with Block sent, while the loop was backing off at low HP.
+		if S.boss and S.boss.enabled and LocalPlayer:GetAttribute("BossFight") ~= nil then return true end
 		return not S.parry.dodgeEnabled or nextDodgeAt > item.hitAt - 0.05
 	end
 
@@ -9263,6 +9351,55 @@ do (function()
 			return
 		end
 
+		-- C0. Ricochet dive (Illfang HelmSplitter / Skyfall deathblow). MobClient:6269-6292:
+		--   ("RicochetMark", mob, player, seconds) puts a ring on the target that follows it for `seconds`,
+		--   ("Ricochet", mob, kickPos, kickKey, isDive) starts each wall kick, and with isDive the dive onto the marked player.
+		-- Live 2026-12-23: the Telegraph forecast pressed Skyfall 4.3 s early and the real dive (240 damage) went unanswered.
+		if evName == "RicochetMark" or evName == "Ricochet" then
+			local isMark = evName == "RicochetMark"
+			if isMark and args[2] ~= LocalPlayer then return end
+			if (not isMark) and args[4] ~= true then return end -- wall kicks do not land on us
+			local handle = resolveMobHandle(args[1]) or args[1]
+			if typeof(handle) ~= "Instance" or not actorAllowed(handle) then return end
+			local mobId = handle:GetAttribute("MobId")
+			local isFP = handle:GetAttribute("FinalPhase") == true
+			local hist = PE.attackHist[handle]
+			local atkId = hist and hist.lastAtk
+			local atk = (type(mobId) == "string" and atkId) and PE.getMobAttack(mobId, atkId, isFP) or nil
+			if not (atk and atk.kind == "ricochet") then
+				atk, atkId = nil, nil
+				for id, a in pairs(PE.getMobAttackMap(mobId, isFP) or {}) do
+					if a.kind == "ricochet" and (not atk or (a.deathblow or 0) > (atk.deathblow or 0)) then atk, atkId = a, id end
+				end
+			end
+			if not atk then return end
+			local dive = (atk.diveTime and atk.diveTime > 0) and atk.diveTime or 0.5
+			local hitAt = isMark and (now + (tonumber(args[3]) or 1.2) + dive) or (now + dive)
+			cancelByGeoSourceSet({ RICOCHET_DIVE = true }, handle)
+			local hrp = getHRP()
+			local defScale = (tonumber(atk.defScale) and atk.defScale > 0) and atk.defScale or 1
+			local relScale = (tonumber(handle:GetAttribute("Scale")) or 1) / defScale
+			local isDb = atk.deathblow ~= nil
+			enqueueThreat({
+				phase         = atk.phase,
+				attacker      = handle,
+				source        = atkId .. ":Dive",
+				geoSource     = "RICOCHET_DIVE",
+				-- the dive lands on the marked player; guardOrigin still faces the boss
+				geo           = { shape = "circle", range = math.max((atk.radius or 14) * relScale, 14), offset = 0, ignoreY = true },
+				fixedOriginCF = hrp and hrp.CFrame or nil,
+				hitAt         = hitAt,
+				deathblow     = isDb,
+				relentless    = isDb or atk.relentless == true,
+				unparryable   = (not isDb) and atk.unparryable == true,
+				unblockable   = (not isDb) and atk.unblockable == true,
+				preferDodge   = (not isDb) and atk.unparryable == true,
+				forceDodge    = (not isDb) and atk.unparryable == true,
+			})
+			PE.pushLog("INGEST", handle, atkId .. ":Dive", { note = isMark and ("Mark " .. tostring(args[3]) .. "s") or "Dive", hb = "RICOCHET_DIVE" })
+			return
+		end
+
 		-- C. Mob, Boss & Dummy Telegraph: ("Telegraph", mobHandle, windupSec, tellStr, extraHoldSec, attackIdOrAimVec)
 		if evName == "Telegraph" then
 			local rawMob, windup, extraHold, attackIdOrAim = args[1], args[2], args[4], args[5]
@@ -9301,6 +9438,9 @@ do (function()
 			end
 
 			local totalWindup = windup + (type(extraHold) == "number" and extraHold or 0)
+			if type(mobId) == "string" and attackId then
+				PE.noteAttackStart(handle, mobId, attackId, now, now + totalWindup)
+			end
 
 			-- 4-way defense flags (BestiaryWindow:1549-1600):
 			local isDeathblow   = atk ~= nil and atk.deathblow ~= nil
@@ -12655,6 +12795,31 @@ do (function()
 			end
 		end
 		return soonest
+	end
+
+	-- Seconds until the earliest hit any hostile mob within maxRange could land (math.huge when none is near).
+	-- Built from each mob's last telegraph and its MobData recover/cooldown/telegraph, so a long skill is only started
+	-- when nothing can reach us before it ends. A mob that has not attacked yet counts as able to strike after its shortest telegraph.
+	function PE.quietWindow(maxRange)
+		local hrp = getHRP()
+		if not hrp then return math.huge end
+		local now = os.clock()
+		local best = math.huge
+		local known = PE.getSoonestIncomingEta(3.0)
+		if known then best = known end
+		for _, m in ipairs(ClientCtx.getAllMobs(tonumber(maxRange) or 36) or {}) do
+			if not isFriendlyOrDead(m) then
+				local handle = resolveMobHandle(m) or m
+				if typeof(handle) == "Instance" then
+					local mobId = handle:GetAttribute("MobId")
+					local t = (type(mobId) == "string")
+						and PE.earliestNextHit(mobId, handle:GetAttribute("FinalPhase") == true, PE.attackHist[handle], now) or nil
+					if t == nil then t = 0.6 end
+					if t < best then best = t end
+				end
+			end
+		end
+		return best
 	end
 
 	-- Expose nearest active EXPLICIT red/unparryable circle AoE containing hrpPos (never run from parryable Stomp/LeapCleave/JumpSlam!)

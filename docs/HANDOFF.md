@@ -1,63 +1,46 @@
 # Link Start rework: handoff
 
-Written 2026-12-23, when the work was paused. Per-feature status and evidence: [FEATURE_CHECKLIST.md](../FEATURE_CHECKLIST.md).
+Updated 2026-12-23 (second session). Per-feature status and evidence: [FEATURE_CHECKLIST.md](../FEATURE_CHECKLIST.md).
 
 ## Where it stands
 
-- GitHub (`origin main`) has **v6.9** (`4dca839`) plus a docs commit (`0fbce89`).
-- The working tree has **v7.0, not committed**: `src/01`, `02`, `04`, `05b`, `06`, `main.lua`, `main_free.lua`, `FEATURE_CHECKLIST.md`, `docs/HANDOFF.md`, `docs/qc/`. Both builds pass the block check (exit 0).
-- The client was left running v7.0 with every toggle off. Character: Lv.11, XP 15528, Col 2712, 3 lives, full HP, 16 unspent stat points, Greatsword durability 270.
-- The rework is not finished. 32 checklist rows still say `inventoried`, which means nobody has tested them properly.
+- GitHub (`origin main`): v7.0 (`82dd5b2`) and v7.1 (see `git log`).
+- Character after this session: **Lv.12, 2 lives** (one lost to Illfang's final phase), Col 2303, no healing items, Greatsword.
+- Live client runs v7.1, PlaceVersion 5152, Floor 1.
 
-## What v7.0 changes
+## What this session found and changed
 
-| Change | Files | Live result |
+| Finding (live unless marked) | Change | Status |
 |---|---|---|
-| Mobs that walk while winding up keep aiming at us, but the facing we see trails by 20-37 degrees. Within reach and roughly facing us now counts as a threat | 04, `threatInside` | A script walked the character in circles around a boar: 6 of 13 attacks hit before, 1 of 26 after |
-| The character also turns to the attacker in manual play, but only when Dodge will not be ready in time (or dodging is off) | 04, `mayTurnFor` | Same test as above |
-| Own swing counted 0.04 s longer, so Block is not sent right at its end | 04, `localSwingEndAt` | Only tested together with the rows above |
-| NPCs that fell below the map are skipped for 10 minutes, and `talkToNPC` gives up at once | 06, `getNPCCFrame` | Auto Leveling no longer makes the 66 s trip to Tamsin |
-| Skills wait for the current swing to end and for the target to be in range, cost 25 SP instead of 50, and drop their release when refused | 02, 05b | **Not tested in a fight** |
-| Parry knows how long our own skill lasts, as it already did for M1 | 04, `pa.windup` / `pa.playAction` | **Not tested in a fight** |
+| Most leaked hits on mobs came 0.8-1.3 s into one of our Greatsword skills (lock 1.5-1.9 s); a mob attacks every ~1.3 s (MobData: Crag Lizard Lunge telegraph 0.7 + recover 0.6). Same mobs, 420 s each: skills on 10 hit of 102, skills off 1 of 109 | v7.1: `PE.earliestNextHit` (03) estimates each mob's next possible hit from its last telegraph plus MobData `recover`/`cooldown`/`telegraph`/combo; `PE.quietWindow` (04) takes the soonest over mobs within 36 studs; Auto Farm/Level/Boss start a skill only when it ends before that (02) | 11 offline checks pass; lizard regression run in `FEATURE_CHECKLIST.md` |
+| `ActionFreeAt` is the game's own action lock, but it does not move for bot actions (stayed frozen 190 s while farming) | None; not usable as a Block gate | measured |
+| Press lead is RTT + ~0.10 s (window centre), failures had the same lead as successes | None | measured |
+| Illfang phase 1: 25 parried, 0 hit across 9 attacks; adds 5 parried, 1 dodged | None | QC pass |
+| Illfang final phase: BladeFlurry and TailSweep hit with Block sent but facing 141/163 degrees while the boss loop backed off | v7.1: `mayTurnFor` always allows turning in a boss room while Auto Floor Boss runs | not fight-tested |
+| Skyfall: Telegraph forecast pressed 4.3 s early; the real dive (240 damage) came after `RicochetMark` with no threat | v7.1: handles `RicochetMark(mob, player, sec)` and `Ricochet(mob, pos, kick, isDive)` from CombatEvent (MobClient:6269-6292); dive threat faces the boss | not fight-tested; dive timing after the mark is an estimate (`sec + diveTime`) until the dive event replaces it |
+| Two non-party players hit us in Illfang's room; every player was skipped there | v7.1: only `PartyState` members are skipped | not retested |
+| One final-phase hit at 18 studs with no threat logged at all | None yet | open: likely BladeRush or LungeThrust (charge, `clash = true`) |
 
-Auto Leveling against Crag Lizards, before the two skill rows were added (346 s): 75 parried, 4 dodged, 5 hit, so 79 of 84 attacks were stopped. There were 24 `Refused: Skill`. Three of the first four hits came 1.1-1.3 s after a parry with no M1 of ours running. The skill lock is the suspected cause, not a proven one.
+## Do this next
 
-The last run (146 s) was stopped before any fight. It did hand in "The Withered Grove" (+2250 XP) and accept it again.
+1. **Second Illfang attempt is the user's call** (2 lives left, the room has no exit). If approved: `shared.BQMinutes = 17`, run `docs/qc/bossrun.lua`, then read `shared.BQ.per` (per attack) and `shared.BQ.hits`. Pass bar: 0 hits from Skyfall/CrescentSweep (deathblows), BladeFlurry and TailSweep parried facing < 60 degrees.
+2. Find the untracked final-phase charge: log every CombatEvent name from Illfang during the final phase (BladeRush, LungeThrust), check `activeCharges` gets a swept-TTC threat for both, and whether `ClashStart` fires.
+3. Buying healing potions before a boss (Auto Leveling has a restock option, off by default, session-only consent) would leave more margin; not done because it spends Col.
+4. Remaining `inventoried` rows: ESP, utilities, taming, fishing (needs a rod), server hop, edge cases.
 
-## Do this first
-
-1. Load `main.lua` and run `docs/qc/levelrun.lua` for about 7 minutes. It fights Crag Lizards through Auto Leveling.
-2. Look for `REFUSED:Skill` near 0 (it was 24), `SKILL` above 0, and fewer hits that follow a parry by 1.1-1.3 s.
-3. If it passes, record it in the checklist, then commit `v7.0: ...` and push. If it fails, start with `Q.bad`, which lists the parry log around every hit taken.
-
-## Then
-
-1. Reach Lv.12 (roughly 1,900 XP away, worked out from an earlier reading), then test Auto Floor Boss on Illfang. Its default minimum level is 12. This is the top priority of the rework: no boss parry, AoE shape or projectile has been tested in a fight.
-2. Parry against several players at once. The v6.6 test failed; the likely cause was fixed in v6.9 but never retested.
-3. The remaining `inventoried` rows, including the edge cases: server hop recovery, respawn, death, zone changes, failed waits, missing tool, empty inventory.
-4. Fishing is blocked until the bag has a rod.
-5. Final deliverables: completed checklist, QC result per feature, and a summary of architecture, new features, unknowns and follow-ups.
-
-## Known issues and open questions
-
-- All 11 models in `Workspace.Fighters` were around Y -500. Tamsin had no `HumanoidRootPart`. It is not known whether other servers have this too.
-- `TheWindmillSail` (4 OakLog, 2600 XP, 360 Col) needs Tamsin. The bag had 6 OakLog, so on a server where Tamsin stands normally it is quick XP.
-- `talkWithFailGuard` counts switching Auto Leveling off mid-talk as a failure. Three failures blacklist the quest for 120 s. Not fixed.
-- The healing crystal gap and the boss loop's Auto Parry menu sync (both v6.9) were never tested live.
-- Auto Leveling does not spend stat points, change gear, restock or sell by default. Those settings are all off.
-
-## Testing safely
-
-- Dying costs a life and half the items. Losing the last life wipes the character.
-- Keep Auto Parry on until the character is back in town at (0, -90). Switching it off at low HP caused the earlier death.
-- Do not call `getgc(true)` during a fight. It probably froze the client and cost most of the HP bar.
-- Use `shared.ClientCtx` for live state: `Toggles`, `PE.logs`, `Combat`, `Leveler`, `moveToXZ`, `cancelMove`.
-
-## Test scripts (`docs/qc/`)
-
-Run them with the executor after `main.lua` has loaded. Both walk the character back to town and switch Auto Parry off when they finish.
+## Test scripts (`docs/qc/`, run with the executor after `main.lua`)
 
 | Script | What it does | Result | Stops early |
 |---|---|---|---|
-| `levelrun.lua` | Runs Auto Leveling for `shared.QCMinutes` (default 8) and counts swings, skills, refusals, parries and hits | `shared.QC` (`cnt`, `bad`, `tl`, `min`) | Below 33% HP, on a lost life, or with `shared.QCStop = true` |
-| `track.lua` | Starts a farm fight, then circles the mob for 45 s and records its facing during each windup | `shared.TR` (`rows`, `onme`, `min`) | Below 55% HP |
+| `levelrun.lua` | Auto Leveling for `shared.QCMinutes` (default 8), counts swings, skills, refusals, parries, hits | `shared.QC` | below 33% HP, lost life, `shared.QCStop = true` |
+| `bossrun.lua` | Auto Floor Boss with Auto Parry, outcome per boss attack from `PE.logs` | `shared.BQ` (`per`, `hits`, `tl`, `minHp`) | below `shared.BQStopHp` (0.18), lost life, leaving the room, `shared.BQStop = true` |
+| `track.lua` | farm fight, circles the mob 45 s, records facing during windups | `shared.TR` | below 55% HP |
+
+`levelrun.lua` walks back to town for at most 90 s and then switches Auto Parry off, wherever the character is.
+
+## Safety notes
+
+- Dying costs a life, 20% Col and some items. Losing the last life wipes the character.
+- No exit from a boss room; Auto Floor Boss backs off at 28% HP and resumes at 55% by regen only (no potions).
+- `tests/learner_selftest.lua` calls `PE.Learn.reset()`, so it wipes learned hit-time samples.
+- Do not call `getgc(true)` during a fight.
