@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.4",
+	Version        = "6.5",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -23975,6 +23975,131 @@ do (function()
 			disarmRenderWatch()
 		end
 		task.wait(2.5)
+	end)
+
+	-- ========================================================================
+	-- 1D. HONEYPOT REMOTE QUARANTINE (v6.5)
+	-- Dump sweep of `ReplicatedStorage.Remotes` found two RemoteEvents with zero legitimate client callers across
+	-- the entire client script set: `GiveCol` and `GiveItem`. Classic flag-bait: firing them as a non-admin is a
+	-- guaranteed server-side report. The hub never calls these, but defence in depth: swap each with a silent
+	-- decoy using the same proven pattern as Layer 1 (no hookfunction, no __namecall hook, no dot-call hang risk).
+	-- Other unreferenced remotes (`AdminCommand`/`AdminRequest` -> used by ReplicatedStorage.AdminPanel for real
+	-- admins; guild/frost -> probably server-triggered only) are left alone so legit features keep working.
+	-- ========================================================================
+	local HONEYPOT_NAMES = { "GiveCol", "GiveItem" }
+	pcall(function()
+		local genv = (type(getgenv) == "function" and getgenv()) or _G
+		genv._FluffyHoneypotGuard = genv._FluffyHoneypotGuard or {
+			quarantined = {}, -- [name] = { real = Instance, decoy = Instance, lastParent = Instance }
+			quarantineCount = 0,
+			lastQuarantineAt = nil,
+		}
+		local hg = genv._FluffyHoneypotGuard
+		hg.active = true
+
+		local function installHoneypotDecoy(name, parent)
+			if not (name and parent and parent.Parent) then return nil end
+			local entry = hg.quarantined[name]
+			if entry and entry.decoy and entry.decoy.Parent == parent then return entry.decoy end
+			local okCreate, decoy = pcall(function()
+				local r = Instance.new("RemoteEvent")
+				r.Name = name
+				r.Parent = parent
+				return r
+			end)
+			if okCreate and decoy then return decoy end
+			return nil
+		end
+
+		local function quarantineHoneypot(name, remote, parent)
+			if not (remote and remote:IsA("RemoteEvent") and remote.Parent == parent) then return end
+			local decoy = installHoneypotDecoy(name, parent)
+			if not decoy then return end
+			local lastParent = remote.Parent
+			remote.Parent = nil
+			hg.quarantined[name] = { real = remote, decoy = decoy, lastParent = lastParent }
+			hg.quarantineCount = (hg.quarantineCount or 0) + 1
+			hg.lastQuarantineAt = os.clock()
+		end
+
+		local function sweepHoneypots()
+			local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+			if not remotes then return end
+			for _, name in ipairs(HONEYPOT_NAMES) do
+				local entry = hg.quarantined[name]
+				-- 1) If our decoy was removed, reinstall it so lookups still resolve.
+				if entry and entry.decoy and entry.decoy.Parent ~= remotes then
+					entry.decoy = installHoneypotDecoy(name, remotes)
+				end
+				-- 2) Walk siblings; quarantine any real honeypot still parented (skip our own decoy).
+				for _, child in ipairs(remotes:GetChildren()) do
+					if child.Name == name and child:IsA("RemoteEvent")
+						and (not entry or child ~= entry.decoy)
+						and (not entry or child ~= entry.real or entry.real.Parent == remotes)
+					then
+						quarantineHoneypot(name, child, remotes)
+					end
+				end
+				-- 3) Ensure a decoy exists even if nothing was found this pass.
+				if remotes:FindFirstChild(name) == nil then
+					installHoneypotDecoy(name, remotes)
+				end
+			end
+		end
+		hg.sweep = sweepHoneypots
+
+		local remotesWatched = setmetatable({}, { __mode = "k" })
+		local function watchRemotesFolderForHoneypots(rf)
+			if not rf or remotesWatched[rf] then return end
+			remotesWatched[rf] = true
+			regConn(rf.ChildAdded:Connect(function(child)
+				if not isAliveEpoch() then return end
+				for _, name in ipairs(HONEYPOT_NAMES) do
+					local entry = hg.quarantined[name]
+					if child and child.Name == name and child:IsA("RemoteEvent") and (not entry or child ~= entry.decoy) then
+						quarantineHoneypot(name, child, rf)
+					end
+				end
+			end))
+		end
+		local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+		if remotes then watchRemotesFolderForHoneypots(remotes) end
+		sweepHoneypots()
+
+		regConn(ReplicatedStorage.ChildAdded:Connect(function(child)
+			if not isAliveEpoch() then return end
+			if child and child.Name == "Remotes" then
+				watchRemotesFolderForHoneypots(child)
+				task.delay(0, function()
+					if isAliveEpoch() then sweepHoneypots() end
+				end)
+			end
+		end))
+
+		regCleanup(function()
+			-- Destroy every decoy first, then reparent real honeypots.
+			for name, entry in pairs(hg.quarantined) do
+				if entry.decoy then pcall(function() entry.decoy:Destroy() end) end
+			end
+			for name, entry in pairs(hg.quarantined) do
+				local real = entry.real
+				if real and real:IsA("RemoteEvent") and real.Parent == nil and entry.lastParent then
+					pcall(function() real.Parent = entry.lastParent end)
+				end
+			end
+			hg.quarantined = {}
+			hg.active = false
+		end)
+	end)
+
+	-- Re-sweep honeypots along with the TamperWatch sync loop.
+	spawnLoop("HoneypotQuarantineSync", function()
+		local genv = (type(getgenv) == "function" and getgenv()) or _G
+		local hg = genv._FluffyHoneypotGuard
+		if hg and type(hg.sweep) == "function" then
+			pcall(hg.sweep)
+		end
+		task.wait(3.0)
 	end)
 
 	-- ========================================================================
