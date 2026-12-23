@@ -79,6 +79,7 @@ do (function()
 	-- Built-in Auto Feint-Cancel state (tracks both manual CombatClient & bot M1/Heavy/Skill windups!)
 	local localAttackKind = nil          -- "m1" | "heavy" | "skill"
 	local localAttackFeintUntil = 0
+	local localSwingEndAt = 0             -- when our current M1 (windup + motion + postDelay + endlag) is over
 	local observed = {}
 	local nextFeintAt = { m1 = 0, heavy = 0, skill = 0 }
 	local checkLocalFeintable = function(nowT, uplinkSec)
@@ -118,6 +119,7 @@ do (function()
 						localAttackKind = "m1"
 						localAttackFeintUntil = nowT + math.max(wu - (tol * 0.5), 0)
 						localUnfeintableLockUntil = nowT + wu + hitAt
+						localSwingEndAt = nowT + wu + (tonumber(mv.motion) or hitAt) + (tonumber(mv.postDelay) or 0) + (tonumber(mv.endlag) or 0)
 					end
 				end
 				return origPlayAction(charArg, mv, table.unpack(extraArgs))
@@ -189,6 +191,8 @@ do (function()
 		localAttackFeintUntil = 0
 		localAttackKind = nil
 		localUnfeintableLockUntil = 0
+		localSwingEndAt = 0
+		if ClientCtx.Combat then ClientCtx.Combat.comboIdx = 0 end -- a feint ends the combo on the server; Combo2 after it is refused
 		LS.playFeintAnim(char, rec)
 		return true
 	end
@@ -1312,9 +1316,9 @@ do (function()
 
 		local eta = item.hitAt - now
 		-- Hold defense if we are mid-swing AFTER feint cutoff and our swing lock ends BEFORE enemy impact (prevents server-dropped Block burning 1.2s CD!)
-		local lockUntil = tonumber(localUnfeintableLockUntil) or 0
+		local lockUntil = math.max(tonumber(localUnfeintableLockUntil) or 0, localSwingEndAt)
 		local hitStunEnd = tonumber(localHitstunUntil) or 0
-		if (lockUntil - now) > 15 then lockUntil = 0; localUnfeintableLockUntil = 0 end
+		if (lockUntil - now) > 15 then lockUntil = 0; localUnfeintableLockUntil, localSwingEndAt = 0, 0 end
 		if (hitStunEnd - now) > 15 then hitStunEnd = 0; localHitstunUntil = 0 end
 		if now < lockUntil and not ((type(char:GetAttribute("StunnedUntil")) == "number" and srvNow < char:GetAttribute("StunnedUntil")) or now < hitStunEnd) then
 			local pSec = (type(getLivePingSec) == "function") and getLivePingSec() or getPingSec()
@@ -1460,9 +1464,7 @@ do (function()
 		local isOverworldFlankMob = false
 		if isCFrameMob and (not inBossFight) then
 			local mId = type(attMobH.GetAttribute) == "function" and attMobH:GetAttribute("MobId") or nil
-			local isBossMob = (type(attMobH.GetAttribute) == "function" and attMobH:GetAttribute("Boss") == true)
-				or (ClientCtx and type(ClientCtx.isBossModel) == "function" and ClientCtx.isBossModel(attMobH))
-				or (type(mId) == "string" and (#mId <= 2 or mId == "IllfangTheKoboldLord" or mId == "AsteriusTheTaurusKing" or mId == "AsteriusTheThunderKing" or mId == "NeriusTheEvilTreant" or mId == "TheIndolentTreent" or mId == "NatoTheKoboldVanguard" or mId == "NephilaTheHollowfangMatriarch" or mId == "BicepsArchelon" or mId == "NicholasTheRenegade" or mId == "Rednose"))
+			local isBossMob = (ClientCtx and type(ClientCtx.isBossModel) == "function" and ClientCtx.isBossModel(attMobH))
 			isOverworldFlankMob = (type(mId) == "string" and #mId > 2 and not isBossMob)
 		end
 		if (isFighterOrPvp or isOverworldFlankMob) and action == "Block" and (not isDeathblow) and (not item.anyFacing) and effMode ~= "Parry Only" and canDodgeNow(char, now) then
@@ -2384,7 +2386,7 @@ do (function()
 				for i = #queue, 1, -1 do
 					local q = queue[i]
 					if not q.handled and q.attacker == att and not DETACHED_WORLD_SOURCES[q.geoSource] and q.hitAt <= (now + 0.09) then
-						PE.pushLog("SKIP", q.attacker, q.source, { threat = q, hb = q.geoSource, stage = "expired", note = "Landed before defense" })
+						PE.pushLog("SKIP", q.attacker, q.source, { threat = q, hb = q.geoSource, stage = "expired", note = "Landed before defense: " .. tostring(q.skipReason or "not evaluated") })
 						table.remove(queue, i)
 					end
 				end
@@ -2423,6 +2425,7 @@ do (function()
 				end
 				if not hasChain then
 					releaseBlock()
+					PE.defendingUntil = math.min(PE.defendingUntil or 0, now) -- answered: Auto Farm may swing before the next attack
 				end
 				if lastDefendedAnimId then PE.recordOutcome(lastDefendedAnimId, "PARRY", 0) end
 				PE.pushLog("PARRY", att, info.skill or "Melee", outcome)
@@ -2576,6 +2579,7 @@ do (function()
 					end
 					if info.interrupted == true then
 						localUnfeintableLockUntil = 0
+						localSwingEndAt = 0
 						localAttackKind = nil
 						localAttackFeintUntil = 0
 					end
@@ -2595,6 +2599,13 @@ do (function()
 				outcome.note = info.guardBreak and "GuardBreak" or nil
 				PE.pushLog("HIT", att, info.skill or "Hit", outcome)
 			end
+			return
+		end
+
+		if evName == "Refused" and args[1] == "Attack" then
+			-- The swing never started on the server, so nothing holds the guard.
+			localAttackKind, localAttackFeintUntil = nil, 0
+			localUnfeintableLockUntil, localSwingEndAt = 0, 0
 			return
 		end
 
@@ -5904,17 +5915,16 @@ do (function()
 		table.sort(queue, function(a, b) return a.hitAt < b.hitAt or (a.hitAt == b.hitAt and a.seq < b.seq) end)
 
 		-- The server refuses the guard while our own swing runs, and the M1 feint window shuts before the strike.
-		-- Cancel the swing as soon as an attack we must answer is on its way, not when the parry is already due.
+		-- Cancel the swing as soon as an attack we must answer is on its way, but only when the swing would still be
+		-- running at the last moment the guard can go up. A swing that ends before that keeps its damage.
 		if (localAttackKind == "m1" or localAttackKind == "skill") and S.parry.earlyFeint ~= false
 			and (tonumber(S.parry.parryChance) or 100) >= 100 and not activeClash and not activePin then
 			local uplinkE = math.clamp(((tonumber(getLivePingSec()) or 0.05)) * 0.5, 0.01, 0.25)
-			local swingEnd = (localAttackKind == "m1" and (tonumber(localUnfeintableLockUntil) or 0) + 0.30)
-				or (localAttackFeintUntil + 0.50) -- 0.30 = strike to end of recovery for the M1 combos in CombatConfig
-			local parryWinE = getCombatConsts().parryWindow
+			local swingEnd = (localAttackKind == "m1" and localSwingEndAt) or (localAttackFeintUntil + 0.50)
 			for _, item in ipairs(queue) do
 				local etaE = item.hitAt - now
 				if not item.handled and not item.jumpOnly and etaE > 0 and etaE <= 1.2
-					and swingEnd > item.hitAt - parryWinE - uplinkE and threatInside(item, etaE) then
+					and swingEnd > item.hitAt - uplinkE - 0.06 and threatInside(item, etaE) then
 					local remE = LS.getRemotes()
 					local crE = remE and remE.CombatRequest
 					if crE and checkLocalFeintable(now, uplinkE) then
@@ -6187,6 +6197,7 @@ do (function()
 		lastParryAttacker = nil
 		localAttackKind, localAttackFeintUntil = nil, 0
 		localUnfeintableLockUntil, localHitstunUntil, localGankEscapeUntil = 0, 0, 0
+		localSwingEndAt = 0
 		nextFeintAt.m1, nextFeintAt.heavy, nextFeintAt.skill = 0, 0, 0
 		PE.clearPending()
 	end

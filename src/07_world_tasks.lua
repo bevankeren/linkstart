@@ -779,7 +779,7 @@ do (function()
 					if mcf then
 						local mobId = ClientCtx.getMobId and ClientCtx.getMobId(m)
 						local def = mobId and md[mobId]
-						local isBoss = (m:GetAttribute("Miniboss") == true) or (m:GetAttribute("Boss") == true) or (type(def) == "table" and (def.miniboss or def.boss) == true)
+						local isBoss = (m:GetAttribute("Miniboss") == true) or (m:GetAttribute("Boss") == true) or (type(def) == "table" and (def.miniboss == true or def.boss ~= nil))
 						local isAggro = isBoss or (type(def) ~= "table") or (def.aggressive ~= false)
 						if isAggro then
 							local aggroR = (type(def) == "table" and tonumber(def.aggroRange)) or 24

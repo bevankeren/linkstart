@@ -8,7 +8,8 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 ## Combat
 | Feature (UI key) | Module | Status | Evidence |
 |---|---|---|---|
-| Auto Parry (`ParryEnabled`) | 04_timing_runtime, 03_anim_catalog | inventoried | v6.1 learner + early feint exist, no real fight measured |
+| Auto Parry vs mobs (`ParryEnabled`) | 04_timing_runtime, 03_anim_catalog | QC pass (Frenzy Boar only) | v6.7 live, ~49 ms ping: every attack answered, 0 hits taken in three runs. Other mobs and higher ping not tested |
+| Auto Parry vs players | 04_timing_runtime | QC fail | v6.6 live: hits got through from several players at once, character died. Cause unknown; v6.7 logs the reason for each missed defence |
 | Boss parry: Illfang and floor bosses | 04_timing_runtime | inventoried | |
 | AoE shape handling | 04_timing_runtime | inventoried | |
 | Projectile windows | 04_timing_runtime | inventoried | |
@@ -23,7 +24,7 @@ Status values: `inventoried` (listed, nothing checked) / `audited` / `rewritten`
 ## Farming
 | Feature | Module | Status | Evidence |
 |---|---|---|---|
-| Auto Farm (`FarmEnabled`) | 02_action_loop | inventoried | v6.3 live: engaged Frenzy Boar, 0 ServerMove corrections |
+| Auto Farm (`FarmEnabled`) | 02_action_loop, 04_timing_runtime | QC pass (Nearest Mob, Greatsword, Frenzy Boar) | v6.7 live, 70 s: 37 of 37 swings hit, 0 refused, 0 hits taken. v6.7 before the scheduling fix: 6 of 37 hit, 15 refused. Other modes and weapons not tested |
 | Auto weapon skills (`FarmAutoSkills`) | 02_action_loop | inventoried | |
 | Auto Leveling (`LevelEnabled`) | 06_task_runner | inventoried | |
 | Level: sword skills, include bosses, gear changes, restock potions, auto sell junk | 06_task_runner | inventoried | |
@@ -85,3 +86,9 @@ Remote names and argument shapes, attribute names, animation IDs, timing windows
 - [live 2026-12-23] `MobData`: 70 mobs, 348 attack rows (base + final phase). All 348 are in the parry engine's tables and 16 numeric fields per row match (0 missing, 0 mismatched).
 - [live 2026-12-23] Bosses in `MobData`: IllfangTheKoboldLord, AsteriusTheTaurusKing, BaranTheGeneralTaurus, NatoTheColonelTaurus, NeriusTheEvilTreant, NicholasTheRenegade.
 - [live 2026-12-23] No saved parry log exists on this client; a new baseline is needed.
+
+## Bugs fixed
+- v6.7: with Auto Parry on, early feint cancelled most Auto Farm swings and the next combo hit was refused by the server, so farm stopped doing damage once a mob fought back. A feint now happens only when the swing would still run at the last moment the guard can go up, using the real swing length from `CombatConfig`.
+- v6.7: the defending state is released on a confirmed parry; Block waits for our own swing to end; a refused attack clears the local swing state.
+- v6.7: boss check in the parry engine used a hand-written list with 4 IDs that do not exist and without Baran and Nato; it now uses `isBossModel`.
+- v6.7: `07_world_tasks` compared `def.boss == true` although it is a table, so that fallback never recognised a boss.
