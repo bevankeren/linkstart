@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.3",
+	Version        = "7.4",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -9410,7 +9410,8 @@ do (function()
 			local mobId = handle:GetAttribute("MobId")
 			local isFP = handle:GetAttribute("FinalPhase") == true
 			local hist = PE.attackHist[handle]
-			local atkId = hist and hist.lastAtk
+			-- the dive belongs to the last ricochet telegraphed (Skyfall or HelmSplitter), not to whatever came after it
+			local atkId = hist and (hist.lastRicochet or hist.lastAtk)
 			local atk = (type(mobId) == "string" and atkId) and PE.getMobAttack(mobId, atkId, isFP) or nil
 			if not (atk and atk.kind == "ricochet") then
 				atk, atkId = nil, nil
@@ -9488,6 +9489,7 @@ do (function()
 			local totalWindup = windup + (type(extraHold) == "number" and extraHold or 0)
 			if type(mobId) == "string" and attackId then
 				PE.noteAttackStart(handle, mobId, attackId, now, now + totalWindup)
+				if atk and atk.kind == "ricochet" then PE.attackHist[handle].lastRicochet = attackId end
 			end
 
 			-- 4-way defense flags (BestiaryWindow:1549-1600):
@@ -9582,6 +9584,7 @@ do (function()
 					hitFired    = false,
 				}
 				activeCharges[handle] = chargeRec
+				PE.pushLog("INGEST", handle, moveLabel, { hb = "SWEPT_CHARGE_TTC", note = string.format("Charge in %.2fs for %.2fs at %d, width %.0f", totalWindup, dur, spd, wid) })
 				-- Charge with finisher swing (e.g. Illfang Phase 2 LungeThrust: swing={top=14, range=34, width=60})
 				if type(atk.swing) == "table" then
 					enqueueThreat({
@@ -12536,10 +12539,19 @@ do (function()
 		-- 2D XZ Swept-capsule TTC for active charging mobs (zero-lag raw handle.Value, handles tall bosses like Illfang/Asterius!)
 		for handle, ch in pairs(activeCharges) do
 			if now >= ch.endsAt or not handle.Parent or isFriendlyOrDead(handle) then
+				-- Diagnostics (live: Illfang hits at 18 and 28 studs with nothing logged, likely BladeRush/LungeThrust).
+				PE.pushLog("CHARGE_END", handle, ch.source, { hb = "SWEPT_CHARGE_TTC", note = string.format("fired=%s minTtc=%s minDist=%s",
+					tostring(ch.hitFired), ch.minTtc and string.format("%.2f", ch.minTtc) or "nil", ch.minDist and string.format("%.1f", ch.minDist) or "nil") })
 				activeCharges[handle] = nil
 			elseif now >= ch.startsAt - math.max(0.30, parryOpenWindow + 0.12) and not ch.hitFired then
 				local chargeLookahead = math.max(getChargeLookahead(parryOpenWindow), 1.40)
 				local effTtc, _, chargeVel, effRad = computeSweptChargeContact(handle, ch, hrp.Position, hrp.AssemblyLinearVelocity, chargeLookahead, now)
+				if effTtc and (not ch.minTtc or effTtc < ch.minTtc) then ch.minTtc = effTtc end
+				local acf = getActorCF(handle)
+				if acf then
+					local dd = Vector3.new(acf.Position.X - hrp.Position.X, 0, acf.Position.Z - hrp.Position.Z).Magnitude
+					if not ch.minDist or dd < ch.minDist then ch.minDist = dd end
+				end
 				if effTtc and effTtc <= math.max(parryOpenWindow + 0.22, 0.45) then
 					local queued = enqueueThreat({
 						attacker       = handle,
