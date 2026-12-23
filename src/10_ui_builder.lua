@@ -585,7 +585,7 @@ do (function()
 				Callback = function(v) S.farm.positionMode = v end,
 			})
 			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 0.5, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
-			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (separate from 24 st/s travel glide; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
+			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 14, Max = 40, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (runtime-clamped to your legal sprint cap; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
 			gbL:AddSlider("FarmRange", { Text = "Scan Range", Default = S.farm.maxRange, Min = 40, Max = 450, Rounding = 0, Suffix = "m", Callback = function(v) S.farm.maxRange = v end })
 
 			ddFarmCombatOpts = bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
@@ -678,7 +678,7 @@ do (function()
 				Callback = function(v) S.level.attackDist = v end,
 			})
 			gbL:AddSlider("LevelAttachSpd", {
-				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 30, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s",
+				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 24, Min = 14, Max = 40, Rounding = 0, Suffix = " st/s",
 				Callback = function(v) S.level.attachSpeed = v end,
 			})
 			gbL:AddSlider("LevelTarget", {
@@ -1058,8 +1058,8 @@ do (function()
 				Callback = function(v) S.blatant.maxRange = v end,
 			})
 			gbL:AddSlider("BlatantBurstSpdV2", {
-				Text = "Snap / Catch-Up Speed", Default = S.blatant.burstSpeed or 55, Min = 28, Max = 65, Rounding = 0, Suffix = " st/s",
-				Tooltip = "Burst catch-up speed on enemy rolls & knockbacks (auto-throttled if ServerMove triggers)",
+				Text = "Snap / Catch-Up Speed", Default = S.blatant.burstSpeed or 24, Min = 14, Max = 40, Rounding = 0, Suffix = " st/s",
+				Tooltip = "Burst catch-up speed on enemy rolls & knockbacks (runtime-clamped to legal sprint cap; auto-throttled if ServerMove triggers)",
 				Callback = function(v) S.blatant.burstSpeed = v end,
 			})
 
@@ -2569,7 +2569,7 @@ do (function()
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
 				S.blatant.backOffset = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
-				S.blatant.burstSpeed = math.clamp(tonumber(S.blatant.burstSpeed) or 55, 28, 65)
+				S.blatant.burstSpeed = math.clamp(tonumber(S.blatant.burstSpeed) or 24, 14, 65)
 				S.fish.proxHopDist = math.clamp(tonumber(S.fish.proxHopDist) or 150, 50, 300)
 				S.travel.glideSpeed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 				S.ui.glideSpeed = S.travel.glideSpeed

@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.3",
+	Version        = "6.4",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -688,7 +688,7 @@ local S = {
 		selectedZone      = "F1 North Gate",
 		positionMode      = "Front",           -- "Front" | "Behind" | "Orbit" | "Above"
 		attackDist        = 2.0,
-		attachSpeed       = 30,                -- Short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
+		attachSpeed       = 24,                -- Short-range combat attach speed (default stays under the legal sprint cap ~25.6 st/s; runtime clamps to getStealthSpeedCap; auto-throttled on ServerMove)
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
 		hoverOffset       = 0.0,
@@ -772,7 +772,7 @@ local S = {
 		mode              = "Smart (Quests + Mobs)", -- "Smart (Quests + Mobs)" | "Mobs Only"
 		positionMode      = "Behind",                -- Independent from S.farm.positionMode ("Behind" | "Orbit" | "Front")
 		attackDist        = 2.5,                     -- Independent combat attach distance for Auto Leveling
-		attachSpeed       = 30,                      -- Independent combat attach speed for Auto Leveling
+		attachSpeed       = 24,                      -- Independent combat attach speed for Auto Leveling (runtime-capped to legal sprint)
 		orbitSpeed        = 2.6,                     -- Independent orbit speed when positionMode == "Orbit"
 		targetLevel       = 0,                       -- 0 = current release cap
 		maxMobDelta       = 1,                       -- Max mob level above player level
@@ -1047,7 +1047,7 @@ local S = {
 		stickyTarget      = true,              -- Keep locked onto active PvP target until dead, SafeZone, or >1.35x range
 		backOffset        = 8.0,               -- Distance behind target LookVector (studs, 6.0..8.0)
 		maxRange          = 55,                -- Maximum target acquisition & chase distance (studs)
-		burstSpeed        = 55,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, ServerMove-aware)
+		burstSpeed        = 24,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, default within legal sprint cap; runtime-capped to getStealthSpeedCap; ServerMove-aware)
 		rollKnockSnap     = true,              -- Zero-latency CombatEvent Dodge/PhantomStep/Shove micro-snap + burst chase
 		ignoreFriends     = true,              -- Skip Roblox friends & Party members (unless active 1v1 DuelWith)
 		skipSafeZone      = true,              -- Auto-release targets inside SafeArea / TownWall (unless active DuelWith)
@@ -2200,6 +2200,56 @@ ClientCtx.MovementStatus = {
 	quarantineState = "READY",
 }
 
+-- Stealth speed ceiling. Mirrors the game's own CombatClient state.legalTop (dump PlaceVersion 5152):
+--   max(MoveSpeed.course(walkSpeed, true), MoveSpeed.top(walkSpeed, GearSpeed+MemTravelSpeed+ReboundSpeed, Race, Windrunner/RushPreview))
+-- walkSpeed = WalkSpeedOverride (if > 0) or StarterPlayer.CharacterWalkSpeed. Falls back to walkSpeed * 1.6 when
+-- a shared module is missing. getStealthSpeedCap keeps a 0.4 st/s margin below that ceiling.
+local _legalSprintCapCache = { at = 0, cap = nil }
+local function getLegalSprintCap()
+	local now = os.clock()
+	if _legalSprintCapCache.cap and (now - _legalSprintCapCache.at) < 1.0 then
+		return _legalSprintCapCache.cap
+	end
+	local ws = tonumber((game:GetService("StarterPlayer") or {}).CharacterWalkSpeed) or 16
+	local ov = tonumber(LocalPlayer:GetAttribute("WalkSpeedOverride")) or 0
+	if ov > 0 then ws = ov end
+	local cap = ws * 1.6
+	local mv = LS.shared("MoveSpeed")
+	if mv then
+		if type(mv.course) == "function" then
+			local okC, c = pcall(mv.course, ws, true)
+			if okC and type(c) == "number" and c > 0 and c < 1e6 then cap = c end
+		end
+		if type(mv.top) == "function" then
+			local okT, t = pcall(function()
+				local wind = false
+				local ss = LS.shared("StatSkills")
+				if ss and type(ss.has) == "function" then
+					local okH, h = pcall(ss.has, LocalPlayer, "Windrunner")
+					wind = okH and h == true
+				end
+				if not wind then
+					wind = (tonumber(LocalPlayer:GetAttribute("RushPreviewUntil")) or 0) > Workspace:GetServerTimeNow()
+				end
+				local bonus = (tonumber(LocalPlayer:GetAttribute("GearSpeed")) or 0)
+					+ (tonumber(LocalPlayer:GetAttribute("MemTravelSpeed")) or 0)
+					+ (tonumber(LocalPlayer:GetAttribute("ReboundSpeed")) or 0)
+				return mv.top(ws, bonus, LocalPlayer:GetAttribute("Race"), wind)
+			end)
+			if okT and type(t) == "number" and t > 0 and t < 1e6 then
+				cap = math.max(cap, t)
+			end
+		end
+	end
+	_legalSprintCapCache.at = now
+	_legalSprintCapCache.cap = cap
+	return cap
+end
+
+local function getStealthSpeedCap()
+	return math.max(14, math.floor((getLegalSprintCap() - 0.4) * 10 + 1e-6) / 10)
+end
+
 local _charPartsChar = nil
 local _charPartsList = {}
 local _charPartsAt = 0
@@ -2899,8 +2949,9 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 		end
 	end
 
+	local legalMax = getStealthSpeedCap()
 	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24
-	local maxAllowed = (type(speedOpt) == "number" and speedOpt > 24) and 26 or 24
+	local maxAllowed = math.min(legalMax, (type(speedOpt) == "number" and speedOpt > 24) and 26 or 24)
 	local cap = ms.speedCap
 	if type(cap) == "number" and cap > 0 then
 		baseSpeed = math.min(baseSpeed, (maxAllowed > 24 and cap >= 24) and maxAllowed or cap)
@@ -3359,6 +3410,8 @@ ClientCtx.setPhysicsHold    = setPhysicsHold
 ClientCtx.hasWallAhead      = hasWallAhead
 ClientCtx.findGroundY       = findGroundY
 ClientCtx.getStandHeight    = getStandHeight
+ClientCtx.getLegalSprintCap = getLegalSprintCap
+ClientCtx.getStealthSpeedCap= getStealthSpeedCap
 ClientCtx.setRootCFrame     = setRootCFrame
 ClientCtx.setFlatFacing     = setFlatFacing
 ClientCtx.setTravelSprint   = setTravelSprint

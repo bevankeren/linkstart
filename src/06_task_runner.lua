@@ -1288,7 +1288,8 @@ do (function()
 		local spd = (type(ctx) == "table" and tonumber(ctx.glideSpeed))
 			or (S.level and tonumber(S.level.glideSpeed))
 			or DEFAULT_LEVEL_GLIDE_SPEED
-		return math.clamp(spd, 14, 40)
+		local cap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
+		return math.clamp(spd, 14, math.min(24, cap))
 	end
 
 	local function calcXpScale(targetLvl, playerLvl)
@@ -1516,11 +1517,13 @@ do (function()
 		if ClientCtx.Combat and type(ClientCtx.Combat.engageTargetStep) == "function" then
 			local mId = getMobId(mob)
 			local isCliffMob = (mId == "MountainRam")
+			local levelSpeedCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
+			local levelAttach = tonumber(S.level.attachSpeed) or 24
 			ClientCtx.Combat.engageTargetStep(mob, dt, function() return S.level.enabled == true end, allowLurking, {
 				positionMode = isCliffMob and "Behind" or (S.level.positionMode or "Behind"),
 				attackDist   = isCliffMob and 2.6 or (S.level.attackDist or 2.5),
 				orbitSpeed   = S.level.orbitSpeed or 2.6,
-				attachSpeed  = isCliffMob and math.max(S.level.attachSpeed or 30, 32) or (S.level.attachSpeed or 30),
+				attachSpeed  = math.min(levelSpeedCap, isCliffMob and math.max(levelAttach, 32) or levelAttach),
 				packAvoid    = true,
 			})
 		end
@@ -5104,11 +5107,12 @@ do (function()
 		local dist = delta.Magnitude
 		if dist <= 0.6 then return true end
 		local inRoom = isInBossRoomNow(hrp)
-		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
-		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 30, 14, 80) or safeLongSpd
+		local speedCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
+		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, math.min(24, speedCap))
+		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 24, 14, speedCap) or safeLongSpd
 		local ms = ClientCtx.MovementStatus
 		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
-			spd = math.min(spd, math.max(22, ms.speedCap))
+			spd = math.min(spd, math.max(14, ms.speedCap))
 		end
 		local stepMax = (inRoom and dist <= 75) and math.max(tonumber(S.travel.safeStepMax) or 1.4, spd * 0.065) or (tonumber(S.travel.safeStepMax) or 1.4)
 		local step = math.min(dist, spd * dt, stepMax)

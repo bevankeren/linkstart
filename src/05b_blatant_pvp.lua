@@ -967,6 +967,7 @@ do (function()
 		local ms = ClientCtx.MovementStatus
 		local recentCorr = ms and ((now - (ms.lastCorrectionAt or 0)) < 5.0) or false
 
+		local speedCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
 		local nextX, nextZ, nextY
 		if horizDist <= 3.8 then
 			-- 1:1 Zero-Gap Spine Lock: glue directly onto goalPos every frame
@@ -978,13 +979,14 @@ do (function()
 			Blatant.status = ("Latched 1:1 -> %s"):format(Blatant.targetName)
 		elseif S.blatant.rollKnockSnap ~= false and (enemyBursting or horizDist <= 22.0) then
 			-- Hybrid Micro-Snap + High-Speed Burst Catch-Up for Roll (14.4 st), AirDash (13.6 st) & Knockback (7.5 st)
-			local cfgSpd = math.clamp(tonumber(S.blatant.burstSpeed) or 55, 28, 65)
+			local cfgSpd = math.clamp(tonumber(S.blatant.burstSpeed) or 24, 14, speedCap)
 			if recentCorr and ms and type(ms.speedCap) == "number" then
-				cfgSpd = math.min(cfgSpd, math.max(28, ms.speedCap + 8))
+				cfgSpd = math.min(cfgSpd, math.max(14, ms.speedCap))
 			end
 			local step = math.min(horizDist, cfgSpd * dt, 2.85)
 			if Blatant.snapPending and (now - Blatant.lastSnapAt) >= 0.42 and not recentCorr then
-				local snapBonus = math.min(4.2, horizDist * 0.48)
+				-- Snap may only spend the unused legal speed budget so average catch-up stays at or under the stealth cap
+				local snapBonus = math.min(4.2, horizDist * 0.48, math.max(0, (speedCap - cfgSpd) * 0.42))
 				step = math.min(horizDist, step + snapBonus)
 				Blatant.lastSnapAt = now
 				Blatant.snapPending = false
@@ -1000,9 +1002,9 @@ do (function()
 			Blatant.status = ("%s Catch-Up -> %s (%.1fst)"):format(tag, Blatant.targetName, math.max(0, horizDist - step))
 		else
 			-- Smooth anti-cheat-safe gap close (>22 st up to maxRange)
-			local closeSpd = math.min(34, math.clamp(tonumber(S.blatant.burstSpeed) or 55, 24, 65))
+			local closeSpd = math.min(speedCap, math.clamp(tonumber(S.blatant.burstSpeed) or 24, 14, 65))
 			if recentCorr and ms and type(ms.speedCap) == "number" then
-				closeSpd = math.min(closeSpd, math.max(22, ms.speedCap))
+				closeSpd = math.min(closeSpd, math.max(14, ms.speedCap))
 			end
 			local step = math.min(horizDist, closeSpd * dt, 1.85)
 			local dir = flatDelta.Unit

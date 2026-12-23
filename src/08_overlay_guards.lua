@@ -91,12 +91,15 @@ do (function()
 	--      LocalPlayer:Kick("Your game stopped working properly...") after 45 s unless ProgressionConfig.inFight
 	--   7) ClientErrors: ScriptContext errors plus [note] animation-track limit
 	--
-	-- Layer 1: quarantine Remotes.ClientError locally (Parent = nil; never replicated). Fresh FindFirstChild lookups
-	--   in TamperWatch/AreaClient/CombatClient/RenderWatch become nil and cached references (NamecallWatch,
-	--   ClientErrors, CombatClient error path) turn FireServer into a silent no-op. This replaces v6.2's
-	--   RemoteEvent.FireServer property hook: colon calls bypassed it, dot calls such as Auto Farm's
-	--   `pcall(cr.FireServer, cr, ...)` hung inside the hook, and one hook patched every RemoteEvent. No hook on
-	--   FireServer or __namecall remains; upgrading restores the old FireServer hook once.
+	-- Layer 1 (v6.4): install a silent decoy RemoteEvent named `ClientError` as a sibling in `Remotes`, then unparent
+	--   the real remote (Parent = nil; never replicated). Fresh `FindFirstChild("ClientError")` and
+	--   `WaitForChild("ClientError")` lookups (e.g. ClientErrors.luau on a fresh join) resolve to the decoy, which has
+	--   no server replication, so nothing yields and no report reaches the server. Cached references captured before
+	--   quarantine (NamecallWatch / ClientErrors / CombatClient error path) still point at the unparented real remote
+	--   and turn FireServer into a silent no-op. This replaces v6.2's RemoteEvent.FireServer property hook: colon
+	--   calls bypassed it, dot calls such as Auto Farm's `pcall(cr.FireServer, cr, ...)` hung inside the hook, and
+	--   one hook patched every RemoteEvent. No hook on FireServer or __namecall remains; upgrading restores the old
+	--   FireServer hook once. Unload destroys the decoy first, then reparents the real remote.
 	-- Layer 2: disable ONLY TamperWatch's CharacterAdded connection and current Torso/Head CanCollide listeners via
 	--   getconnections (never LocalPlayer.Idled; 3.5 no longer watches it). Its poll loop stays and is covered by
 	--   Layer 1.
@@ -197,10 +200,28 @@ do (function()
 		tg.lastAt = nil
 
 		local remotesWatched = setmetatable({}, { __mode = "k" })
+		local function installDecoy(parent)
+			if not (parent and parent.Parent) then return nil end
+			if tg.ceDecoy and tg.ceDecoy.Parent == parent then return tg.ceDecoy end
+			local okCreate, decoy = pcall(function()
+				local r = Instance.new("RemoteEvent")
+				r.Name = "ClientError"
+				r.Parent = parent
+				return r
+			end)
+			if okCreate and decoy then
+				tg.ceDecoy = decoy
+				return decoy
+			end
+			return nil
+		end
 		local function quarantineClientError(ce)
 			if not (ce and ce:IsA("RemoteEvent")) then return false end
+			-- Install the decoy FIRST so ClientErrors.luau's WaitForChild("ClientError") and every fresh
+			-- FindFirstChild lookup resolves to a silent sibling. Then unparent the real remote.
 			if ce.Parent ~= nil then
 				tg.ceLastParent = ce.Parent
+				installDecoy(ce.Parent)
 				ce.Parent = nil
 				tg.quarantineCount = (tg.quarantineCount or 0) + 1
 				tg.lastQuarantineAt = os.clock()
@@ -238,7 +259,7 @@ do (function()
 			remotesWatched[rf] = true
 			regConn(rf.ChildAdded:Connect(function(child)
 				if not isAliveEpoch() then return end
-				if child and child.Name == "ClientError" and child:IsA("RemoteEvent") then
+				if child and child.Name == "ClientError" and child:IsA("RemoteEvent") and child ~= tg.ceDecoy then
 					quarantineClientError(child)
 				end
 			end))
@@ -248,11 +269,20 @@ do (function()
 			local remotes = ReplicatedStorage:FindFirstChild("Remotes")
 			if remotes then
 				watchRemotesFolder(remotes)
+				-- If our decoy was removed (e.g. game script cleanup), re-install it so lookups still resolve.
+				if remotes:FindFirstChild("ClientError") == nil then
+					installDecoy(remotes)
+				end
 			end
-			local ce = remotes and remotes:FindFirstChild("ClientError")
-			if ce and ce:IsA("RemoteEvent") then
-				quarantineClientError(ce)
-			elseif tg.ceRef and tg.ceRef:IsA("RemoteEvent") and tg.ceRef.Parent ~= nil then
+			-- Walk siblings and quarantine any real ClientError still parented (skip our decoy).
+			if remotes then
+				for _, child in ipairs(remotes:GetChildren()) do
+					if child.Name == "ClientError" and child:IsA("RemoteEvent") and child ~= tg.ceDecoy then
+						quarantineClientError(child)
+					end
+				end
+			end
+			if tg.ceRef and tg.ceRef:IsA("RemoteEvent") and tg.ceRef.Parent ~= nil then
 				quarantineClientError(tg.ceRef)
 			end
 			tamperBypassState.ceRefReady = (tg.ceRef ~= nil)
@@ -302,6 +332,11 @@ do (function()
 			tg.zoomStub = nil
 			tg.zoomPatched = false
 			tamperBypassState.zoomPatched = false
+			-- Destroy the decoy BEFORE restoring the real ref so parent lookups do not briefly see two siblings.
+			if tg.ceDecoy then
+				pcall(function() tg.ceDecoy:Destroy() end)
+				tg.ceDecoy = nil
+			end
 			local ce = tg.ceRef
 			if ce and ce:IsA("RemoteEvent") and ce.Parent == nil and tg.ceLastParent then
 				pcall(function() ce.Parent = tg.ceLastParent end)

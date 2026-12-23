@@ -717,7 +717,8 @@ do (function()
 		local effPosMode = (posOpts and posOpts.positionMode) or S.farm.positionMode or "Front"
 		if effPosMode == "Above" then effPosMode = "Behind" end
 		local effAttackDist = math.max(tonumber(posOpts and posOpts.attackDist) or tonumber(S.farm.attackDist) or 2.0, 0.5)
-		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 30, 14, 80)
+		local attachCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
+		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 24, 14, attachCap)
 
 		local pe = ClientCtx.PE
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
@@ -807,11 +808,11 @@ do (function()
 				end)
 			elseif horizDist > 0.35 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
-				local followSpd = (horizDist > 75) and safeLongSpd or effAttachSpd
+				local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, math.min(24, attachCap))
+				local followSpd = math.min((horizDist > 75) and safeLongSpd or effAttachSpd, attachCap)
 				local ms = ClientCtx.MovementStatus
 				if ms and type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) < 6 then
-					followSpd = math.min(followSpd, math.max(22, ms.speedCap))
+					followSpd = math.min(followSpd, math.max(14, ms.speedCap))
 				end
 				local attachStepMax = (horizDist > 75) and (tonumber(S.travel.safeStepMax) or 1.4) or math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
 				local step = math.min(horizDist, followSpd * dt, attachStepMax)

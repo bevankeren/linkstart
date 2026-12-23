@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "6.3",
+	Version        = "6.4",
 	Edition        = "Free", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -688,7 +688,7 @@ local S = {
 		selectedZone      = "F1 North Gate",
 		positionMode      = "Front",           -- "Front" | "Behind" | "Orbit" | "Above"
 		attackDist        = 2.0,
-		attachSpeed       = 30,                -- Short-range combat attach speed (separate from 24 st/s travel glide; auto-throttled on ServerMove)
+		attachSpeed       = 24,                -- Short-range combat attach speed (default stays under the legal sprint cap ~25.6 st/s; runtime clamps to getStealthSpeedCap; auto-throttled on ServerMove)
 		orbitSpeed        = 2.6,
 		maxRange          = 180,
 		hoverOffset       = 0.0,
@@ -772,7 +772,7 @@ local S = {
 		mode              = "Smart (Quests + Mobs)", -- "Smart (Quests + Mobs)" | "Mobs Only"
 		positionMode      = "Behind",                -- Independent from S.farm.positionMode ("Behind" | "Orbit" | "Front")
 		attackDist        = 2.5,                     -- Independent combat attach distance for Auto Leveling
-		attachSpeed       = 30,                      -- Independent combat attach speed for Auto Leveling
+		attachSpeed       = 24,                      -- Independent combat attach speed for Auto Leveling (runtime-capped to legal sprint)
 		orbitSpeed        = 2.6,                     -- Independent orbit speed when positionMode == "Orbit"
 		targetLevel       = 0,                       -- 0 = current release cap
 		maxMobDelta       = 1,                       -- Max mob level above player level
@@ -1047,7 +1047,7 @@ local S = {
 		stickyTarget      = true,              -- Keep locked onto active PvP target until dead, SafeZone, or >1.35x range
 		backOffset        = 8.0,               -- Distance behind target LookVector (studs, 6.0..8.0)
 		maxRange          = 55,                -- Maximum target acquisition & chase distance (studs)
-		burstSpeed        = 55,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, ServerMove-aware)
+		burstSpeed        = 24,                -- Roll / AirDash / Knockback catch-up burst speed (st/s, default within legal sprint cap; runtime-capped to getStealthSpeedCap; ServerMove-aware)
 		rollKnockSnap     = true,              -- Zero-latency CombatEvent Dodge/PhantomStep/Shove micro-snap + burst chase
 		ignoreFriends     = true,              -- Skip Roblox friends & Party members (unless active 1v1 DuelWith)
 		skipSafeZone      = true,              -- Auto-release targets inside SafeArea / TownWall (unless active DuelWith)
@@ -2200,6 +2200,56 @@ ClientCtx.MovementStatus = {
 	quarantineState = "READY",
 }
 
+-- Stealth speed ceiling. Mirrors the game's own CombatClient state.legalTop (dump PlaceVersion 5152):
+--   max(MoveSpeed.course(walkSpeed, true), MoveSpeed.top(walkSpeed, GearSpeed+MemTravelSpeed+ReboundSpeed, Race, Windrunner/RushPreview))
+-- walkSpeed = WalkSpeedOverride (if > 0) or StarterPlayer.CharacterWalkSpeed. Falls back to walkSpeed * 1.6 when
+-- a shared module is missing. getStealthSpeedCap keeps a 0.4 st/s margin below that ceiling.
+local _legalSprintCapCache = { at = 0, cap = nil }
+local function getLegalSprintCap()
+	local now = os.clock()
+	if _legalSprintCapCache.cap and (now - _legalSprintCapCache.at) < 1.0 then
+		return _legalSprintCapCache.cap
+	end
+	local ws = tonumber((game:GetService("StarterPlayer") or {}).CharacterWalkSpeed) or 16
+	local ov = tonumber(LocalPlayer:GetAttribute("WalkSpeedOverride")) or 0
+	if ov > 0 then ws = ov end
+	local cap = ws * 1.6
+	local mv = LS.shared("MoveSpeed")
+	if mv then
+		if type(mv.course) == "function" then
+			local okC, c = pcall(mv.course, ws, true)
+			if okC and type(c) == "number" and c > 0 and c < 1e6 then cap = c end
+		end
+		if type(mv.top) == "function" then
+			local okT, t = pcall(function()
+				local wind = false
+				local ss = LS.shared("StatSkills")
+				if ss and type(ss.has) == "function" then
+					local okH, h = pcall(ss.has, LocalPlayer, "Windrunner")
+					wind = okH and h == true
+				end
+				if not wind then
+					wind = (tonumber(LocalPlayer:GetAttribute("RushPreviewUntil")) or 0) > Workspace:GetServerTimeNow()
+				end
+				local bonus = (tonumber(LocalPlayer:GetAttribute("GearSpeed")) or 0)
+					+ (tonumber(LocalPlayer:GetAttribute("MemTravelSpeed")) or 0)
+					+ (tonumber(LocalPlayer:GetAttribute("ReboundSpeed")) or 0)
+				return mv.top(ws, bonus, LocalPlayer:GetAttribute("Race"), wind)
+			end)
+			if okT and type(t) == "number" and t > 0 and t < 1e6 then
+				cap = math.max(cap, t)
+			end
+		end
+	end
+	_legalSprintCapCache.at = now
+	_legalSprintCapCache.cap = cap
+	return cap
+end
+
+local function getStealthSpeedCap()
+	return math.max(14, math.floor((getLegalSprintCap() - 0.4) * 10 + 1e-6) / 10)
+end
+
 local _charPartsChar = nil
 local _charPartsList = {}
 local _charPartsAt = 0
@@ -2899,8 +2949,9 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 		end
 	end
 
+	local legalMax = getStealthSpeedCap()
 	local baseSpeed = tonumber(speedOpt) or tonumber(S.travel.glideSpeed) or 24
-	local maxAllowed = (type(speedOpt) == "number" and speedOpt > 24) and 26 or 24
+	local maxAllowed = math.min(legalMax, (type(speedOpt) == "number" and speedOpt > 24) and 26 or 24)
 	local cap = ms.speedCap
 	if type(cap) == "number" and cap > 0 then
 		baseSpeed = math.min(baseSpeed, (maxAllowed > 24 and cap >= 24) and maxAllowed or cap)
@@ -3359,6 +3410,8 @@ ClientCtx.setPhysicsHold    = setPhysicsHold
 ClientCtx.hasWallAhead      = hasWallAhead
 ClientCtx.findGroundY       = findGroundY
 ClientCtx.getStandHeight    = getStandHeight
+ClientCtx.getLegalSprintCap = getLegalSprintCap
+ClientCtx.getStealthSpeedCap= getStealthSpeedCap
 ClientCtx.setRootCFrame     = setRootCFrame
 ClientCtx.setFlatFacing     = setFlatFacing
 ClientCtx.setTravelSprint   = setTravelSprint
@@ -4830,7 +4883,8 @@ do (function()
 		local effPosMode = (posOpts and posOpts.positionMode) or S.farm.positionMode or "Front"
 		if effPosMode == "Above" then effPosMode = "Behind" end
 		local effAttackDist = math.max(tonumber(posOpts and posOpts.attackDist) or tonumber(S.farm.attackDist) or 2.0, 0.5)
-		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 30, 14, 80)
+		local attachCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
+		local effAttachSpd = math.clamp(tonumber(posOpts and posOpts.attachSpeed) or tonumber(S.farm.attachSpeed) or 24, 14, attachCap)
 
 		local pe = ClientCtx.PE
 		local inBoss = LocalPlayer:GetAttribute("BossFight") ~= nil
@@ -4920,11 +4974,11 @@ do (function()
 				end)
 			elseif horizDist > 0.35 then
 				Combat.status = "Fighting -> " .. getMobDisplayName(target)
-				local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
-				local followSpd = (horizDist > 75) and safeLongSpd or effAttachSpd
+				local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, math.min(24, attachCap))
+				local followSpd = math.min((horizDist > 75) and safeLongSpd or effAttachSpd, attachCap)
 				local ms = ClientCtx.MovementStatus
 				if ms and type(ms.speedCap) == "number" and (now - (ms.lastCorrectionAt or 0)) < 6 then
-					followSpd = math.min(followSpd, math.max(22, ms.speedCap))
+					followSpd = math.min(followSpd, math.max(14, ms.speedCap))
 				end
 				local attachStepMax = (horizDist > 75) and (tonumber(S.travel.safeStepMax) or 1.4) or math.max(tonumber(S.travel.safeStepMax) or 1.4, followSpd * 0.065)
 				local step = math.min(horizDist, followSpd * dt, attachStepMax)
@@ -13755,6 +13809,7 @@ do (function()
 		local ms = ClientCtx.MovementStatus
 		local recentCorr = ms and ((now - (ms.lastCorrectionAt or 0)) < 5.0) or false
 
+		local speedCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
 		local nextX, nextZ, nextY
 		if horizDist <= 3.8 then
 			-- 1:1 Zero-Gap Spine Lock: glue directly onto goalPos every frame
@@ -13766,13 +13821,14 @@ do (function()
 			Blatant.status = ("Latched 1:1 -> %s"):format(Blatant.targetName)
 		elseif S.blatant.rollKnockSnap ~= false and (enemyBursting or horizDist <= 22.0) then
 			-- Hybrid Micro-Snap + High-Speed Burst Catch-Up for Roll (14.4 st), AirDash (13.6 st) & Knockback (7.5 st)
-			local cfgSpd = math.clamp(tonumber(S.blatant.burstSpeed) or 55, 28, 65)
+			local cfgSpd = math.clamp(tonumber(S.blatant.burstSpeed) or 24, 14, speedCap)
 			if recentCorr and ms and type(ms.speedCap) == "number" then
-				cfgSpd = math.min(cfgSpd, math.max(28, ms.speedCap + 8))
+				cfgSpd = math.min(cfgSpd, math.max(14, ms.speedCap))
 			end
 			local step = math.min(horizDist, cfgSpd * dt, 2.85)
 			if Blatant.snapPending and (now - Blatant.lastSnapAt) >= 0.42 and not recentCorr then
-				local snapBonus = math.min(4.2, horizDist * 0.48)
+				-- Snap may only spend the unused legal speed budget so average catch-up stays at or under the stealth cap
+				local snapBonus = math.min(4.2, horizDist * 0.48, math.max(0, (speedCap - cfgSpd) * 0.42))
 				step = math.min(horizDist, step + snapBonus)
 				Blatant.lastSnapAt = now
 				Blatant.snapPending = false
@@ -13788,9 +13844,9 @@ do (function()
 			Blatant.status = ("%s Catch-Up -> %s (%.1fst)"):format(tag, Blatant.targetName, math.max(0, horizDist - step))
 		else
 			-- Smooth anti-cheat-safe gap close (>22 st up to maxRange)
-			local closeSpd = math.min(34, math.clamp(tonumber(S.blatant.burstSpeed) or 55, 24, 65))
+			local closeSpd = math.min(speedCap, math.clamp(tonumber(S.blatant.burstSpeed) or 24, 14, 65))
 			if recentCorr and ms and type(ms.speedCap) == "number" then
-				closeSpd = math.min(closeSpd, math.max(22, ms.speedCap))
+				closeSpd = math.min(closeSpd, math.max(14, ms.speedCap))
 			end
 			local step = math.min(horizDist, closeSpd * dt, 1.85)
 			local dir = flatDelta.Unit
@@ -15460,7 +15516,8 @@ do (function()
 		local spd = (type(ctx) == "table" and tonumber(ctx.glideSpeed))
 			or (S.level and tonumber(S.level.glideSpeed))
 			or DEFAULT_LEVEL_GLIDE_SPEED
-		return math.clamp(spd, 14, 40)
+		local cap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
+		return math.clamp(spd, 14, math.min(24, cap))
 	end
 
 	local function calcXpScale(targetLvl, playerLvl)
@@ -15688,11 +15745,13 @@ do (function()
 		if ClientCtx.Combat and type(ClientCtx.Combat.engageTargetStep) == "function" then
 			local mId = getMobId(mob)
 			local isCliffMob = (mId == "MountainRam")
+			local levelSpeedCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
+			local levelAttach = tonumber(S.level.attachSpeed) or 24
 			ClientCtx.Combat.engageTargetStep(mob, dt, function() return S.level.enabled == true end, allowLurking, {
 				positionMode = isCliffMob and "Behind" or (S.level.positionMode or "Behind"),
 				attackDist   = isCliffMob and 2.6 or (S.level.attackDist or 2.5),
 				orbitSpeed   = S.level.orbitSpeed or 2.6,
-				attachSpeed  = isCliffMob and math.max(S.level.attachSpeed or 30, 32) or (S.level.attachSpeed or 30),
+				attachSpeed  = math.min(levelSpeedCap, isCliffMob and math.max(levelAttach, 32) or levelAttach),
 				packAvoid    = true,
 			})
 		end
@@ -19276,11 +19335,12 @@ do (function()
 		local dist = delta.Magnitude
 		if dist <= 0.6 then return true end
 		local inRoom = isInBossRoomNow(hrp)
-		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 34)
-		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 30, 14, 80) or safeLongSpd
+		local speedCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
+		local safeLongSpd = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, math.min(24, speedCap))
+		local spd = (inRoom and dist <= 75) and math.clamp(tonumber(S.farm.attachSpeed) or 24, 14, speedCap) or safeLongSpd
 		local ms = ClientCtx.MovementStatus
 		if inRoom and ms and type(ms.speedCap) == "number" and (os.clock() - (ms.lastCorrectionAt or 0)) < 6 then
-			spd = math.min(spd, math.max(22, ms.speedCap))
+			spd = math.min(spd, math.max(14, ms.speedCap))
 		end
 		local stepMax = (inRoom and dist <= 75) and math.max(tonumber(S.travel.safeStepMax) or 1.4, spd * 0.065) or (tonumber(S.travel.safeStepMax) or 1.4)
 		local step = math.min(dist, spd * dt, stepMax)
@@ -23577,12 +23637,15 @@ do (function()
 	--      LocalPlayer:Kick("Your game stopped working properly...") after 45 s unless ProgressionConfig.inFight
 	--   7) ClientErrors: ScriptContext errors plus [note] animation-track limit
 	--
-	-- Layer 1: quarantine Remotes.ClientError locally (Parent = nil; never replicated). Fresh FindFirstChild lookups
-	--   in TamperWatch/AreaClient/CombatClient/RenderWatch become nil and cached references (NamecallWatch,
-	--   ClientErrors, CombatClient error path) turn FireServer into a silent no-op. This replaces v6.2's
-	--   RemoteEvent.FireServer property hook: colon calls bypassed it, dot calls such as Auto Farm's
-	--   `pcall(cr.FireServer, cr, ...)` hung inside the hook, and one hook patched every RemoteEvent. No hook on
-	--   FireServer or __namecall remains; upgrading restores the old FireServer hook once.
+	-- Layer 1 (v6.4): install a silent decoy RemoteEvent named `ClientError` as a sibling in `Remotes`, then unparent
+	--   the real remote (Parent = nil; never replicated). Fresh `FindFirstChild("ClientError")` and
+	--   `WaitForChild("ClientError")` lookups (e.g. ClientErrors.luau on a fresh join) resolve to the decoy, which has
+	--   no server replication, so nothing yields and no report reaches the server. Cached references captured before
+	--   quarantine (NamecallWatch / ClientErrors / CombatClient error path) still point at the unparented real remote
+	--   and turn FireServer into a silent no-op. This replaces v6.2's RemoteEvent.FireServer property hook: colon
+	--   calls bypassed it, dot calls such as Auto Farm's `pcall(cr.FireServer, cr, ...)` hung inside the hook, and
+	--   one hook patched every RemoteEvent. No hook on FireServer or __namecall remains; upgrading restores the old
+	--   FireServer hook once. Unload destroys the decoy first, then reparents the real remote.
 	-- Layer 2: disable ONLY TamperWatch's CharacterAdded connection and current Torso/Head CanCollide listeners via
 	--   getconnections (never LocalPlayer.Idled; 3.5 no longer watches it). Its poll loop stays and is covered by
 	--   Layer 1.
@@ -23683,10 +23746,28 @@ do (function()
 		tg.lastAt = nil
 
 		local remotesWatched = setmetatable({}, { __mode = "k" })
+		local function installDecoy(parent)
+			if not (parent and parent.Parent) then return nil end
+			if tg.ceDecoy and tg.ceDecoy.Parent == parent then return tg.ceDecoy end
+			local okCreate, decoy = pcall(function()
+				local r = Instance.new("RemoteEvent")
+				r.Name = "ClientError"
+				r.Parent = parent
+				return r
+			end)
+			if okCreate and decoy then
+				tg.ceDecoy = decoy
+				return decoy
+			end
+			return nil
+		end
 		local function quarantineClientError(ce)
 			if not (ce and ce:IsA("RemoteEvent")) then return false end
+			-- Install the decoy FIRST so ClientErrors.luau's WaitForChild("ClientError") and every fresh
+			-- FindFirstChild lookup resolves to a silent sibling. Then unparent the real remote.
 			if ce.Parent ~= nil then
 				tg.ceLastParent = ce.Parent
+				installDecoy(ce.Parent)
 				ce.Parent = nil
 				tg.quarantineCount = (tg.quarantineCount or 0) + 1
 				tg.lastQuarantineAt = os.clock()
@@ -23724,7 +23805,7 @@ do (function()
 			remotesWatched[rf] = true
 			regConn(rf.ChildAdded:Connect(function(child)
 				if not isAliveEpoch() then return end
-				if child and child.Name == "ClientError" and child:IsA("RemoteEvent") then
+				if child and child.Name == "ClientError" and child:IsA("RemoteEvent") and child ~= tg.ceDecoy then
 					quarantineClientError(child)
 				end
 			end))
@@ -23734,11 +23815,20 @@ do (function()
 			local remotes = ReplicatedStorage:FindFirstChild("Remotes")
 			if remotes then
 				watchRemotesFolder(remotes)
+				-- If our decoy was removed (e.g. game script cleanup), re-install it so lookups still resolve.
+				if remotes:FindFirstChild("ClientError") == nil then
+					installDecoy(remotes)
+				end
 			end
-			local ce = remotes and remotes:FindFirstChild("ClientError")
-			if ce and ce:IsA("RemoteEvent") then
-				quarantineClientError(ce)
-			elseif tg.ceRef and tg.ceRef:IsA("RemoteEvent") and tg.ceRef.Parent ~= nil then
+			-- Walk siblings and quarantine any real ClientError still parented (skip our decoy).
+			if remotes then
+				for _, child in ipairs(remotes:GetChildren()) do
+					if child.Name == "ClientError" and child:IsA("RemoteEvent") and child ~= tg.ceDecoy then
+						quarantineClientError(child)
+					end
+				end
+			end
+			if tg.ceRef and tg.ceRef:IsA("RemoteEvent") and tg.ceRef.Parent ~= nil then
 				quarantineClientError(tg.ceRef)
 			end
 			tamperBypassState.ceRefReady = (tg.ceRef ~= nil)
@@ -23788,6 +23878,11 @@ do (function()
 			tg.zoomStub = nil
 			tg.zoomPatched = false
 			tamperBypassState.zoomPatched = false
+			-- Destroy the decoy BEFORE restoring the real ref so parent lookups do not briefly see two siblings.
+			if tg.ceDecoy then
+				pcall(function() tg.ceDecoy:Destroy() end)
+				tg.ceDecoy = nil
+			end
 			local ce = tg.ceRef
 			if ce and ce:IsA("RemoteEvent") and ce.Parent == nil and tg.ceLastParent then
 				pcall(function() ce.Parent = tg.ceLastParent end)
@@ -28755,7 +28850,7 @@ do (function()
 				Callback = function(v) S.farm.positionMode = v end,
 			})
 			gbL:AddSlider("FarmDist", { Text = "Distance", Default = S.farm.attackDist, Min = 0.5, Max = 14, Rounding = 1, Suffix = "m", Callback = function(v) S.farm.attackDist = v end })
-			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (separate from 24 st/s travel glide; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
+			gbL:AddSlider("FarmAttachSpd", { Text = "Attach Speed", Default = S.farm.attachSpeed, Min = 14, Max = 40, Rounding = 0, Suffix = " st/s", Tooltip = "Short-range combat & boss attach speed (runtime-clamped to your legal sprint cap; auto-throttles on ServerMove)", Callback = function(v) S.farm.attachSpeed = v end })
 			gbL:AddSlider("FarmRange", { Text = "Scan Range", Default = S.farm.maxRange, Min = 40, Max = 450, Rounding = 0, Suffix = "m", Callback = function(v) S.farm.maxRange = v end })
 
 			ddFarmCombatOpts = bindFlags(gbR, "FarmCombatOpts", "Combat & Loot", S.farm, {
@@ -28848,7 +28943,7 @@ do (function()
 				Callback = function(v) S.level.attackDist = v end,
 			})
 			gbL:AddSlider("LevelAttachSpd", {
-				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 30, Min = 20, Max = 80, Rounding = 0, Suffix = " st/s",
+				Text = "Attach Speed (Leveling)", Default = S.level.attachSpeed or 24, Min = 14, Max = 40, Rounding = 0, Suffix = " st/s",
 				Callback = function(v) S.level.attachSpeed = v end,
 			})
 			gbL:AddSlider("LevelTarget", {
@@ -29228,8 +29323,8 @@ do (function()
 				Callback = function(v) S.blatant.maxRange = v end,
 			})
 			gbL:AddSlider("BlatantBurstSpdV2", {
-				Text = "Snap / Catch-Up Speed", Default = S.blatant.burstSpeed or 55, Min = 28, Max = 65, Rounding = 0, Suffix = " st/s",
-				Tooltip = "Burst catch-up speed on enemy rolls & knockbacks (auto-throttled if ServerMove triggers)",
+				Text = "Snap / Catch-Up Speed", Default = S.blatant.burstSpeed or 24, Min = 14, Max = 40, Rounding = 0, Suffix = " st/s",
+				Tooltip = "Burst catch-up speed on enemy rolls & knockbacks (runtime-clamped to legal sprint cap; auto-throttled if ServerMove triggers)",
 				Callback = function(v) S.blatant.burstSpeed = v end,
 			})
 
@@ -30739,7 +30834,7 @@ do (function()
 				SaveManager:BuildConfigSection(subAppear, "folder-cog")
 				if not ClientCtx.SkipUIAutoload then SaveManager:LoadAutoloadConfig() end
 				S.blatant.backOffset = math.clamp(tonumber(S.blatant.backOffset) or 8.0, 6.0, 8.0)
-				S.blatant.burstSpeed = math.clamp(tonumber(S.blatant.burstSpeed) or 55, 28, 65)
+				S.blatant.burstSpeed = math.clamp(tonumber(S.blatant.burstSpeed) or 24, 14, 65)
 				S.fish.proxHopDist = math.clamp(tonumber(S.fish.proxHopDist) or 150, 50, 300)
 				S.travel.glideSpeed = math.clamp(tonumber(S.travel.glideSpeed) or 24, 14, 24)
 				S.ui.glideSpeed = S.travel.glideSpeed
