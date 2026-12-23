@@ -5256,6 +5256,18 @@ do (function()
 
 		-- State A: Outside Boss Room -> Check Min Level, Travel to BossDoor, Enter
 		if not inRoom then
+			if BR.escaping then
+				-- Out of the room after an escape (or a death during one): do not walk straight back in.
+				BR.escaping, BR.crystalSentAt, BR.chargeSeen = false, nil, false
+				BR.escapedAt = now
+				S.boss.enabled = false
+				if ClientCtx.Toggles and ClientCtx.Toggles.BossEnabled then
+					pcall(ClientCtx.Toggles.BossEnabled.SetValue, ClientCtx.Toggles.BossEnabled, false)
+				end
+				BR.status = "Left the boss room (escape). Auto Floor Boss is off"
+				notify("Auto Floor Boss", "Left the boss room with a Teleport Crystal. Auto Floor Boss is off.", 6)
+				return
+			end
 			BR.backingOff = false
 			BR.sawBossAlive = false
 			BR.countedRoom = false
@@ -5387,6 +5399,89 @@ do (function()
 			or (type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil)
 			or (type(pe.defendingUntil) == "number" and now < pe.defendingUntil)
 		)
+
+		-- 1B) Emergency Teleport Crystal. The room has no exit, so at or below escapePct back away from the boss and crush a
+		-- Teleport Crystal. It charges for ItemData.TeleportCharge (3 s) with the character frozen and Block, Dodge and attacks
+		-- refused, and a hit is expected to cancel it, so it is crushed only when PE.quietWindow says nothing can land a hit
+		-- for the whole charge (+ ping + margin). All of our inputs pause while it charges (ClientCtx.isTeleportCharging).
+		if S.boss.escapeCrystal and not BR.escapeGaveUp and (BR.escaping or hpPct <= (tonumber(S.boss.escapePct) or 40)) then
+			BR.escaping = true
+			local srvNow = Workspace:GetServerTimeNow()
+			local tcu = ch:GetAttribute("TeleportChargeUntil")
+			if type(tcu) == "number" and srvNow < tcu then
+				BR.chargeSeen = true
+				BR.status = ("Teleport Crystal charging (%.1fs)"):format(tcu - srvNow)
+				RunService.Heartbeat:Wait()
+				return
+			end
+			if BR.crystalSentAt then
+				if BR.chargeSeen then
+					-- The charge ended and we are still in the room: it was cancelled. Try again in the next quiet window.
+					BR.crystalCancels = (BR.crystalCancels or 0) + 1
+					BR.crystalSentAt, BR.chargeSeen = nil, false
+					BR.crystalRetryAt = now + 0.3
+				elseif now - BR.crystalSentAt > 1.2 then
+					-- No charge ever started: refused (anti crystal area, combat rule or bad item).
+					BR.crystalRefusals = (BR.crystalRefusals or 0) + 1
+					BR.crystalSentAt = nil
+					BR.crystalRetryAt = now + 2.0
+					if BR.crystalRefusals >= 3 then
+						BR.escapeGaveUp = true
+						notify("Auto Floor Boss", "Teleport Crystal was refused 3 times; fighting on with back off.", 6)
+					end
+				else
+					BR.status = "Teleport Crystal sent, waiting for the charge"
+					RunService.Heartbeat:Wait()
+					return
+				end
+			end
+
+			local crystalUid = nil
+			local inv = LS.ps("InventoryState")
+			for _, it in ipairs((inv and inv.items) or {}) do
+				if type(it) == "table" and it.id == "TeleportCrystal" and it.uid then crystalUid = it.uid break end
+			end
+			local idata = LS.shared("ItemData")
+			local charge = (idata and tonumber(idata.TeleportCharge)) or 3
+			local ping = (type(ClientCtx.getLivePingSec) == "function" and ClientCtx.getLivePingSec()) or 0.1
+			local need = charge + ping + 0.35
+			local quiet = (pe and type(pe.quietWindow) == "function") and pe.quietWindow(240, need + 0.5) or 0
+			local disabled = ch:GetAttribute("Ragdolled") == true
+			for _, attrName in ipairs({ "StunnedUntil", "ParalysedUntil", "BoundUntil" }) do
+				local u = ch:GetAttribute(attrName)
+				if type(u) == "number" and srvNow < u then disabled = true end
+			end
+			local rem = LS.getRemotes()
+			if crystalUid and rem and rem.InventoryRequest and quiet >= need and not apBusy and not disabled and now >= (BR.crystalRetryAt or 0) then
+				if type(ClientCtx.cancelMove) == "function" then ClientCtx.cancelMove() end
+				if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", false) end
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				ClientCtx.crystalHoldUntil = now + 1.2 -- covers the trip until TeleportChargeUntil replicates
+				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", crystalUid)
+				BR.crystalSentAt, BR.chargeSeen = now, false
+				BR.crystalTries = (BR.crystalTries or 0) + 1
+				BR.status = ("Crushing Teleport Crystal (quiet %.1fs)"):format(quiet)
+				RunService.Heartbeat:Wait()
+				return
+			end
+			BR.status = crystalUid and ("Escape: waiting for a %.1fs opening (now %.1fs)"):format(need, math.min(quiet, 99)) or "Escape: no Teleport Crystal, backing off"
+			-- Until then keep the distance (adds and the boss must walk to us) and leave Auto Parry in charge.
+			if not apBusy then
+				local mcf = getMobCF(target)
+				if mcf then
+					local away = Vector3.new(hrp.Position.X - mcf.Position.X, 0, hrp.Position.Z - mcf.Position.Z).Magnitude
+					if away < 70 then
+						local safePt = findSafeEscapePoint(hrp, mcf.Position, 85)
+						if safePt then
+							if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
+							stepTowardSafePoint(ch, hrp, safePt, dt)
+						end
+					end
+				end
+			end
+			RunService.Heartbeat:Wait()
+			return
+		end
 
 		if BR.backingOff then
 			BR.status = ("Back Off (HP %d%% -> %d%%)"):format(math.floor(hpPct), tonumber(S.boss.resumePct) or 55)

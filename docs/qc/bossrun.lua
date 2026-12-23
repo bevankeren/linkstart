@@ -54,7 +54,18 @@ local function scan()
 end
 B.lastSeq = (logs[#logs] and tonumber(logs[#logs].seq)) or 0
 
+-- Teleport Crystal events for our character (Crush, TeleportCharge, TeleportCancel, Used, Arrived)
+B.crystalEv = {}
+local invEv = ctx.LS.getRemotes().InventoryEvent
+local crystalCon = invEv.OnClientEvent:Connect(function(name, inst)
+	if inst == lp.Character and #B.crystalEv < 30 then
+		local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+		B.crystalEv[#B.crystalEv + 1] = string.format("%.2f %s hp=%s", os.clock() - B.t0, tostring(name), h and math.floor(h.Health) or "?")
+	end
+end)
+
 local function stopBoss()
+	pcall(function() crystalCon:Disconnect() end)
 	pcall(function() ctx.Toggles.BossEnabled:SetValue(false) end)
 	pcall(function() ctx.cancelMove() end)
 end
@@ -72,7 +83,7 @@ task.spawn(function()
 			local r = h.Health / h.MaxHealth
 			B.minHp = math.min(B.minHp, r)
 			if h.Health <= 0 then B.why = "died"; break end
-			if r < STOP_HP and lp:GetAttribute("BossFight") ~= nil then B.why = "low hp"; break end
+			if STOP_HP > 0 and r < STOP_HP and lp:GetAttribute("BossFight") ~= nil then B.why = "low hp"; break end
 		end
 		if lp:GetAttribute("BossFight") ~= nil then B.entered = true end
 		if (lp:GetAttribute("Lives") or 0) < (B.lives0 or 0) then B.why = "lost life"; break end
@@ -95,5 +106,7 @@ task.spawn(function()
 	stopBoss()
 	B.endT = os.clock() - B.t0
 	B.lvl1, B.xp1, B.lives1 = lp:GetAttribute("Level"), lp:GetAttribute("XP"), lp:GetAttribute("Lives")
+	local BR = ctx.BossRunner
+	B.escape = BR and string.format("tries=%s cancels=%s refusals=%s gaveUp=%s escapedAt=%s", tostring(BR.crystalTries), tostring(BR.crystalCancels), tostring(BR.crystalRefusals), tostring(BR.escapeGaveUp), tostring(BR.escapedAt)) or "?"
 	B.done = true
 end)

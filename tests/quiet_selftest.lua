@@ -57,6 +57,22 @@ check("boss after AxeCleave: recover then AxeChop", near(f("__QT_Boss", false, h
 
 check("long after the last attack the mob is ready: shortest telegraph", near(f("__QT_Lizard", false, h, 500), 0.7))
 
+-- Distance: a mob first has to run into maxRange (Crag Lizard: maxRange 7, runSpeed 16)
+PE.mobAttackDb.__QT_Runner = {
+	Lunge = atk("Lunge", { telegraph = 0.7, recover = 0.6, cooldown = 2, weight = 3, maxRange = 7, runSpeed = 16 }),
+}
+check("in range: no travel", near(f("__QT_Runner", false, nil, 10, 6), 0.7))
+check("39 studs away: 2 s run, then the telegraph", near(f("__QT_Runner", false, nil, 10, 39), 2.7))
+check("no distance given: no travel", near(f("__QT_Runner", false, nil, 10), 0.7))
+-- A long-range attack (HelmSplitter maxRange 120) still reaches from far away
+PE.mobAttackDb.__QT_Far = {
+	Cleave = atk("Cleave", { telegraph = 1.5, hold = 0.2, recover = 1.3, cooldown = 4.5, weight = 3, maxRange = 22, runSpeed = 30 }),
+	Helm   = atk("Helm",   { telegraph = 1.4, recover = 1.5, cooldown = 20, weight = 1.2, maxRange = 120, runSpeed = 30 }),
+}
+check("far away: the long-range attack decides", near(f("__QT_Far", false, nil, 10, 85), 1.4))
+check("long-range attack on cooldown: melee must run (85-22)/30 = 2.1 s first", near(f("__QT_Far", false, { Helm = 5 }, 10, 85), 2.1 + 1.7))
+PE.mobAttackDb.__QT_Runner, PE.mobAttackDb.__QT_Far = nil, nil
+
 -- the PE.attackHist recorder
 local part = Instance.new("Part")
 PE.noteAttackStart(part, "__QT_Lizard", "Lunge", 50, 50.7)

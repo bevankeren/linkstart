@@ -980,6 +980,9 @@ do (function()
 									weight         = tonumber(a.weight),
 									quick          = tonumber(a.quick),
 									followUp       = a.followUp == true,
+									maxRange       = tonumber(a.maxRange),
+									runSpeed       = (phase == "finalPhase" and type(m.boss) == "table" and type(m.boss.finalPhase) == "table"
+										and tonumber(m.boss.finalPhase.runSpeed)) or tonumber(m.runSpeed),
 									first          = tonumber(a.first) or 0,
 									perch          = tonumber(a.perch) or 0,
 									diveTime       = tonumber(a.diveTime) or 0,
@@ -1084,8 +1087,10 @@ do (function()
 	-- Seconds from `now` until a mob could land its next hit, given its last attack (pure: no game calls apart from the DB lookup).
 	-- hist = { lastAtk = attackId, lastEndAt = clock the last hit landed, [attackId] = clock that attack last started }.
 	-- Returns nil for a mob that is not in the DB. Estimates run early on purpose (a hit that comes later than this costs us nothing).
-	-- Not modelled: movement toward us, leap/charge travel time after the telegraph, phase changes.
-	function PE.earliestNextHit(mobId, isFinalPhase, hist, now)
+	-- dist (optional): studs between the mob and us. An attack then also waits for the mob to run into its maxRange
+	-- (MobData runSpeed); an attack without maxRange or runSpeed is treated as reaching us at once.
+	-- Not modelled: leap/charge travel time after the telegraph, phase changes.
+	function PE.earliestNextHit(mobId, isFinalPhase, hist, now, dist)
 		local map = PE.getMobAttackMap(mobId, isFinalPhase)
 		if type(map) ~= "table" or next(map) == nil then return nil end
 		hist = hist or {}
@@ -1101,6 +1106,9 @@ do (function()
 				local startedAt = hist[id]
 				if type(startedAt) == "number" and a.cooldown then
 					avail = math.max(avail, startedAt + a.cooldown)
+				end
+				if type(dist) == "number" and a.maxRange and a.runSpeed and a.runSpeed > 0 and dist > a.maxRange then
+					avail = math.max(avail, now + (dist - a.maxRange) / a.runSpeed)
 				end
 				local hitAt = avail + (a.telegraph or 0.7) + (a.hold or 0)
 				if hitAt < best then best = hitAt end

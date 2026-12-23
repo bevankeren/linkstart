@@ -28,6 +28,16 @@ do (function()
 	local getMobDisplayName = ClientCtx.getMobDisplayName
 	local notify            = ClientCtx.notify
 
+	-- Teleport Crystal channel (ItemData.TeleportCharge, 3 s; character attribute TeleportChargeUntil in server time).
+	-- The game's own client freezes movement and refuses Block, Dodge and attacks while it runs
+	-- (CombatClient:534, 684, 4421, 4806, 2265), so none of our loops may send them either.
+	function ClientCtx.isTeleportCharging()
+		local ch = getChar()
+		local u = ch and ch:GetAttribute("TeleportChargeUntil")
+		if type(u) == "number" and Workspace:GetServerTimeNow() < u then return true end
+		return os.clock() < (tonumber(ClientCtx.crystalHoldUntil) or 0)
+	end
+
 	-- CombatConfig values read at runtime; fallbacks match PlaceVersion 5152 (Block, Dodge, DefenceGrace)
 	local function getCombatConsts()
 		local cc = LS.shared("CombatConfig") or {}
@@ -1290,6 +1300,10 @@ do (function()
 			item.skipReason = activeClash and "Clash" or "Pin"
 			return false
 		end
+		if ClientCtx.isTeleportCharging() then
+			item.skipReason = "Teleport Crystal charging"
+			return false
+		end
 		-- Execution-time honeypot & stealth re-check (catches StreamingEnabled delayed-replication Phantom clones & mid-swing '/invisible' admins!)
 		if item.attacker and typeof(item.attacker) == "Instance" then
 			if (ClientCtx and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(item.attacker))
@@ -2482,7 +2496,7 @@ do (function()
 					local counterDelay = math.clamp(pSec * 0.65 + 0.06, 0.095, 0.45)
 					task.delay(counterDelay, function()
 						if (not isAliveEpoch()) or (not S.parry.enabled) or (not S.parry.autoCounter) or (S.blatant ~= nil and S.blatant.attachEnabled == true) then return end
-						if activeClash or activePin or blockingActive then return end
+						if activeClash or activePin or blockingActive or ClientCtx.isTeleportCharging() then return end
 						if isFriendlyOrDead(att) then return end
 						local ah = resolveMobHandle(att) or att
 						if typeof(ah) == "Instance" and (ah:GetAttribute("Warded") == true or ah:GetAttribute("Burrowed") == true) then
@@ -6033,7 +6047,7 @@ do (function()
 		-- A farm loop faces its mob, and the server judges the parry on the facing it last received. Turning together
 		-- with Block was too late (live: 5 of 12 got through), so face an attacker at the side or back well before.
 		if not activeClash and not activePin and not (S.blatant and S.blatant.attachEnabled == true)
-			and not (blockingActive and now < lastParryHitAt + 0.10) then
+			and not (blockingActive and now < lastParryHitAt + 0.10) and not ClientCtx.isTeleportCharging() then
 			local myChar = getChar()
 			local myHrp = getHRP(myChar)
 			for _, item in ipairs(queue) do
@@ -6131,20 +6145,22 @@ do (function()
 	-- Seconds until the earliest hit any hostile mob within maxRange could land (math.huge when none is near).
 	-- Built from each mob's last telegraph and its MobData recover/cooldown/telegraph, so a long skill is only started
 	-- when nothing can reach us before it ends. A mob that has not attacked yet counts as able to strike after its shortest telegraph.
-	function PE.quietWindow(maxRange)
+	function PE.quietWindow(maxRange, lookahead)
 		local hrp = getHRP()
 		if not hrp then return math.huge end
 		local now = os.clock()
 		local best = math.huge
-		local known = PE.getSoonestIncomingEta(3.0)
+		local known = PE.getSoonestIncomingEta(tonumber(lookahead) or 3.0)
 		if known then best = known end
 		for _, m in ipairs(ClientCtx.getAllMobs(tonumber(maxRange) or 36) or {}) do
 			if not isFriendlyOrDead(m) then
 				local handle = resolveMobHandle(m) or m
 				if typeof(handle) == "Instance" then
 					local mobId = handle:GetAttribute("MobId")
+					local mcf = getActorCF(handle)
+					local dist = mcf and Vector3.new(mcf.Position.X - hrp.Position.X, 0, mcf.Position.Z - hrp.Position.Z).Magnitude or nil
 					local t = (type(mobId) == "string")
-						and PE.earliestNextHit(mobId, handle:GetAttribute("FinalPhase") == true, PE.attackHist[handle], now) or nil
+						and PE.earliestNextHit(mobId, handle:GetAttribute("FinalPhase") == true, PE.attackHist[handle], now, dist) or nil
 					if t == nil then t = 0.6 end
 					if t < best then best = t end
 				end

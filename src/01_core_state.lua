@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.1",
+	Version        = "7.2",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -915,6 +915,8 @@ local S = {
 		autoSkills        = true,              -- Automatically use weapon skills during boss fights for maximum DPS
 		clearAddsFirst    = false,             -- Focus main boss & kite slow adds (vanguard like Baran/Nato still fought automatically)
 		autoEnableParry   = true,              -- Ensure Auto Parry, Dodge & Clash are enabled while Auto Floor Boss runs
+		escapeCrystal     = true,              -- At or below escapePct, crush a Teleport Crystal in a quiet window (boss room has no exit)
+		escapePct         = 40,
 	},
 
 	travel = {

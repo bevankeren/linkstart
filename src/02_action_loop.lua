@@ -443,6 +443,8 @@ do (function()
 		local rem = LS.getRemotes()
 		local cr = rem and rem.CombatRequest
 		if not char or not hrp or not cr then return end
+		-- No swing while a Teleport Crystal charges: the game refuses it and it may break the channel.
+		if ClientCtx.isTeleportCharging and ClientCtx.isTeleportCharging() then return end
 		if isMobWarded(target) or isInertMob(target) then return end
 
 		local mcf = getMobCF(target)
@@ -719,6 +721,7 @@ do (function()
 	function ClientCtx.isAutoEngaging() return (os.clock() - lastCombatAttachAt) <= 0.45 end
 	local _bossFloorY = nil
 	local function engageTargetStep(target, dt, isActiveFn, allowLurking, posOpts)
+		if ClientCtx.isTeleportCharging and ClientCtx.isTeleportCharging() then return end -- the channel needs us to stand still
 		local now = os.clock()
 		lastCombatAttachAt = now
 		Combat.lastGroundOk = true

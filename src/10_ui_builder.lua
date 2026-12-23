@@ -812,6 +812,17 @@ do (function()
 				Text = "Drink Potion At", Default = S.boss.potionPct, Min = 20, Max = 85, Rounding = 0, Suffix = "%",
 				Callback = function(v) S.boss.potionPct = v end,
 			})
+			local tgEscape = gbR:AddToggle("BossEscapeCrystal", {
+				Text = "Escape With Teleport Crystal", Default = S.boss.escapeCrystal,
+				Tooltip = "Below the set HP, back away and crush a Teleport Crystal when nothing can hit you for its 3 s charge, then stop Auto Floor Boss",
+				Callback = function(v) S.boss.escapeCrystal = v end,
+			})
+			local depEscape = gbR:AddDependencyBox()
+			depEscape:SetupDependencies({ { tgEscape, true } })
+			depEscape:AddSlider("BossEscapePct", {
+				Text = "Escape At", Default = S.boss.escapePct, Min = 15, Max = 70, Rounding = 0, Suffix = "%",
+				Callback = function(v) S.boss.escapePct = v end,
+			})
 
 			gbR:AddDivider("Live Run")
 			ui.lblBossStatus = (type(gbR.AddStatusPill) == "function") and gbR:AddStatusPill("Boss Run", "off", false) or gbR:AddLabel("Status: Idle", true)

@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.1",
+	Version        = "7.2",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -915,6 +915,8 @@ local S = {
 		autoSkills        = true,              -- Automatically use weapon skills during boss fights for maximum DPS
 		clearAddsFirst    = false,             -- Focus main boss & kite slow adds (vanguard like Baran/Nato still fought automatically)
 		autoEnableParry   = true,              -- Ensure Auto Parry, Dodge & Clash are enabled while Auto Floor Boss runs
+		escapeCrystal     = true,              -- At or below escapePct, crush a Teleport Crystal in a quiet window (boss room has no exit)
+		escapePct         = 40,
 	},
 
 	travel = {
@@ -4616,6 +4618,8 @@ do (function()
 		local rem = LS.getRemotes()
 		local cr = rem and rem.CombatRequest
 		if not char or not hrp or not cr then return end
+		-- No swing while a Teleport Crystal charges: the game refuses it and it may break the channel.
+		if ClientCtx.isTeleportCharging and ClientCtx.isTeleportCharging() then return end
 		if isMobWarded(target) or isInertMob(target) then return end
 
 		local mcf = getMobCF(target)
@@ -4892,6 +4896,7 @@ do (function()
 	function ClientCtx.isAutoEngaging() return (os.clock() - lastCombatAttachAt) <= 0.45 end
 	local _bossFloorY = nil
 	local function engageTargetStep(target, dt, isActiveFn, allowLurking, posOpts)
+		if ClientCtx.isTeleportCharging and ClientCtx.isTeleportCharging() then return end -- the channel needs us to stand still
 		local now = os.clock()
 		lastCombatAttachAt = now
 		Combat.lastGroundOk = true
@@ -6312,6 +6317,9 @@ do (function()
 									weight         = tonumber(a.weight),
 									quick          = tonumber(a.quick),
 									followUp       = a.followUp == true,
+									maxRange       = tonumber(a.maxRange),
+									runSpeed       = (phase == "finalPhase" and type(m.boss) == "table" and type(m.boss.finalPhase) == "table"
+										and tonumber(m.boss.finalPhase.runSpeed)) or tonumber(m.runSpeed),
 									first          = tonumber(a.first) or 0,
 									perch          = tonumber(a.perch) or 0,
 									diveTime       = tonumber(a.diveTime) or 0,
@@ -6416,8 +6424,10 @@ do (function()
 	-- Seconds from `now` until a mob could land its next hit, given its last attack (pure: no game calls apart from the DB lookup).
 	-- hist = { lastAtk = attackId, lastEndAt = clock the last hit landed, [attackId] = clock that attack last started }.
 	-- Returns nil for a mob that is not in the DB. Estimates run early on purpose (a hit that comes later than this costs us nothing).
-	-- Not modelled: movement toward us, leap/charge travel time after the telegraph, phase changes.
-	function PE.earliestNextHit(mobId, isFinalPhase, hist, now)
+	-- dist (optional): studs between the mob and us. An attack then also waits for the mob to run into its maxRange
+	-- (MobData runSpeed); an attack without maxRange or runSpeed is treated as reaching us at once.
+	-- Not modelled: leap/charge travel time after the telegraph, phase changes.
+	function PE.earliestNextHit(mobId, isFinalPhase, hist, now, dist)
 		local map = PE.getMobAttackMap(mobId, isFinalPhase)
 		if type(map) ~= "table" or next(map) == nil then return nil end
 		hist = hist or {}
@@ -6433,6 +6443,9 @@ do (function()
 				local startedAt = hist[id]
 				if type(startedAt) == "number" and a.cooldown then
 					avail = math.max(avail, startedAt + a.cooldown)
+				end
+				if type(dist) == "number" and a.maxRange and a.runSpeed and a.runSpeed > 0 and dist > a.maxRange then
+					avail = math.max(avail, now + (dist - a.maxRange) / a.runSpeed)
 				end
 				local hitAt = avail + (a.telegraph or 0.7) + (a.hold or 0)
 				if hitAt < best then best = hitAt end
@@ -6696,6 +6709,16 @@ do (function()
 	local resolveMobModel   = ClientCtx.resolveMobModel
 	local getMobDisplayName = ClientCtx.getMobDisplayName
 	local notify            = ClientCtx.notify
+
+	-- Teleport Crystal channel (ItemData.TeleportCharge, 3 s; character attribute TeleportChargeUntil in server time).
+	-- The game's own client freezes movement and refuses Block, Dodge and attacks while it runs
+	-- (CombatClient:534, 684, 4421, 4806, 2265), so none of our loops may send them either.
+	function ClientCtx.isTeleportCharging()
+		local ch = getChar()
+		local u = ch and ch:GetAttribute("TeleportChargeUntil")
+		if type(u) == "number" and Workspace:GetServerTimeNow() < u then return true end
+		return os.clock() < (tonumber(ClientCtx.crystalHoldUntil) or 0)
+	end
 
 	-- CombatConfig values read at runtime; fallbacks match PlaceVersion 5152 (Block, Dodge, DefenceGrace)
 	local function getCombatConsts()
@@ -7959,6 +7982,10 @@ do (function()
 			item.skipReason = activeClash and "Clash" or "Pin"
 			return false
 		end
+		if ClientCtx.isTeleportCharging() then
+			item.skipReason = "Teleport Crystal charging"
+			return false
+		end
 		-- Execution-time honeypot & stealth re-check (catches StreamingEnabled delayed-replication Phantom clones & mid-swing '/invisible' admins!)
 		if item.attacker and typeof(item.attacker) == "Instance" then
 			if (ClientCtx and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(item.attacker))
@@ -9151,7 +9178,7 @@ do (function()
 					local counterDelay = math.clamp(pSec * 0.65 + 0.06, 0.095, 0.45)
 					task.delay(counterDelay, function()
 						if (not isAliveEpoch()) or (not S.parry.enabled) or (not S.parry.autoCounter) or (S.blatant ~= nil and S.blatant.attachEnabled == true) then return end
-						if activeClash or activePin or blockingActive then return end
+						if activeClash or activePin or blockingActive or ClientCtx.isTeleportCharging() then return end
 						if isFriendlyOrDead(att) then return end
 						local ah = resolveMobHandle(att) or att
 						if typeof(ah) == "Instance" and (ah:GetAttribute("Warded") == true or ah:GetAttribute("Burrowed") == true) then
@@ -12702,7 +12729,7 @@ do (function()
 		-- A farm loop faces its mob, and the server judges the parry on the facing it last received. Turning together
 		-- with Block was too late (live: 5 of 12 got through), so face an attacker at the side or back well before.
 		if not activeClash and not activePin and not (S.blatant and S.blatant.attachEnabled == true)
-			and not (blockingActive and now < lastParryHitAt + 0.10) then
+			and not (blockingActive and now < lastParryHitAt + 0.10) and not ClientCtx.isTeleportCharging() then
 			local myChar = getChar()
 			local myHrp = getHRP(myChar)
 			for _, item in ipairs(queue) do
@@ -12800,20 +12827,22 @@ do (function()
 	-- Seconds until the earliest hit any hostile mob within maxRange could land (math.huge when none is near).
 	-- Built from each mob's last telegraph and its MobData recover/cooldown/telegraph, so a long skill is only started
 	-- when nothing can reach us before it ends. A mob that has not attacked yet counts as able to strike after its shortest telegraph.
-	function PE.quietWindow(maxRange)
+	function PE.quietWindow(maxRange, lookahead)
 		local hrp = getHRP()
 		if not hrp then return math.huge end
 		local now = os.clock()
 		local best = math.huge
-		local known = PE.getSoonestIncomingEta(3.0)
+		local known = PE.getSoonestIncomingEta(tonumber(lookahead) or 3.0)
 		if known then best = known end
 		for _, m in ipairs(ClientCtx.getAllMobs(tonumber(maxRange) or 36) or {}) do
 			if not isFriendlyOrDead(m) then
 				local handle = resolveMobHandle(m) or m
 				if typeof(handle) == "Instance" then
 					local mobId = handle:GetAttribute("MobId")
+					local mcf = getActorCF(handle)
+					local dist = mcf and Vector3.new(mcf.Position.X - hrp.Position.X, 0, mcf.Position.Z - hrp.Position.Z).Magnitude or nil
 					local t = (type(mobId) == "string")
-						and PE.earliestNextHit(mobId, handle:GetAttribute("FinalPhase") == true, PE.attackHist[handle], now) or nil
+						and PE.earliestNextHit(mobId, handle:GetAttribute("FinalPhase") == true, PE.attackHist[handle], now, dist) or nil
 					if t == nil then t = 0.6 end
 					if t < best then best = t end
 				end
@@ -19706,6 +19735,18 @@ do (function()
 
 		-- State A: Outside Boss Room -> Check Min Level, Travel to BossDoor, Enter
 		if not inRoom then
+			if BR.escaping then
+				-- Out of the room after an escape (or a death during one): do not walk straight back in.
+				BR.escaping, BR.crystalSentAt, BR.chargeSeen = false, nil, false
+				BR.escapedAt = now
+				S.boss.enabled = false
+				if ClientCtx.Toggles and ClientCtx.Toggles.BossEnabled then
+					pcall(ClientCtx.Toggles.BossEnabled.SetValue, ClientCtx.Toggles.BossEnabled, false)
+				end
+				BR.status = "Left the boss room (escape). Auto Floor Boss is off"
+				notify("Auto Floor Boss", "Left the boss room with a Teleport Crystal. Auto Floor Boss is off.", 6)
+				return
+			end
 			BR.backingOff = false
 			BR.sawBossAlive = false
 			BR.countedRoom = false
@@ -19837,6 +19878,89 @@ do (function()
 			or (type(pe.jumpingUntil) == "number" and now < pe.jumpingUntil)
 			or (type(pe.defendingUntil) == "number" and now < pe.defendingUntil)
 		)
+
+		-- 1B) Emergency Teleport Crystal. The room has no exit, so at or below escapePct back away from the boss and crush a
+		-- Teleport Crystal. It charges for ItemData.TeleportCharge (3 s) with the character frozen and Block, Dodge and attacks
+		-- refused, and a hit is expected to cancel it, so it is crushed only when PE.quietWindow says nothing can land a hit
+		-- for the whole charge (+ ping + margin). All of our inputs pause while it charges (ClientCtx.isTeleportCharging).
+		if S.boss.escapeCrystal and not BR.escapeGaveUp and (BR.escaping or hpPct <= (tonumber(S.boss.escapePct) or 40)) then
+			BR.escaping = true
+			local srvNow = Workspace:GetServerTimeNow()
+			local tcu = ch:GetAttribute("TeleportChargeUntil")
+			if type(tcu) == "number" and srvNow < tcu then
+				BR.chargeSeen = true
+				BR.status = ("Teleport Crystal charging (%.1fs)"):format(tcu - srvNow)
+				RunService.Heartbeat:Wait()
+				return
+			end
+			if BR.crystalSentAt then
+				if BR.chargeSeen then
+					-- The charge ended and we are still in the room: it was cancelled. Try again in the next quiet window.
+					BR.crystalCancels = (BR.crystalCancels or 0) + 1
+					BR.crystalSentAt, BR.chargeSeen = nil, false
+					BR.crystalRetryAt = now + 0.3
+				elseif now - BR.crystalSentAt > 1.2 then
+					-- No charge ever started: refused (anti crystal area, combat rule or bad item).
+					BR.crystalRefusals = (BR.crystalRefusals or 0) + 1
+					BR.crystalSentAt = nil
+					BR.crystalRetryAt = now + 2.0
+					if BR.crystalRefusals >= 3 then
+						BR.escapeGaveUp = true
+						notify("Auto Floor Boss", "Teleport Crystal was refused 3 times; fighting on with back off.", 6)
+					end
+				else
+					BR.status = "Teleport Crystal sent, waiting for the charge"
+					RunService.Heartbeat:Wait()
+					return
+				end
+			end
+
+			local crystalUid = nil
+			local inv = LS.ps("InventoryState")
+			for _, it in ipairs((inv and inv.items) or {}) do
+				if type(it) == "table" and it.id == "TeleportCrystal" and it.uid then crystalUid = it.uid break end
+			end
+			local idata = LS.shared("ItemData")
+			local charge = (idata and tonumber(idata.TeleportCharge)) or 3
+			local ping = (type(ClientCtx.getLivePingSec) == "function" and ClientCtx.getLivePingSec()) or 0.1
+			local need = charge + ping + 0.35
+			local quiet = (pe and type(pe.quietWindow) == "function") and pe.quietWindow(240, need + 0.5) or 0
+			local disabled = ch:GetAttribute("Ragdolled") == true
+			for _, attrName in ipairs({ "StunnedUntil", "ParalysedUntil", "BoundUntil" }) do
+				local u = ch:GetAttribute(attrName)
+				if type(u) == "number" and srvNow < u then disabled = true end
+			end
+			local rem = LS.getRemotes()
+			if crystalUid and rem and rem.InventoryRequest and quiet >= need and not apBusy and not disabled and now >= (BR.crystalRetryAt or 0) then
+				if type(ClientCtx.cancelMove) == "function" then ClientCtx.cancelMove() end
+				if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", false) end
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				ClientCtx.crystalHoldUntil = now + 1.2 -- covers the trip until TeleportChargeUntil replicates
+				pcall(rem.InventoryRequest.FireServer, rem.InventoryRequest, "Use", crystalUid)
+				BR.crystalSentAt, BR.chargeSeen = now, false
+				BR.crystalTries = (BR.crystalTries or 0) + 1
+				BR.status = ("Crushing Teleport Crystal (quiet %.1fs)"):format(quiet)
+				RunService.Heartbeat:Wait()
+				return
+			end
+			BR.status = crystalUid and ("Escape: waiting for a %.1fs opening (now %.1fs)"):format(need, math.min(quiet, 99)) or "Escape: no Teleport Crystal, backing off"
+			-- Until then keep the distance (adds and the boss must walk to us) and leave Auto Parry in charge.
+			if not apBusy then
+				local mcf = getMobCF(target)
+				if mcf then
+					local away = Vector3.new(hrp.Position.X - mcf.Position.X, 0, hrp.Position.Z - mcf.Position.Z).Magnitude
+					if away < 70 then
+						local safePt = findSafeEscapePoint(hrp, mcf.Position, 85)
+						if safePt then
+							if type(ClientCtx.setNoclipOwner) == "function" then ClientCtx.setNoclipOwner("Combat", true) end
+							stepTowardSafePoint(ch, hrp, safePt, dt)
+						end
+					end
+				end
+			end
+			RunService.Heartbeat:Wait()
+			return
+		end
 
 		if BR.backingOff then
 			BR.status = ("Back Off (HP %d%% -> %d%%)"):format(math.floor(hpPct), tonumber(S.boss.resumePct) or 55)
@@ -29453,6 +29577,17 @@ do (function()
 			gbR:AddSlider("BossPotionPct", {
 				Text = "Drink Potion At", Default = S.boss.potionPct, Min = 20, Max = 85, Rounding = 0, Suffix = "%",
 				Callback = function(v) S.boss.potionPct = v end,
+			})
+			local tgEscape = gbR:AddToggle("BossEscapeCrystal", {
+				Text = "Escape With Teleport Crystal", Default = S.boss.escapeCrystal,
+				Tooltip = "Below the set HP, back away and crush a Teleport Crystal when nothing can hit you for its 3 s charge, then stop Auto Floor Boss",
+				Callback = function(v) S.boss.escapeCrystal = v end,
+			})
+			local depEscape = gbR:AddDependencyBox()
+			depEscape:SetupDependencies({ { tgEscape, true } })
+			depEscape:AddSlider("BossEscapePct", {
+				Text = "Escape At", Default = S.boss.escapePct, Min = 15, Max = 70, Rounding = 0, Suffix = "%",
+				Callback = function(v) S.boss.escapePct = v end,
 			})
 
 			gbR:AddDivider("Live Run")
