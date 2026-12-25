@@ -2196,6 +2196,12 @@ do (function()
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Guards",          IconName = "shield-alert", Description = "Staff watch, proximity pause & backoff" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Discord Webhook", IconName = "bell",         Description = "Safety & alert Discord notifications" })
 
+			gbL:AddSlider("GuardShieldHold", {
+				Text = "Spawn Barrier Hold", Default = S.guard.shieldHoldSec, Min = 0, Max = 60, Rounding = 0, Suffix = "s",
+				Tooltip = "Automation waits this long after a server hop so the spawn barrier stays up. 0 turns it off",
+				Callback = function(v) S.guard.shieldHoldSec = v end,
+			})
+
 			local tgStaff = gbL:AddToggle("GuardStaff", { Text = "Staff / GM Guard", Default = S.guard.staffGuard, Tooltip = "Watches ReplicatedStorage.Shared.Admins & GameMaster flags", Callback = function(v) S.guard.staffGuard = v end })
 			local depStaff = gbL:AddDependencyBox()
 			depStaff:SetupDependencies({ { tgStaff, true } })

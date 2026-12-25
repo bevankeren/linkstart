@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.5",
+	Version        = "7.6",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -661,13 +661,17 @@ local function spawnLoop(name, fn)
 	if not isAliveEpoch() or ClientCtx.InstallLocked then return nil end
 	local th = task.spawn(function()
 		while isAliveEpoch() do
-			local ok, err = pcall(fn)
-			if not ok and err then
-				-- Keep silent to ClientErrors by trapping inside pcall; warn only in debug mode
-				if ClientCtx.S and ClientCtx.S.parry and ClientCtx.S.parry.verboseLog then
-					warn(("[Fluffy:%s] %s"):format(tostring(name), tostring(err)))
-				end
+			if ClientCtx.ShieldHeldLoops[name] and ClientCtx.shieldHoldLeft() > 0 then
 				task.wait(0.25)
+			else
+				local ok, err = pcall(fn)
+				if not ok and err then
+					-- Keep silent to ClientErrors by trapping inside pcall; warn only in debug mode
+					if ClientCtx.S and ClientCtx.S.parry and ClientCtx.S.parry.verboseLog then
+						warn(("[Fluffy:%s] %s"):format(tostring(name), tostring(err)))
+					end
+					task.wait(0.25)
+				end
 			end
 		end
 	end)
@@ -944,6 +948,7 @@ local S = {
 	},
 
 	guard = {
+		shieldHoldSec          = 20,           -- Seconds automation leaves SpawnShield up after arriving (0 = off)
 		antiDetect             = true,         -- Strict anti-tamper & ServerMove protection
 		playerProximity        = false,
 		proximityRange         = 65,
@@ -3387,6 +3392,26 @@ ClientCtx.regCleanup        = regCleanup
 ClientCtx.regTask           = regTask
 ClientCtx.bumpTaskTokens    = bumpTaskTokens
 ClientCtx.spawnLoop         = spawnLoop
+
+-- Spawn barrier hold: any move or input drops SpawnShield, so automation waits while it is up,
+-- for at most S.guard.shieldHoldSec from the first time this character is seen shielded.
+ClientCtx.ShieldHeldLoops = {
+	AutoFarm = true, AutoCollectDrops = true, AutoQuestRunner = true, AutoLeveler = true,
+	AutoFloorBoss = true, AutoGatherLoop = true, AutoChopLoop = true, AutoFishLoop = true, AutoTame = true,
+}
+function ClientCtx.shieldHoldLeft()
+	local ch = getChar()
+	if not ch or ch:GetAttribute("SpawnShield") ~= true then return 0 end
+	local hold = tonumber(S.guard.shieldHoldSec) or 20
+	if ClientCtx.ShieldHoldChar ~= ch then
+		ClientCtx.ShieldHoldChar = ch
+		ClientCtx.ShieldHoldSince = os.clock()
+		if hold > 0 then
+			notify("Spawn Barrier", ("Automation waits up to %ds. Moving ends the barrier."):format(hold), 5)
+		end
+	end
+	return math.max(0, ClientCtx.ShieldHoldSince + hold - os.clock())
+end
 ClientCtx.getChar           = getChar
 ClientCtx.getHRP            = getHRP
 ClientCtx.getHum            = getHum
@@ -7985,6 +8010,10 @@ do (function()
 		end
 		if ClientCtx.isTeleportCharging() then
 			item.skipReason = "Teleport Crystal charging"
+			return false
+		end
+		if ClientCtx.shieldHoldLeft() > 0 then
+			item.skipReason = "Spawn barrier hold"
 			return false
 		end
 		-- Execution-time honeypot & stealth re-check (catches StreamingEnabled delayed-replication Phantom clones & mid-swing '/invisible' admins!)
@@ -25230,6 +25259,7 @@ do (function()
 			local now = os.clock()
 			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
 				or (ClientCtx.Combat and now < ClientCtx.Combat.nextSwingAt) -- every swing stops sprint; do not fight it
+				or ClientCtx.shieldHoldLeft() > 0
 			if (not busy) and (now - lastSprintAt) >= 0.35 and ClientCtx.setSprinting(true) then
 				lastSprintAt = now
 				sprintOwned = true
@@ -25240,7 +25270,7 @@ do (function()
 		end
 
 		-- Auto Heal (Cooked Fish/Food out-of-combat -> Healing Potions in-combat -> Crystal at <25% HP)
-		if S.player.autoPotion and hum and hum.MaxHealth > 0 and (os.clock() - lastPotionAt) > 2.5 then
+		if S.player.autoPotion and hum and hum.MaxHealth > 0 and (os.clock() - lastPotionAt) > 2.5 and ClientCtx.shieldHoldLeft() <= 0 then
 			local pct = (hum.Health / hum.MaxHealth) * 100
 			if pct <= (tonumber(S.player.potionHpPct) or 45) then
 				local used = ClientCtx.useBestHealConsumable(pct)
@@ -31129,6 +31159,12 @@ do (function()
 			local tab = modMisc:AddSubTab("Safety", "shield-alert", "Staff guard, proximity & webhook")
 			local gbL = tab:AddGroupbox({ Side = "Left",  Name = "Guards",          IconName = "shield-alert", Description = "Staff watch, proximity pause & backoff" })
 			local gbR = tab:AddGroupbox({ Side = "Right", Name = "Discord Webhook", IconName = "bell",         Description = "Safety & alert Discord notifications" })
+
+			gbL:AddSlider("GuardShieldHold", {
+				Text = "Spawn Barrier Hold", Default = S.guard.shieldHoldSec, Min = 0, Max = 60, Rounding = 0, Suffix = "s",
+				Tooltip = "Automation waits this long after a server hop so the spawn barrier stays up. 0 turns it off",
+				Callback = function(v) S.guard.shieldHoldSec = v end,
+			})
 
 			local tgStaff = gbL:AddToggle("GuardStaff", { Text = "Staff / GM Guard", Default = S.guard.staffGuard, Tooltip = "Watches ReplicatedStorage.Shared.Admins & GameMaster flags", Callback = function(v) S.guard.staffGuard = v end })
 			local depStaff = gbL:AddDependencyBox()

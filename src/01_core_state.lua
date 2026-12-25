@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.5",
+	Version        = "7.6",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -661,13 +661,17 @@ local function spawnLoop(name, fn)
 	if not isAliveEpoch() or ClientCtx.InstallLocked then return nil end
 	local th = task.spawn(function()
 		while isAliveEpoch() do
-			local ok, err = pcall(fn)
-			if not ok and err then
-				-- Keep silent to ClientErrors by trapping inside pcall; warn only in debug mode
-				if ClientCtx.S and ClientCtx.S.parry and ClientCtx.S.parry.verboseLog then
-					warn(("[Fluffy:%s] %s"):format(tostring(name), tostring(err)))
-				end
+			if ClientCtx.ShieldHeldLoops[name] and ClientCtx.shieldHoldLeft() > 0 then
 				task.wait(0.25)
+			else
+				local ok, err = pcall(fn)
+				if not ok and err then
+					-- Keep silent to ClientErrors by trapping inside pcall; warn only in debug mode
+					if ClientCtx.S and ClientCtx.S.parry and ClientCtx.S.parry.verboseLog then
+						warn(("[Fluffy:%s] %s"):format(tostring(name), tostring(err)))
+					end
+					task.wait(0.25)
+				end
 			end
 		end
 	end)
@@ -944,6 +948,7 @@ local S = {
 	},
 
 	guard = {
+		shieldHoldSec          = 20,           -- Seconds automation leaves SpawnShield up after arriving (0 = off)
 		antiDetect             = true,         -- Strict anti-tamper & ServerMove protection
 		playerProximity        = false,
 		proximityRange         = 65,
@@ -3387,6 +3392,26 @@ ClientCtx.regCleanup        = regCleanup
 ClientCtx.regTask           = regTask
 ClientCtx.bumpTaskTokens    = bumpTaskTokens
 ClientCtx.spawnLoop         = spawnLoop
+
+-- Spawn barrier hold: any move or input drops SpawnShield, so automation waits while it is up,
+-- for at most S.guard.shieldHoldSec from the first time this character is seen shielded.
+ClientCtx.ShieldHeldLoops = {
+	AutoFarm = true, AutoCollectDrops = true, AutoQuestRunner = true, AutoLeveler = true,
+	AutoFloorBoss = true, AutoGatherLoop = true, AutoChopLoop = true, AutoFishLoop = true, AutoTame = true,
+}
+function ClientCtx.shieldHoldLeft()
+	local ch = getChar()
+	if not ch or ch:GetAttribute("SpawnShield") ~= true then return 0 end
+	local hold = tonumber(S.guard.shieldHoldSec) or 20
+	if ClientCtx.ShieldHoldChar ~= ch then
+		ClientCtx.ShieldHoldChar = ch
+		ClientCtx.ShieldHoldSince = os.clock()
+		if hold > 0 then
+			notify("Spawn Barrier", ("Automation waits up to %ds. Moving ends the barrier."):format(hold), 5)
+		end
+	end
+	return math.max(0, ClientCtx.ShieldHoldSince + hold - os.clock())
+end
 ClientCtx.getChar           = getChar
 ClientCtx.getHRP            = getHRP
 ClientCtx.getHum            = getHum

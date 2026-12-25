@@ -1305,6 +1305,10 @@ do (function()
 			item.skipReason = "Teleport Crystal charging"
 			return false
 		end
+		if ClientCtx.shieldHoldLeft() > 0 then
+			item.skipReason = "Spawn barrier hold"
+			return false
+		end
 		-- Execution-time honeypot & stealth re-check (catches StreamingEnabled delayed-replication Phantom clones & mid-swing '/invisible' admins!)
 		if item.attacker and typeof(item.attacker) == "Instance" then
 			if (ClientCtx and type(ClientCtx.isPhantomModel) == "function" and ClientCtx.isPhantomModel(item.attacker))

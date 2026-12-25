@@ -1297,6 +1297,7 @@ do (function()
 			local now = os.clock()
 			local busy = ch:GetAttribute("Blocking") == true or ch:GetAttribute("Ragdolled") == true
 				or (ClientCtx.Combat and now < ClientCtx.Combat.nextSwingAt) -- every swing stops sprint; do not fight it
+				or ClientCtx.shieldHoldLeft() > 0
 			if (not busy) and (now - lastSprintAt) >= 0.35 and ClientCtx.setSprinting(true) then
 				lastSprintAt = now
 				sprintOwned = true
@@ -1307,7 +1308,7 @@ do (function()
 		end
 
 		-- Auto Heal (Cooked Fish/Food out-of-combat -> Healing Potions in-combat -> Crystal at <25% HP)
-		if S.player.autoPotion and hum and hum.MaxHealth > 0 and (os.clock() - lastPotionAt) > 2.5 then
+		if S.player.autoPotion and hum and hum.MaxHealth > 0 and (os.clock() - lastPotionAt) > 2.5 and ClientCtx.shieldHoldLeft() <= 0 then
 			local pct = (hum.Health / hum.MaxHealth) * 100
 			if pct <= (tonumber(S.player.potionHpPct) or 45) then
 				local used = ClientCtx.useBestHealConsumable(pct)
