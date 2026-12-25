@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.8",
+	Version        = "7.9",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -2877,12 +2877,14 @@ local function computeNavSegment(fromPos, goalPos, agentRad)
 
 	-- 2) Long cross-map (> 480 studs or unstreamed destination): chunk toward streamed horizon (~300m) with wide gate-finding sweep
 	local baseAng = math.atan2(flat.Z, flat.X)
-	for _, chunkD in ipairs({ 310, 240, 175 }) do
-		for _, off in ipairs({ 0, 0.35, -0.35, 0.75, -0.75, 1.20, -1.20, 1.70, -1.70 }) do
+	-- Heading first, then length: a long sideways chunk used to win over a short straight one and ping-pong forever.
+	for _, off in ipairs({ 0, 0.35, -0.35, 0.75, -0.75, 1.20, -1.20, 1.70, -1.70 }) do
+		for _, chunkD in ipairs({ 310, 240, 175, 110, 60 }) do
 			local ang = baseAng + off
 			local cx = fromPos.X + math.cos(ang) * chunkD
 			local cz = fromPos.Z + math.sin(ang) * chunkD
-			local cgy = findGroundY(cx, cz, fromPos.Y, true)
+			local closes = Vector3.new(goalPos.X - cx, 0, goalPos.Z - cz).Magnitude <= dist - 30
+			local cgy = closes and findGroundY(cx, cz, fromPos.Y, true) or nil
 			if cgy ~= nil then
 				local wps = tryPathFrom(startPt, Vector3.new(cx, cgy + 0.5, cz), agentRad or 2.6)
 				if wps then
@@ -2988,6 +2990,7 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 	local lastProgressAt = startClock
 	local lastProgressPos = startPos
 	local stuckTotalSec = 0
+	local bestRem, bestRemAt = math.huge, startClock
 	local detourSign = 0
 	local detourUntil = 0
 	local traveled = 0
@@ -3136,6 +3139,12 @@ local function moveToCFrame(targetCF, speedOpt, abortFn)
 
 			local flatToFinal = Vector3.new(finalPos.X - curPos.X, 0, finalPos.Z - curPos.Z)
 			local horizRemFinal = flatToFinal.Magnitude
+			if horizRemFinal < bestRem - 4 then
+				bestRem, bestRemAt = horizRemFinal, now
+			elseif now - bestRemAt > 25 then
+				ms.quarantineState = "NO_PROGRESS" -- circling: hand the target back to the caller
+				break
+			end
 			if horizRemFinal <= 220 then
 				local liveTgy = findGroundY(finalPos.X, finalPos.Z, finalPos.Y, false)
 					or findGroundY(finalPos.X, finalPos.Z, finalPos.Y, true)
