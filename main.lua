@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.10",
+	Version        = "7.11",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -19096,6 +19096,13 @@ do (function()
 		-- Built-in: Auto-spend StatPoints & equip stronger gear drops
 		tryAutoSpendStats(now)
 		tryAutoEquipBetterGear(now, myLevel)
+
+		-- A broken weapon hits for 30%. Repairs spend Col, so without gear permission we only say so.
+		if S.level.allowGearChanges ~= true and tonumber(LocalPlayer:GetAttribute("WeaponDurability")) == 0
+			and now - (LV.brokenWarnAt or -999) > 300 then
+			LV.brokenWarnAt = now
+			notify("Auto Leveling", "Weapon is broken (30% damage). Repair it at a smith or turn on Allow Gear Changes.", 8)
+		end
 
 		-- Built-in: Safe low-HP retreat (<38% HP -> heal back to >=75%) to avoid -10% DeathXPLoss
 		local ch = getChar()
