@@ -170,11 +170,11 @@ do
 		warn(("[Fluffy LinkStart] Version check disabled by user setting | PlaceId %s | PlaceVersion v%s"):format(tostring(game.PlaceId), tostring(game.PlaceVersion)))
 	else
 	local SUPPORTED_PLACE_VERSIONS = {
-		[126607615038559] = { floor = "Floor 1",  version = 5152, patch = "3.5: Patch" },           -- Verified live on Floor 1 2026-12-23 (PlaceVersion 5152, UpdateLog "3.5: Patch")
-		[79696697291467]  = { floor = "Floor 2",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
-		[95274786237968]  = { floor = "Floor 3",  version = nil,  patch = "3.3: Christmas Event" }, -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
+		[126607615038559] = { floor = "Floor 1",  version = 5440, patch = "4.2: Patch" },           -- Verified live on Floor 1 2026-12-25 (PlaceVersion 5440, UpdateLog "4.2: Patch")
+		[79696697291467]  = { floor = "Floor 2",  version = nil,  patch = "4.2: Patch" },           -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
+		[95274786237968]  = { floor = "Floor 3",  version = nil,  patch = "4.2: Patch" },           -- Verified via UpdateLog.latest() (PlaceVersion not measured live)
 		[79592993776638]  = { floor = "Floor 4",  version = nil,  patch = nil },                    -- Closed / unverified PlaceVersion
-		[111863299469979] = { floor = "Floor 35", version = 762,  patch = "3.3: Christmas Event" }, -- Verified live on Floor 35 Myujen (PlaceVersion 762)
+		[111863299469979] = { floor = "Floor 35", version = nil,  patch = "4.2: Patch" },           -- PlaceVersion not re-measured on 4.2 (was 762 on 3.3); patch inferred via UpdateLog.latest()
 	}
 
 	local curPlaceId = game.PlaceId
@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.4",
+	Version        = "7.5",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,

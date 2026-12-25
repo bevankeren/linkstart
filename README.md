@@ -6,7 +6,7 @@ Modular Luau client project for **Link Start [BETA]**.
 - **PlaceName:** `Link Start [BETA]`
 - **PlaceId:** `126607615038559`
 - **GameId:** `10773025436`
-- **PlaceVersion:** `5152` (observed via `roblox-executor-mcp`)
+- **PlaceVersion:** `5440` (observed via `roblox-executor-mcp` on 2026-12-25, UpdateLog `4.2: Patch`)
 
 ## Initial Recon Snapshot
 - **Workspace folders:** `ClientMobs`, `BossRooms`, `Fighters`, `Gathering`, `GroundItems`, `RareDrops`, `DeathBags`, `ClientVillagers`, `ClientForges`, `Stations`, `SafeZones`, `SpawnZones`, `RespawnPoints`, `ObjectiveAims`, `WorldMenus`, `SaleMenus`

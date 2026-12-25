@@ -75,21 +75,34 @@ do (function()
 	end)
 
 	-- ========================================================================
-	-- 1B. CLIENTERROR TELEMETRY QUARANTINE, TAMPERWATCH & RENDERWATCH DISARM
+	-- 1B. CLIENTERROR TELEMETRY QUARANTINE, UPKEEP SIDE-CHANNEL & RENDERWATCH DISARM
 	-- ========================================================================
-	-- Live client: PlaceId 126607615038559, PlaceVersion 5152, patch "3.5: Patch". Every client-side detector
+	-- Live client: PlaceId 126607615038559, PlaceVersion 5440, patch "4.2: Patch". Every client-side detector
 	-- reports through Remotes.ClientError (FireServer):
-	--   1) TamperWatch noclip: Torso CanCollide toggled 20+ times in 5 s on feet inside a solid, or 3 consecutive
-	--      1 s poll hits inside solid
-	--   2) TamperWatch movers (legacy Body* / RocketPropulsion), gravity != PlaceGravity by > 0.5, camera zoom
-	--      > max(40, StarterPlayer value) + 0.5, R6 Humanoid.HipHeight magnitude > 0.05. 3.5 removed the Idled
-	--      watch. No feature here writes those properties except cameraUnlocked's zoom (handled in Layer 4).
+	--   1) CombatClient/Upkeep noclip: Torso CanCollide toggled 20+ times in 5 s on feet inside a solid, or 3
+	--      consecutive 1 s poll hits inside solid
+	--   2) CombatClient/Upkeep movers (ForeignMover.LEGACY: legacy Body* / RocketPropulsion), gravity != PlaceGravity
+	--      by > 0.5, camera zoom > max(40, StarterPlayer value) + 0.5, R6 Humanoid.HipHeight magnitude > 0.05.
+	--      4.2 moved every watch out of StarterPlayerScripts.TamperWatch into CombatClient/Upkeep.luau::start();
+	--      no feature here writes those properties except cameraUnlocked's zoom (handled in Layer 4a).
 	--   3) CombatClient WalkSpeed overlap after 5 s and MoveSpeed self-check 0.6 s over legalTop without PushedUntil
+	--      (legalTop in 4.2 is multiplied by MoveSpeed.pace up to 1.1 and MoveSpeed.haste up to 1.15)
 	--   4) AreaClient fog tamper on two 2 s checks or a removed Atmosphere
 	--   5) NamecallWatch: stack overflow on workspace:GetAttribute("NamecallProbe") 3 times, 5 s apart
 	--   6) RenderWatch: [note] when BindToRenderStep("RenderWatch") stalls 20 s while RenderStepped runs, then
 	--      LocalPlayer:Kick("Your game stopped working properly...") after 45 s unless ProgressionConfig.inFight
 	--   7) ClientErrors: ScriptContext errors plus [note] animation-track limit
+	--
+	-- Cadence side-channel (4.2): ReplicatedStorage.Shared.Cadence embeds a bitmask into every
+	-- CombatRequest:FireServer(..., Cadence.stamp()) payload. Upkeep.tell(text) calls Cadence.saw(kind) (noclip,
+	-- mover, gravity, hipheight, zoom, removed) BEFORE firing ClientError, so even with ClientError quarantined
+	-- each matched detection permanently sets its bit in Cadence.stamp() for every subsequent combat remote. The
+	-- server decodes stamp with Players.LocalPlayer:GetAttribute("Cadence") + UserId; a non-zero tamper bitmask
+	-- is a silent flag independent of ClientError. Cadence.ran("loop") / Cadence.ran("body") keep the LOOP/BODY
+	-- bits set from Upkeep's own timers; we must not break those. Layer 5 stubs Cadence.saw only.
+	-- Upkeep honeypot (4.2): Players.PlayerScripts.TamperWatch is a 2-line empty LocalScript whose removal/disable
+	-- is the detection. Upkeep.checkDecoy polls it every 5 s and fires [tamper] removed if TamperWatch ~= cached
+	-- reference or TamperWatch.Disabled == true. NEVER delete, unparent, replace or disable PlayerScripts.TamperWatch.
 	--
 	-- Layer 1 (v6.4): install a silent decoy RemoteEvent named `ClientError` as a sibling in `Remotes`, then unparent
 	--   the real remote (Parent = nil; never replicated). Fresh `FindFirstChild("ClientError")` and
@@ -101,13 +114,20 @@ do (function()
 	--   one hook patched every RemoteEvent. No hook on FireServer or __namecall remains; upgrading restores the old
 	--   FireServer hook once. Unload destroys the decoy first, then reparents the real remote.
 	-- Layer 2: disable ONLY TamperWatch's CharacterAdded connection and current Torso/Head CanCollide listeners via
-	--   getconnections (never LocalPlayer.Idled; 3.5 no longer watches it). Its poll loop stays and is covered by
-	--   Layer 1.
+	--   getconnections (never LocalPlayer.Idled; 3.5 removed Idled watch, 4.2 moved every TamperWatch watcher into
+	--   CombatClient/Upkeep so this disarm is a safe no-op on 4.2+ — kept for 3.5 and earlier).
 	-- Layer 3 (1C): disable RenderWatch's Heartbeat monitoring connection so its note and kick never run; other
 	--   Heartbeat connections stay untouched.
-	-- Layer 4: PropertySigns.zoom (only consumer: TamperWatch) is stubbed against its live module table so
-	--   cameraUnlocked can set max zoom 120 without report attempts or TamperWatch snapping it back to 40.
-	-- Layers 2-4 are re-applied by the sync loop. All of this suppresses client telemetry only; Remotes.ServerMove
+	-- Layer 4a: PropertySigns.zoom (consumer: CombatClient/Upkeep.checkZoom in 4.2, TamperWatch in 3.5) is stubbed
+	--   against its live module table so cameraUnlocked can set max zoom 120 without report attempts or Upkeep
+	--   snapping CameraMaxZoomDistance back to ZOOM_MOST.
+	-- Layer 4b (v7.5, 4.2): PropertySigns.hipHeight is stubbed too so any future HipHeight write would not trip
+	--   Upkeep.checkHip -> tell("[tamper] hipheight...") -> Cadence.saw("hipheight") and would not reset HipHeight
+	--   to 0 (we don't currently write HipHeight; stub is defensive).
+	-- Layer 5 (v7.5, 4.2): Shared.Cadence.saw is stubbed to a no-op so Upkeep.tell matching [tamper] <kind>:
+	--   never poisons the bitmask delivered by Cadence.stamp() inside every CombatRequest. LOOP/BODY bits and
+	--   stamp/encode/decode/ping are left intact so the server-side cadence check still passes.
+	-- Layers 2-5 are re-applied by the sync loop. All of this suppresses client telemetry only; Remotes.ServerMove
 	-- and server-side movement checks are untouched.
 	local getCharBaseParts = ClientCtx.getCharBaseParts
 	local function restoreSolidTorsoAndHead(ch, partsOpt)
@@ -162,6 +182,8 @@ do (function()
 		ceRefReady = false,
 		quarantined = false,
 		zoomPatched = false,
+		hipHeightPatched = false,
+		cadenceSawPatched = false,
 		suppressedCount = function()
 			local genv = (type(getgenv) == "function" and getgenv()) or _G
 			local tg = genv._FluffyTamperGuard
@@ -254,6 +276,56 @@ do (function()
 			return false
 		end
 
+		-- Layer 4b (v7.5, 4.2): PropertySigns.hipHeight -> nil so CombatClient/Upkeep.checkHip never
+		-- calls tell("[tamper] hipheight") (which would hit Cadence.saw("hipheight")) and never resets
+		-- Humanoid.HipHeight to 0. Defensive: we do not currently write HipHeight.
+		local function patchPropertySignsHip()
+			local shared = ReplicatedStorage:FindFirstChild("Shared")
+			local ps = shared and shared:FindFirstChild("PropertySigns")
+			if not (ps and ps:IsA("ModuleScript")) then return false end
+			local okMod, mod = pcall(require, ps)
+			if okMod and type(mod) == "table" and type(mod.hipHeight) == "function" then
+				if tg.hipHeightPatched and tg.propertySignsHipInst == ps and mod.hipHeight == tg.hipHeightStub then
+					tamperBypassState.hipHeightPatched = true
+					return true
+				end
+				tg.origPropertyHip = mod.hipHeight
+				tg.hipHeightStub = function() return nil end
+				mod.hipHeight = tg.hipHeightStub
+				tg.propertySignsHipInst = ps
+				tg.hipHeightPatched = true
+				tamperBypassState.hipHeightPatched = true
+				return true
+			end
+			return false
+		end
+
+		-- Layer 5 (v7.5, 4.2): Shared.Cadence.saw -> no-op. Stops every detected tamper kind
+		-- (noclip, mover, gravity, hipheight, zoom, removed) from flipping its bit inside the bitmask
+		-- returned by Cadence.stamp(), which the server decodes out of every CombatRequest payload.
+		-- Cadence.ran, Cadence.stamp, Cadence.encode, Cadence.decode, Cadence.ping are untouched so
+		-- LOOP/BODY bits keep refreshing and the server-side cadence check still passes.
+		local function patchCadenceSaw()
+			local shared = ReplicatedStorage:FindFirstChild("Shared")
+			local cad = shared and shared:FindFirstChild("Cadence")
+			if not (cad and cad:IsA("ModuleScript")) then return false end
+			local okMod, mod = pcall(require, cad)
+			if okMod and type(mod) == "table" and type(mod.saw) == "function" then
+				if tg.cadenceSawPatched and tg.cadenceInst == cad and mod.saw == tg.cadenceSawStub then
+					tamperBypassState.cadenceSawPatched = true
+					return true
+				end
+				tg.origCadenceSaw = mod.saw
+				tg.cadenceSawStub = function() end
+				mod.saw = tg.cadenceSawStub
+				tg.cadenceInst = cad
+				tg.cadenceSawPatched = true
+				tamperBypassState.cadenceSawPatched = true
+				return true
+			end
+			return false
+		end
+
 		local function watchRemotesFolder(rf)
 			if not rf or remotesWatched[rf] then return end
 			remotesWatched[rf] = true
@@ -291,6 +363,8 @@ do (function()
 		tamperBypassState.refreshCeRef = refreshClientErrorRef
 		refreshClientErrorRef()
 		patchPropertySignsZoom()
+		patchPropertySignsHip()
+		patchCadenceSaw()
 
 		regConn(ReplicatedStorage.ChildAdded:Connect(function(child)
 			if not isAliveEpoch() then return end
@@ -298,7 +372,10 @@ do (function()
 				refreshClientErrorRef()
 			elseif child and child.Name == "Shared" then
 				task.delay(0.1, function()
-					if isAliveEpoch() then patchPropertySignsZoom() end
+					if not isAliveEpoch() then return end
+					patchPropertySignsZoom()
+					patchPropertySignsHip()
+					patchCadenceSaw()
 				end)
 			end
 		end))
@@ -332,6 +409,34 @@ do (function()
 			tg.zoomStub = nil
 			tg.zoomPatched = false
 			tamperBypassState.zoomPatched = false
+
+			-- Restore PropertySigns.hipHeight
+			local psHip = tg.propertySignsHipInst
+			if psHip and tg.hipHeightPatched and type(tg.origPropertyHip) == "function" then
+				local okMod, mod = pcall(require, psHip)
+				if okMod and type(mod) == "table" and mod.hipHeight == tg.hipHeightStub then
+					pcall(function() mod.hipHeight = tg.origPropertyHip end)
+				end
+			end
+			tg.propertySignsHipInst = nil
+			tg.origPropertyHip = nil
+			tg.hipHeightStub = nil
+			tg.hipHeightPatched = false
+			tamperBypassState.hipHeightPatched = false
+
+			-- Restore Cadence.saw
+			local cad = tg.cadenceInst
+			if cad and tg.cadenceSawPatched and type(tg.origCadenceSaw) == "function" then
+				local okMod, mod = pcall(require, cad)
+				if okMod and type(mod) == "table" and mod.saw == tg.cadenceSawStub then
+					pcall(function() mod.saw = tg.origCadenceSaw end)
+				end
+			end
+			tg.cadenceInst = nil
+			tg.origCadenceSaw = nil
+			tg.cadenceSawStub = nil
+			tg.cadenceSawPatched = false
+			tamperBypassState.cadenceSawPatched = false
 			-- Destroy the decoy BEFORE restoring the real ref so parent lookups do not briefly see two siblings.
 			if tg.ceDecoy then
 				pcall(function() tg.ceDecoy:Destroy() end)
@@ -428,6 +533,36 @@ do (function()
 		if type(disarmRenderWatch) == "function" then
 			disarmRenderWatch()
 		end
+		-- Re-apply module stubs (Cadence.saw, PropertySigns.zoom/hipHeight) in case any script
+		-- rewrote the table slot since the last tick. require() returns the cached module table
+		-- in Luau, so these pcalls are cheap when the stub is still in place.
+		pcall(function()
+			local genv = (type(getgenv) == "function" and getgenv()) or _G
+			local tg = genv._FluffyTamperGuard
+			if not tg or tg.active == false then return end
+			local shared = ReplicatedStorage:FindFirstChild("Shared")
+			if not shared then return end
+			local ps = shared:FindFirstChild("PropertySigns")
+			if ps and ps:IsA("ModuleScript") then
+				local okMod, mod = pcall(require, ps)
+				if okMod and type(mod) == "table" then
+					if type(tg.zoomStub) == "function" and mod.zoom ~= tg.zoomStub then
+						mod.zoom = tg.zoomStub
+					end
+					if type(tg.hipHeightStub) == "function" and mod.hipHeight ~= tg.hipHeightStub then
+						mod.hipHeight = tg.hipHeightStub
+					end
+				end
+			end
+			local cad = shared:FindFirstChild("Cadence")
+			if cad and cad:IsA("ModuleScript") then
+				local okMod, mod = pcall(require, cad)
+				if okMod and type(mod) == "table" and type(tg.cadenceSawStub) == "function"
+					and mod.saw ~= tg.cadenceSawStub then
+					mod.saw = tg.cadenceSawStub
+				end
+			end
+		end)
 		task.wait(2.5)
 	end)
 
