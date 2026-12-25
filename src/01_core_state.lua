@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.6",
+	Version        = "7.8",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -2434,7 +2434,7 @@ local function findGroundY(x, z, startY, allowHighRoof)
 		local drop = (probeOrigin.Y - hit.Position.Y) + 0.25
 		remaining = remaining - drop
 		if remaining <= 1 then break end
-		probeOrigin = Vector3.new(x, hit.Position.Y - 0.25, z)
+		probeOrigin = Vector3.new(x, hit.Position.Y + 0.05, z) -- hit is excluded; never step below it (floors sit 0.06 under decor)
 		if not extraIgnore then
 			extraIgnore = table.clone(baseIgnore)
 			local localRp = RaycastParams.new()

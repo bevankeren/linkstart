@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.6",
+	Version        = "7.8",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
@@ -2434,7 +2434,7 @@ local function findGroundY(x, z, startY, allowHighRoof)
 		local drop = (probeOrigin.Y - hit.Position.Y) + 0.25
 		remaining = remaining - drop
 		if remaining <= 1 then break end
-		probeOrigin = Vector3.new(x, hit.Position.Y - 0.25, z)
+		probeOrigin = Vector3.new(x, hit.Position.Y + 0.05, z) -- hit is excluded; never step below it (floors sit 0.06 under decor)
 		if not extraIgnore then
 			extraIgnore = table.clone(baseIgnore)
 			local localRp = RaycastParams.new()
@@ -15734,6 +15734,7 @@ do (function()
 		stuckMob         = nil,
 		stuckSince       = 0,
 		stuckStartHp     = 0,
+		stuckBestDist    = math.huge,
 	}
 	local LV = ClientCtx.Leveler
 
@@ -16052,10 +16053,14 @@ do (function()
 			LV.stuckMob = mob
 			LV.stuckSince = now
 			LV.stuckStartHp = curHp
+			LV.stuckBestDist = dist
 		else
-			if curHp < (LV.stuckStartHp - 0.1) or dist > 28 or isMoveActive() or isDefending then
+			-- Progress is damage or closing in. A glide that keeps aborting is not progress.
+			local closing = dist < (LV.stuckBestDist or math.huge) - 4
+			if curHp < (LV.stuckStartHp - 0.1) or closing or (isDefending and dist <= 28) then
 				LV.stuckSince = now
 				LV.stuckStartHp = curHp
+				LV.stuckBestDist = math.min(dist, LV.stuckBestDist or dist)
 			elseif (now - LV.stuckSince) >= 15 then
 				LV.mobBlacklist[mob] = now + 12
 				LV.stuckMob = nil
@@ -18627,12 +18632,6 @@ do (function()
 					elseif (bestAct or bestAvail) and (now - (minibossCheckAt[mainStep.huntMobId] or -999)) < 180 then
 						deferMain = true
 					end
-				end
-			end
-			if (not deferMain) and committedCand and committedCand.qId ~= mainStep.qId and committedCand.cur > 0 then
-				local almostDone = (committedCand.remaining <= 2) or (committedCand.progressRatio >= 0.5)
-				if almostDone and not (mainStep.isMiniboss and mainStep.huntMobId and isMobAliveHere(mainStep.huntMobId) and committedCand.remaining > 1) then
-					deferMain = true
 				end
 			end
 			if not deferMain then
