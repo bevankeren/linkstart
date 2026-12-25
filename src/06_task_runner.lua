@@ -1533,7 +1533,7 @@ do (function()
 			local levelSpeedCap = (type(ClientCtx.getStealthSpeedCap) == "function" and ClientCtx.getStealthSpeedCap()) or 24
 			local levelAttach = tonumber(S.level.attachSpeed) or 24
 			ClientCtx.Combat.engageTargetStep(mob, dt, function() return S.level.enabled == true end, allowLurking, {
-				positionMode = isCliffMob and "Behind" or (S.level.positionMode or "Behind"),
+				positionMode = isCliffMob and "Level" or (S.level.positionMode or "Behind"),
 				attackDist   = isCliffMob and 2.6 or (S.level.attackDist or 2.5),
 				orbitSpeed   = S.level.orbitSpeed or 2.6,
 				attachSpeed  = math.min(levelSpeedCap, isCliffMob and math.max(levelAttach, 32) or levelAttach),

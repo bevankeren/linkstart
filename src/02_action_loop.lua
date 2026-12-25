@@ -333,7 +333,35 @@ do (function()
 		local yawCF = (flatLook.Magnitude > 0.05) and CFrame.lookAt(basePos, basePos + flatLook.Unit) or CFrame.new(basePos)
 
 		local pos
-		if mode == "Orbit" then
+		local levelPos = nil
+		if mode == "Level" and Combat.levelMob == mob and os.clock() - Combat.levelAt < 0.3 then
+			levelPos = basePos + Combat.levelOff
+		elseif mode == "Level" then
+			-- Slope mobs (rams): they turn to face us, so chasing their back circles up and down the cliff.
+			-- Hold the spot level with the mob whose far side (where knockback sends us) is not a drop.
+			local me = getHRP()
+			local mobGy = findGroundY(basePos.X, basePos.Z, basePos.Y)
+			if me and mobGy then
+				local best = math.huge
+				for i = 0, 11 do
+					local dir = Vector3.new(math.cos(i * math.pi / 6), 0, math.sin(i * math.pi / 6))
+					local cand = basePos + dir * dist
+					local gy = findGroundY(cand.X, cand.Z, basePos.Y)
+					if gy then
+						local far = cand + dir * 10
+						local farGy = findGroundY(far.X, far.Z, basePos.Y)
+						local drop = (farGy == nil or farGy < gy - 8) and 40 or 0
+						local score = math.abs(gy - mobGy) * 4 + drop
+							+ Vector2.new(cand.X - me.Position.X, cand.Z - me.Position.Z).Magnitude
+						if score < best then best, levelPos = score, cand end
+					end
+				end
+				if levelPos then Combat.levelMob, Combat.levelAt, Combat.levelOff = mob, os.clock(), levelPos - basePos end
+			end
+		end
+		if levelPos then
+			pos = levelPos
+		elseif mode == "Orbit" then
 			Combat.orbitAngle = (Combat.orbitAngle + orbitSpd * dt) % (math.pi * 2)
 			pos = basePos + Vector3.new(math.cos(Combat.orbitAngle) * dist, 0, math.sin(Combat.orbitAngle) * dist)
 		else

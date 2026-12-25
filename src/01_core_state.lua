@@ -562,7 +562,7 @@ do
 end
 
 local ClientCtx = {
-	Version        = "7.9",
+	Version        = "7.10",
 	Edition        = "Premium", -- "Premium" (main.lua) | "Free" (main_free.lua)
 	Epoch          = EPOCH,
 	Unloading      = false,
